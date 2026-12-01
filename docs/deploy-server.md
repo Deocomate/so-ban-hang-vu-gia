@@ -21,6 +21,8 @@ Sổ Vũ Gia tách khỏi bộ mã chung (Thanh Hải + Anamtile, kho `Deocomate
 | Chứng chỉ SSL | `/etc/nginx/ssl/kiot-gomvugia.admirable.site.{crt,key}`, acme.sh tự gia hạn (`/root/.acme.sh`, webroot `/var/www/acme`) |
 | DNS | Bản ghi A `kiot-gomvugia.admirable.site` → IP máy chủ (wildcard `*.admirable.site` trỏ sang máy khác nên phải có bản ghi riêng) |
 
+Bật HTTPS lần đầu (sau khi bản ghi DNS đã trỏ về máy chủ): `bash scripts/enable-https.sh`. Script kiểm tra DNS, xin chứng chỉ bằng acme.sh rồi thay cấu hình nginx tạm (trả 503) bằng cấu hình HTTPS proxy về cổng 3011.
+
 ## Cập nhật bản mới
 
 Commit xong rồi chạy `npm run deploy` (tức `bash scripts/deploy.sh`) trong Git Bash ở thư mục dự án. Script đẩy HEAD lên GitHub, đóng gói từ một worktree sạch của HEAD, chép lên máy chủ qua `ssh.exe`, sao lưu `gomsu.db` (+ `-wal`, `-shm`) vào `backups/truoc-deploy-<thời điểm>/` (giữ 3 bản gần nhất, dừng nếu ổ còn dưới 1,5 GB), giữ mã cũ ở `/opt/so-ban-hang-vu-gia/.prev`, khởi động và chờ `/api/health`; không lên thì tự quay về mã cũ và in nhật ký.
