@@ -15,6 +15,7 @@
     "seed:sample": "node scripts/seed-sample.js",
     "reset-password": "node scripts/reset-password.js",
     "import-book": "node scripts/import-book-file.js",
+    "import-altar": "node scripts/import-altar-backup.js",
     "add-kiotviet-docs": "node scripts/kiotviet-add-docs.js"
   },
   "dependencies": {

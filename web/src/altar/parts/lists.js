@@ -186,17 +186,34 @@ async function restoreData(data, srcHtml, onlyProducts = false) {
     choices: [{ text: "Hủy", value: null }, { text: "Gộp", value: "merge" }, { text: onlyProducts ? "Thay thế bảng giá" : "Thay thế toàn bộ", value: "replace", cls: "danger" }] });
   if (!mode) return;
   busy("Đang nạp dữ liệu…");
+  // Ảnh gửi theo từng đợt (máy chủ nhận tối đa 25 MB mỗi lần; bản sao lưu có ảnh thường vài chục MB)
+  const groups = [];
+  for (const im of data.images || []) {
+    const n = (im.data || "").length, g = groups[groups.length - 1];
+    if (!g || g.n + n > 12e6) groups.push({ n, list: [im] }); else { g.n += n; g.list.push(im); }
+  }
+  let sent = 0, based = false;
   try {
     await DB.run(["kv", "products", "records", "images"], "readwrite", t => {
       if (mode === "replace") (onlyProducts ? ["products"] : ["kv", "products", "records", "images"]).forEach(s => t.objectStore(s).clear());
       (data.kv || []).forEach(x => { if (mode === "replace" || x.k !== "draft") t.objectStore("kv").put(x); });
       data.products.forEach(p => t.objectStore("products").put(p));
       (data.records || []).forEach(r => t.objectStore("records").put(r));
-      (data.images || []).forEach(im => t.objectStore("images").put(im));
     });
+    based = true;
+    for (const g of groups) {
+      busy(`Đang nạp ảnh… ${sent}/${(data.images || []).length}`);
+      await DB.run(["images"], "readwrite", t => g.list.forEach(im => t.objectStore("images").put(im)));
+      sent += g.list.length;
+    }
     await loadAll(); busy(); updateStoreChip();
-    toast(`Đã nạp: ${data.products.length} sản phẩm, ${nT} mẫu, ${nQ} báo giá`);
+    toast(`Đã nạp: ${data.products.length} sản phẩm, ${nT} mẫu, ${nQ} báo giá, ${sent} ảnh`);
     VIEWS[S.view]();
     return true;
-  } catch (e) { busy(); toast("KHÔNG nạp được: " + errMsg(e) + ". Dữ liệu trên máy chủ giữ nguyên.", "bad"); }
+  } catch (e) {
+    busy();
+    if (!based) return toast("KHÔNG nạp được: " + errMsg(e) + ". Dữ liệu trên máy chủ giữ nguyên.", "bad");
+    toast(`Nạp chưa hết: đã nạp dữ liệu và ${sent}/${(data.images || []).length} ảnh thì lỗi (${errMsg(e)}). Hãy khôi phục lại từ file này.`, "bad", 12000);
+    try { await loadAll(); VIEWS[S.view](); } catch { }
+  }
 }
