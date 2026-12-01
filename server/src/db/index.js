@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -146,6 +146,7 @@ const ADDED_COLUMNS = [
   ['book_members', 'role_id', 'text references roles(id) on delete set null'],
   ['timesheets', 'self_marked', 'integer not null default 0'],
   ['timesheets', 'no_lunch', 'integer not null default 0'],
+  ['sales_orders', 'no_bonus', 'integer not null default 0'],
 ];
 
 // SQLite không sửa được CHECK của bảng đã có nên phải dựng lại bảng khách hàng để nhận đủ 5 mức giá

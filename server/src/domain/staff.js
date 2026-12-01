@@ -1,6 +1,6 @@
 // Nhân viên: hồ sơ, chấm công theo ngày, doanh thu chung của cả nhóm, bảng lương.
 // Lương = lương tháng ÷ ngày công chuẩn × số công (nghỉ có phép có lương vẫn tính công)
-// + % doanh thu chung của nhóm (người quản lý lương nhập tay) + hỗ trợ ăn trưa. Chốt bảng lương sinh khoản chi phí
+// + % doanh thu chung của nhóm (doanh thu đơn bán đã giao, trừ đơn đánh dấu không tính thưởng, cộng phần nhập tay) + hỗ trợ ăn trưa. Chốt bảng lương sinh khoản chi phí
 // "Lương" cho từng người (nhóm Nhân sự), trả lương bằng phiếu chi gắn vào khoản đó như mọi chi phí khác.
 import { ctx, fail, one, all, run, insert, uuid, nowIso, num, nz, trimNz, rnd, asDate, today, json } from '../lib/context.js';
 import { requirePerm, can, isOwner, newMasterCode, nextCode, bookSettings, checkDate } from './access.js';
@@ -169,7 +169,9 @@ export function removeTimesheet(t) {
 }
 
 // ---------- DOANH THU CHUNG CỦA NHÓM ----------
-// Người quản lý lương nhập tay doanh thu chung của cả nhóm theo ngày; mỗi người được chia % doanh thu chung theo mức riêng.
+// Doanh thu chung = doanh thu bán hàng (tiền hàng của các lần giao trong kỳ sau giảm giá, không gồm phí vận chuyển, trừ hàng trả lại
+// trong kỳ) của các đơn chưa bị đánh dấu "không tính thưởng" + phần người quản lý lương nhập tay (bán ngoài sổ…).
+// Mỗi người được chia % doanh thu chung theo mức riêng.
 const revenueLocked = (b, d) => !!one(`select 1 from paysheets where book_id = ? and status = 'chot' and ? between period_from and period_to`, b, d);
 
 export function save_team_revenue(p) {
@@ -203,7 +205,36 @@ export function delete_team_revenue(p) {
   return { ok: true };
 }
 
-export const teamRevenue = (b, from, to) => rnd(one(`select coalesce(sum(amount), 0) v from team_revenues where book_id = ? and rev_date between ? and ?`, b, from, to).v);
+// Doanh thu bán hàng theo đơn trong kỳ: lần giao cộng, lần trả hàng trừ (theo ngày giao / ngày trả)
+const ORDER_REVENUE = `select d.order_id, d.delivery_date as d, x.revenue as v from delivery_lines x join deliveries d on d.id = x.delivery_id
+    where d.book_id = :b and d.delivery_date between :from and :to
+  union all select r.order_id, r.return_date, -x.revenue from sales_return_lines x join sales_returns r on r.id = x.return_id
+    where r.book_id = :b and r.return_date between :from and :to`;
+const orderRevenueSql = (sel, tail = '') => `select ${sel} from (${ORDER_REVENUE.replace(/:b/g, '?1').replace(/:from/g, '?2').replace(/:to/g, '?3')}) m
+  join sales_orders o on o.id = m.order_id ${tail}`;
+export function revenueParts(b, from, to) {
+  const sales = rnd(one(orderRevenueSql('coalesce(sum(m.v), 0) v', 'where o.no_bonus = 0'), b, from, to).v);
+  const manual = rnd(one(`select coalesce(sum(amount), 0) v from team_revenues where book_id = ? and rev_date between ? and ?`, b, from, to).v);
+  return { sales, manual, total: rnd(sales + manual) };
+}
+export const teamRevenue = (b, from, to) => revenueParts(b, from, to).total;
+// Từng đơn có doanh thu trong kỳ, kèm cờ không tính thưởng (để người quản lý lương chọn bỏ)
+export const revenueOrders = (b, from, to) => all(orderRevenueSql(`o.id, o.code, o.staff, o.no_bonus, c.name as customer, min(m.d) as first_date,
+  max(m.d) as last_date, sum(m.v) as revenue`, 'left join customers c on c.id = o.customer_id group by o.id order by min(m.d) desc, o.code desc'), b, from, to)
+  .map((r) => ({ ...r, no_bonus: !!r.no_bonus, revenue: rnd(r.revenue) }));
+
+// Đánh dấu một đơn không tính (hoặc tính lại) vào doanh thu chung chia thưởng. Đơn có lần giao / trả hàng nằm trong bảng lương đã chốt thì khóa.
+export function set_order_bonus(p) {
+  const b = p.book_id;
+  requirePerm(b, 'quan_ly_luong');
+  const o = one(`select id, code from sales_orders where id = ? and book_id = ?`, p.order_id, b);
+  if (!o) fail('Không tìm thấy đơn hàng');
+  const dates = all(`select delivery_date d from deliveries where order_id = ? union select return_date from sales_returns where order_id = ?`, o.id, o.id);
+  if (dates.some((x) => revenueLocked(b, x.d))) fail(`Đơn ${o.code} có doanh thu nằm trong bảng lương đã chốt — không đổi được`);
+  const off = p.exclude === true;
+  run(`update sales_orders set no_bonus = ? where id = ?`, off ? 1 : 0, o.id);
+  return { no_bonus: off };
+}
 
 // Đặt nhanh % doanh thu chung được chia cho một nhân viên (không phải mở cả hồ sơ)
 export function set_revenue_pct(p) {

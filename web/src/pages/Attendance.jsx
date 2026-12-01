@@ -2,7 +2,7 @@
 // Chấm theo ngày, không giờ vào / ra, không ca, không lịch: Đủ công, Nửa ngày, Nghỉ có phép có lương, Nghỉ có phép không lương (+ tick ăn trưa).
 // - "Chấm công của tôi": trang riêng của nhân viên — chấm nhanh hôm nay, lưới tháng của mình, công + lương tạm tính, phiếu lương.
 // - "Bảng chấm công": người có quyền chấm công xem cả nhóm (Tổng hợp + từng người); người quản lý lương thấy thêm lương tạm tính
-//   và tab Doanh thu chung: nhập tay doanh thu chung của cả nhóm, đặt % chia cho từng người.
+//   và tab Doanh thu chung: doanh thu đơn bán đã giao (bỏ được từng đơn không tính thưởng) + phần nhập tay, đặt % chia cho từng người.
 import React, { useEffect, useState } from 'react';
 import { useApp, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, todayVN, addDays, addMonths, match } from '../lib/format.js';
@@ -335,26 +335,49 @@ function PctCell({ emp }) {
   );
 }
 
+// Ô "Tính thưởng" của một đơn: bỏ chọn thì doanh thu của đơn không cộng vào doanh thu chung chia cho nhân viên
+function BonusCell({ order }) {
+  const { run, busy } = useAction();
+  return (
+    <Check checked={!order.no_bonus} disabled={busy}
+      onChange={(v) => run('set_order_bonus', { order_id: order.id, exclude: !v }, v ? `Đã tính ${order.code} vào doanh thu chia thưởng` : `Đã bỏ ${order.code} khỏi doanh thu chia thưởng`)} />
+  );
+}
+
 function RevenueBoard({ data, onEdit }) {
   const emps = data.employees.filter((e) => e.active);
   const pct = sharePct(data);
   const share = emps.reduce((s, e) => s + (e.pay?.revenue_share || 0), 0);
+  const parts = data.revenue_parts || { sales: 0, manual: 0 };
+  const skipped = data.orders.filter((o) => o.no_bonus);
   return (
     <div className="stack">
       <div className="kpis kpis-3">
-        <div className="kpi key"><span className="kpi-label">Doanh thu chung tháng {Number(data.month.slice(5))}</span><span className="kpi-value">{money(data.team_revenue)}</span><span className="kpi-sub">{data.revenues.length} lần nhập</span></div>
+        <div className="kpi key"><span className="kpi-label">Doanh thu chung tháng {Number(data.month.slice(5))}</span><span className="kpi-value">{money(data.team_revenue)}</span><span className="kpi-sub">đơn bán {money(parts.sales)} + nhập tay {money(parts.manual)}</span></div>
         <div className="kpi"><span className="kpi-label">Tổng % chia cho nhân viên</span><span className={`kpi-value${pct > 100 ? ' bad' : ''}`}>{pctText(pct)}</span><span className="kpi-sub">{pct > 100 ? 'vượt quá 100%' : 'cộng % của từng người'}</span></div>
         <div className="kpi"><span className="kpi-label">Tiền chia cho nhân viên</span><span className="kpi-value">{money(share)}</span><span className="kpi-sub">đã cộng vào lương tạm tính</span></div>
       </div>
+      <section className="card stack-s">
+        <div className="row"><b className="grow">Đơn bán có doanh thu trong tháng</b>
+          {skipped.length ? <Pill tone="warn">{skipped.length} đơn không tính thưởng · {money(skipped.reduce((s, o) => s + o.revenue, 0))}</Pill> : null}</div>
+        <Table rows={data.orders} empty="Chưa có đơn nào giao trong tháng" columns={[
+          { key: 'd', label: 'Ngày giao', render: (o) => (o.first_date === o.last_date ? dmy(o.first_date) : `${dmy(o.first_date)} – ${dmy(o.last_date)}`) },
+          { key: 'c', label: 'Đơn', render: (o) => <><div className="cell-main">{o.code}</div><div className="cell-sub">{o.customer || ''}</div></> },
+          { key: 's', label: 'Người bán', render: (o) => o.staff || <span className="muted">—</span> },
+          { key: 'r', label: 'Doanh thu', align: 'right', render: (o) => (o.no_bonus ? <span className="muted"><s>{money(o.revenue)}</s></span> : <b>{money(o.revenue)}</b>) },
+          { key: 'b', label: 'Tính thưởng', render: (o) => <BonusCell order={o} /> },
+        ]} />
+        <div className="small muted">Doanh thu = tiền hàng của các lần giao trong tháng (sau giảm giá, không gồm phí vận chuyển), trừ hàng trả lại. Bỏ chọn "Tính thưởng" để không chia đơn đó cho nhân viên; đơn trong kỳ lương đã chốt thì bị khóa.</div>
+      </section>
       <div className="att-layout">
         <section className="card stack-s">
-          <div className="row"><b className="grow">Các lần nhập doanh thu chung</b><Btn small kind="primary" icon="plus" onClick={() => onEdit({})}>Nhập doanh thu</Btn></div>
-          <Table rows={data.revenues} empty="Chưa nhập doanh thu chung trong tháng" onRow={(r) => onEdit(r)} columns={[
+          <div className="row"><b className="grow">Doanh thu nhập tay (bán ngoài sổ)</b><Btn small kind="primary" icon="plus" onClick={() => onEdit({})}>Nhập doanh thu</Btn></div>
+          <Table rows={data.revenues} empty="Không có doanh thu nhập tay trong tháng" onRow={(r) => onEdit(r)} columns={[
             { key: 'd', label: 'Ngày', render: (r) => dmy(r.rev_date) },
             { key: 'n', label: 'Ghi chú', render: (r) => r.note || <span className="muted">—</span> },
             { key: 'a', label: 'Doanh thu', align: 'right', render: (r) => <b>{money(r.amount)}</b> },
           ]} />
-          <div className="small muted">Người quản lý nhập tay doanh thu chung của cả nhóm. Bấm một dòng để sửa hoặc xóa; doanh thu trong kỳ lương đã chốt thì bị khóa.</div>
+          <div className="small muted">Chỉ nhập phần bán không lập đơn trong sổ, để khỏi tính trùng với đơn bán. Bấm một dòng để sửa hoặc xóa; doanh thu trong kỳ lương đã chốt thì bị khóa.</div>
         </section>
         <section className="card stack-s">
           <b>Chia cho từng người</b>

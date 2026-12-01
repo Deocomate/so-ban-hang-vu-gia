@@ -272,7 +272,8 @@ create table if not exists sales_orders (
   -- Phương thức thanh toán của đơn: 'mac_dinh' thanh toán trên hóa đơn bán hàng (đơn giao một lần, cọc trừ thẳng trên hóa đơn);
   -- 'don_lon' thanh toán theo tiến độ giao hàng: mỗi chuyến đến hạn pay_ratio % giá trị thực giao, cọc chỉ cấn trừ khi chủ sổ nhập
   pay_term text not null default 'mac_dinh' check (pay_term in ('mac_dinh','don_lon')),
-  pay_ratio real not null default 70 check (pay_ratio > 0 and pay_ratio <= 100)
+  pay_ratio real not null default 70 check (pay_ratio > 0 and pay_ratio <= 100),
+  no_bonus integer not null default 0          -- 1: không tính vào doanh thu chung chia thưởng cho nhân viên
 );
 create unique index if not exists sales_orders_code_uq on sales_orders (book_id, code);
 create index if not exists sales_orders_customer_idx on sales_orders (customer_id);

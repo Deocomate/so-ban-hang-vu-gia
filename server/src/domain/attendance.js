@@ -5,7 +5,7 @@
 // Dùng chung bản ghi chấm công với bảng lương: chốt bảng lương thì ngày trong kỳ bị khóa với tất cả mọi người.
 import { ctx, fail, one, all, nz, today, json, addDays, addMonths, inList } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
-import { calcPay, writeTimesheet, removeTimesheet, staffSettings, teamRevenue } from './staff.js';
+import { calcPay, writeTimesheet, removeTimesheet, staffSettings, revenueParts, revenueOrders } from './staff.js';
 
 // Hồ sơ nhân viên của người đang đăng nhập trong sổ này (nếu có)
 export const myEmployee = (b) => one(`select * from employees where book_id = ? and user_id = ? and active = 1 order by created_at limit 1`, b, ctx.uid);
@@ -40,6 +40,8 @@ export function att_month(p) {
     where s.status = 'chot' and s.period_from <= ? and s.period_to >= ? and l.employee_id in ${inList(ids)}`, to, from, ...ids) : [];
   // Các lần nhập doanh thu chung trong tháng: chỉ người quản lý lương thấy chi tiết; nhân viên thấy tổng và phần được chia trong lương tạm tính
   const revenues = owner ? all(`select id, rev_date, amount, note from team_revenues where book_id = ? and rev_date between ? and ? order by rev_date desc, created_at desc`, b, from, to) : [];
+  const orders = owner ? revenueOrders(b, from, to) : [];
+  const parts = owner || me ? revenueParts(b, from, to) : null;
   const people = emps.map((e) => {
     const c = calcPay(b, e, from, to);
     const mine = entries.filter((t) => t.employee_id === e.id);
@@ -58,7 +60,7 @@ export function att_month(p) {
   const st = staffSettings(b);
   return {
     month, from, to, today: today(), me_id: me?.id || null, can_manage: manage, can_pay: owner,
-    linked: !!me, employees: people, entries, locks, revenues, team_revenue: owner || me ? teamRevenue(b, from, to) : null,
+    linked: !!me, employees: people, entries, locks, revenues, orders, team_revenue: parts?.total ?? null, revenue_parts: owner ? parts : null,
     payslips, settings: { lunch_rate: st.lunch_rate || 0, std_days: st.std_days },
   };
 }

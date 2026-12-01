@@ -56,6 +56,16 @@ await E('Doanh thu phải có số tiền', () => api.call('save_team_revenue', 
 const tmp = await api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 999 });
 await api.call('delete_team_revenue', { book_id: TH, id: tmp.id });
 C('Đặt nhanh % doanh thu', (await api.call('set_revenue_pct', { book_id: TH, employee_id: D.id, pct: 3 })).revenue_pct, 3);
+const month = await api.call('att_month', { book_id: TH, month: today.slice(0, 7) });
+const ord = month.orders.find((o) => o.staff === 'nguyễn d ');
+C('Doanh thu chung tự lấy doanh thu đơn đã giao (tiền hàng, không phí ship) cộng phần nhập tay',
+  [month.revenue_parts.sales, month.revenue_parts.total, ord.revenue, ord.no_bonus], [1700000, 1700000 + month.revenue_parts.manual, 1700000, false]);
+C('Bỏ đơn khỏi doanh thu chia thưởng', (await api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: true })).no_bonus, true);
+const month2 = await api.call('att_month', { book_id: TH, month: today.slice(0, 7) });
+C('Đơn bị bỏ vẫn hiện trong danh sách, không cộng vào doanh thu chung', [month2.revenue_parts.sales, month2.orders.find((o) => o.id === ord.id).no_bonus], [0, true]);
+await api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: false });
+C('Tính lại đơn vào doanh thu chung', (await api.call('att_month', { book_id: TH, month: today.slice(0, 7) })).revenue_parts.sales, 1700000);
+await api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: true });
 
 G('Bảng lương');
 const ps = await api.call('create_paysheet', { book_id: TH, name: 'Lương tuần thử', from: d0, to: today });
@@ -82,6 +92,7 @@ const exA = await api.one('expenses', TH, [['id', 'eq', (await line(ps.id, A.cod
 C('Chốt sinh chi phí Lương nhóm Nhân sự', [exA.category, exA.expense_group, exA.amount], ['Lương', 'Nhân sự', 2000000]);
 await E('Không sửa chấm công trong kỳ đã chốt', () => api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: d1, status: 'nghi_phep' }), 'đã chốt');
 await E('Không sửa doanh thu trong kỳ đã chốt', () => api.call('delete_team_revenue', { book_id: TH, id: rv.id }), 'đã chốt');
+await E('Không đổi tính thưởng của đơn trong kỳ đã chốt', () => api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: false }), 'đã chốt');
 await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'chi_phi', fund_id: fund, amount: 2000000, date: today, allocations: [{ doc_type: 'chi_phi', doc_id: exA.id, amount: 2000000 }] });
 const la3 = await line(ps.id, A.code);
 C('Trả lương A', [la3.paid, la3.unpaid], [2000000, 0]);
@@ -114,5 +125,6 @@ C('Nhân viên không xem được cách tính lương', (await api.one('employe
 await E('Nhân viên không lập bảng lương', () => api.call('create_paysheet', { book_id: TH, from: d0, to: today }), 'Quản lý lương');
 await E('Nhân viên không xem bảng lương', () => api.q('paysheets', TH), 'Quản lý lương');
 await E('Nhân viên không nhập doanh thu', () => api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 1 }), 'Quản lý lương');
+await E('Nhân viên không bỏ đơn khỏi doanh thu chia thưởng', () => api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: false }), 'Quản lý lương');
 
 finish('Nhân viên · chấm công · bảng lương');
