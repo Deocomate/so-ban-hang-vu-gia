@@ -1,5 +1,5 @@
 {
-  "name": "so-ban-hang-gom",
+  "name": "so-ban-hang-vu-gia",
   "private": true,
   "type": "module",
   "description": "Chạy máy chủ API và giao diện cùng lúc khi phát triển trên máy",

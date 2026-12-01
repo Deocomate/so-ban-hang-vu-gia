@@ -88,10 +88,10 @@ export function bootstrap() {
   return my_books();
 }
 
-// Sổ của bản cài đặt này, tạo khi hệ thống chưa có sổ nào. Gốm Vũ Gia chạy bộ mã riêng (kho so-ban-hang-vu-gia).
+// Sổ của bản cài đặt này, tạo khi hệ thống chưa có sổ nào. Bộ mã này chỉ phục vụ Gốm Vũ Gia; Thanh Hải và Anamtile ở kho so-ban-hang-gvg.
 export const SAMPLE_BOOKS = [['Gốm sứ Thanh Hải', 'TH'], ['Gốm Vũ Gia', 'VG'], ['Anamtile', 'AN']];
 // Kiểm thử và dữ liệu mẫu đặt list = SAMPLE_BOOKS để thử cả ba hồ sơ ngành hàng và cách ly giữa các sổ
-export const bookSet = { list: [['Gốm sứ Thanh Hải', 'TH'], ['Anamtile', 'AN']] };
+export const bookSet = { list: [['Gốm Vũ Gia', 'VG']] };
 
 export function createDefaultBooks(owner) {
   for (const [name, short] of bookSet.list) createBook(name, short, owner);

@@ -20,7 +20,7 @@ function AuthCard({ title, children, onSubmit }) {
   return (
     <div className="center-screen login-screen">
       <form className="login card" onSubmit={(e) => { e.preventDefault(); onSubmit?.(); }}>
-        <div className="brand"><div className="seal">G</div><div><div className="brand-name">Sổ bán hàng gốm</div><div className="brand-sub">Thanh Hải · Anamtile</div></div></div>
+        <div className="brand"><div className="seal">G</div><div><div className="brand-name">Sổ bán hàng gốm</div><div className="brand-sub">Gốm Vũ Gia</div></div></div>
         <h1 className="login-title">{title}</h1>
         {children}
       </form>

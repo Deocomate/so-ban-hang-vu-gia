@@ -16,7 +16,7 @@ export function requireMail() {
 // Mã nằm sau dấu # : trình duyệt không gửi phần này lên máy chủ nên mã không lọt vào nhật ký truy cập (nginx) của máy chủ
 export const appLink = (p, token) => `${config.appUrl}/#tai-khoan/${p}/${encodeURIComponent(token)}`;
 
-const FOOTER = '\n\n—\nSổ bán hàng gốm · Thanh Hải · Anamtile\nThư gửi tự động, vui lòng không trả lời thư này.';
+const FOOTER = '\n\n—\nSổ bán hàng · Gốm Vũ Gia\nThư gửi tự động, vui lòng không trả lời thư này.';
 
 export function queueMail(to, subject, text) {
   run(`insert into mail_outbox (to_email, subject, body, created_at) values (?, ?, ?, ?)`, to, subject, text + FOOTER, nowIso());

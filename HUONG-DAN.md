@@ -1,6 +1,6 @@
 # Sổ Bán Hàng Gốm — hướng dẫn triển khai và sử dụng
 
-Phần mềm quản lý bán hàng cho **Gốm sứ Thanh Hải** và **Anamtile**. Mỗi thương hiệu là **một sổ riêng**: hàng hóa, khách hàng, quỹ tiền và báo cáo không lẫn vào nhau. Một tài khoản chủ có thể chuyển qua lại giữa các sổ. Từ 01/12/2026 sổ **Gốm Vũ Gia** chạy ở một ứng dụng riêng (https://kiot-gomvugia.admirable.site, bộ mã riêng), không còn trong ứng dụng này.
+Phần mềm quản lý bán hàng cho **Gốm Vũ Gia**, chạy tại https://kiot-gomvugia.admirable.site. Từ 01/12/2026 sổ Vũ Gia tách khỏi ứng dụng chung của Thanh Hải và Anamtile: bộ mã, máy chủ dịch vụ và dữ liệu riêng. Các phần dưới đây còn nhắc tới sổ Thanh Hải là cách dùng của bộ mã chung, giữ lại để tham khảo.
 
 ## 1. Trong gói này có gì
 
@@ -47,7 +47,7 @@ Cơ sở dữ liệu là **một tệp SQLite** (`/data/gomsu.db` trong Docker v
 
 ### Bước 2 — Tổng quản trị đầu tiên (làm NGAY sau khi đưa lên)
 1. Khai `ADMIN_EMAIL`, `ADMIN_PASSWORD` (ít nhất 8 ký tự, có chữ và số), `APP_URL` (địa chỉ trang web) và Gmail gửi thư `SMTP_USER`, `SMTP_PASS` (xem `.env.example`), rồi khởi động máy chủ.
-2. Máy chủ tạo tài khoản **Tổng quản trị** và 2 sổ (Thanh Hải, Anamtile). Việc này chỉ xảy ra khi hệ thống **chưa có Tổng quản trị nào**.
+2. Máy chủ tạo tài khoản **Tổng quản trị** và sổ **Gốm Vũ Gia**. Việc này chỉ xảy ra khi hệ thống **chưa có Tổng quản trị nào**.
 3. Đăng nhập lần đầu, phần mềm **bắt đổi mật khẩu**. Sau đó mật khẩu chỉ chủ tài khoản biết: sửa `.env` hay khởi động lại cũng không đặt lại được. Nên xóa `ADMIN_PASSWORD` khỏi tệp môi trường sau bước này.
 4. Bấm tên tài khoản ở góc phải trên → **Tài khoản của tôi**, bấm **Gửi link xác thực email** để xác nhận email quản trị.
 
@@ -293,7 +293,7 @@ Hiện tại trạng thái vận đơn được cập nhật bằng tay hoặc t
 
 - **Sửa danh mục:** vào **Cài đặt → Danh sách chọn → Danh mục chi phí** để thêm, bớt hoặc đổi tên nhóm và khoản mục. Mỗi sổ có danh mục riêng.
 - **Phân bổ dần:** dùng cho khoản trả một lần nhưng dùng nhiều tháng, như kệ, camera, máy in, hoặc tiền nhà trả trước 3–6 tháng. Chọn "Chia đều N tháng". Tiền ra khỏi quỹ một lần, còn lãi lỗ mỗi tháng chỉ tính một phần, nên tháng mua đồ không bị lỗ ảo. Ví dụ: camera 12.000.000 đ chia 12 tháng thì mỗi tháng tính 1.000.000 đ.
-- **Phân bổ cho nhiều thương hiệu:** trong form ghi chi phí, khung "Phân bổ cho thương hiệu" cho chia 1 khoản (vd. lương kế toán làm chung) cho Thanh Hải, Anamtile theo %. Kéo thẻ thương hiệu vào thanh màu để thêm, kéo vạch trắng giữa hai đoạn để đổi tỷ lệ, kéo một đoạn lên trên (hoặc bấm ×) để bỏ; ô % bên dưới nhập được số chính xác. Sổ đang mở là sổ trả tiền: giữ đủ số tiền trong quỹ và công nợ nhưng lãi lỗ chỉ tính phần của mình. Mỗi thương hiệu khác tự có 1 khoản "phần chia" (ghi rõ nguồn, không động tới quỹ của sổ đó). Sửa hay hủy khoản gốc thì phần chia đổi theo; phần chia không sửa riêng được. Muốn chia cho sổ nào, tài khoản phải có quyền ghi chi phí ở sổ đó.
+- **Phân bổ cho nhiều thương hiệu:** trong form ghi chi phí, khung "Phân bổ cho thương hiệu" cho chia 1 khoản (vd. lương kế toán làm chung) cho các sổ khác trong cùng ứng dụng theo % (bản Vũ Gia hiện chỉ có một sổ nên không cần dùng). Kéo thẻ thương hiệu vào thanh màu để thêm, kéo vạch trắng giữa hai đoạn để đổi tỷ lệ, kéo một đoạn lên trên (hoặc bấm ×) để bỏ; ô % bên dưới nhập được số chính xác. Sổ đang mở là sổ trả tiền: giữ đủ số tiền trong quỹ và công nợ nhưng lãi lỗ chỉ tính phần của mình. Mỗi thương hiệu khác tự có 1 khoản "phần chia" (ghi rõ nguồn, không động tới quỹ của sổ đó). Sửa hay hủy khoản gốc thì phần chia đổi theo; phần chia không sửa riêng được. Muốn chia cho sổ nào, tài khoản phải có quyền ghi chi phí ở sổ đó.
 - **Chi phí định kỳ hằng tháng:** tab **Chi phí → Định kỳ hằng tháng** dành cho khoản lặp lại như thuê nhà, Claude AI, internet, lương cố định. Kéo một mẫu nhanh vào ngày trên lịch (hoặc bấm "Khoản định kỳ mới"), nhập số tiền, tháng bắt đầu, có thể chọn quỹ để tự lập phiếu chi và chia cho nhiều thương hiệu như trên. Đến ngày hẹn phần mềm tự ghi khoản chi phí; máy chủ tắt vài hôm thì kỳ đã qua được ghi bù, không ghi trùng. Ngày 29–31 rơi vào tháng ngắn hơn thì ghi vào ngày cuối tháng. Kéo thẻ sang ngày khác để đổi ngày ghi; nút tạm dừng / chạy lại và "Ghi ngay" (ghi kỳ tháng này trước ngày hẹn) nằm ở bảng dưới lịch. Xóa khoản định kỳ không xóa các kỳ đã ghi.
 - **Tự ghi, không cần nhập lại:** cước, phí COD bị trừ khi đối soát SPX hoặc BEST, tự vào nhóm "Chi phí bán hàng". Phí sàn TikTok ghi ở mục Chi phí (phiếu thu tiền không còn ô phí sàn).
 - **Không ghi ở đây:**
@@ -426,7 +426,7 @@ Bấm **Tạo đơn bán** thì màn hình tạo đơn mở toàn màn hình. Kh
 
 ## 12. Bố cục màn hình
 
-- **Thanh trên cùng:** tên sổ, nút chuyển sổ Thanh Hải / Anamtile, chuông thông báo, nút Cài đặt và menu tài khoản (đăng xuất).
+- **Thanh trên cùng:** tên sổ, chuông thông báo, nút Cài đặt và menu tài khoản (đăng xuất).
 - **Thanh menu (màu theo logo từng sổ):** Tổng quan · Hàng hóa (danh sách, bảng giá, tồn kho & kiểm kho) · Mua hàng (nhà cung cấp, hóa đơn đầu vào, nhập hàng, đặt hàng nhập, trả hàng nhập, mua dịch vụ) · Báo giá · Hợp đồng · Đơn hàng (đặt hàng, hóa đơn, trả hàng, vận chuyển, lái xe & công nợ) · Khách hàng · Sổ quỹ · Báo cáo · Thuế HKD. Bên phải có **Tạo nhanh** và nút **Bán hàng**.
 - **Các trang danh sách** chia hai phần: cột lọc bên trái (trạng thái, nhóm hàng, kênh bán, thời gian…, có số đếm từng mục) và bên phải là ô tìm kiếm, nút Xuất Excel / Thêm mới và bảng. Dòng cuối bảng cộng tổng các cột tiền. Bấm vào một dòng để mở chi tiết.
 - **Chi tiết khách hàng:** bấm vào một khách trong danh sách để mở hộp chi tiết của khách đó; đóng hộp là về lại danh sách.

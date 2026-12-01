@@ -467,7 +467,7 @@ function RestoreBackup() {
   const n = (t) => (file?.data?.[t] || []).length;
   return (
     <Section title="Nhập bản sao lưu JSON (chuyển dữ liệu từ bản cũ)">
-      <div className="muted small">Dùng tệp <b>“Tải bản sao lưu JSON”</b> của bản cũ (Supabase) hoặc của máy chủ khác. Dữ liệu được nhập vào sổ đang mở “{book.name}”, sổ này phải <b>chưa có chứng từ</b> (đơn, phiếu thu chi, phiếu kho…). Mỗi sổ nhập một tệp riêng: chọn sổ Thanh Hải → nhập tệp của Thanh Hải, rồi chuyển sang Anamtile → nhập tệp của Anamtile. Máy chủ tự sao lưu trước khi nhập.</div>
+      <div className="muted small">Dùng tệp <b>“Tải bản sao lưu JSON”</b> của bản cũ (Supabase) hoặc của máy chủ khác. Dữ liệu được nhập vào sổ đang mở “{book.name}”, sổ này phải <b>chưa có chứng từ</b> (đơn, phiếu thu chi, phiếu kho…). Máy chủ tự sao lưu trước khi nhập.</div>
       <div className="row gap"><label className="btn btn-ghost"><Icon name="up" /><span>Chọn tệp .json</span><input type="file" accept=".json,application/json" onChange={pick} hidden /></label></div>
       <ErrorBox error={err} />
       {file && <Note>
