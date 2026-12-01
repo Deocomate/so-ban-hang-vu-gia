@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 20;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -66,6 +66,9 @@ export function auditTriggers(db) {
 
 // CSDL tạo từ bản cũ: thêm các cột mới (dữ liệu cũ giữ nguyên, cột mới để trống)
 const ADDED_COLUMNS = [
+  // Lương theo giờ: các ca live trong ngày [{t: 'D' | 'N', in, out}] và cờ trực page cả ngày (ngày không đi ca)
+  ['timesheets', 'live', "text not null default '[]'"],
+  ['timesheets', 'page_duty', 'integer not null default 0'],
   ['shipments', 'driver_id', 'text references drivers(id)'],
   ['driver_trips', 'shipment_id', 'text references shipments(id)'],
   ['products', 'fixed_cost', 'real check (fixed_cost is null or fixed_cost >= 0)'],

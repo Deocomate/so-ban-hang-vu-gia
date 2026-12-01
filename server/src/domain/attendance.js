@@ -1,11 +1,12 @@
 // Chấm công theo tháng (giao diện như app lịch công việc): nhân viên tự chấm trên trang riêng, chủ cửa hàng xem công và lương cả nhóm.
-// Chấm theo ngày (đủ công / nửa ngày / nghỉ có phép có lương / nghỉ có phép không lương), không giờ vào / ra, không ca, không lịch.
+// Lương tháng: chấm theo ngày (đủ công / nửa ngày / nghỉ có phép có lương / nghỉ có phép không lương), không ca, không lịch.
+// Lương theo giờ: ghi giờ vào / ra ca chính, giờ live trưa / tối và trực page cả ngày.
 // Quyền: nhân viên chỉ thấy và chấm của chính mình (hồ sơ nhân viên gắn với tài khoản đăng nhập), không tự đổi tick ăn trưa;
 // người có quyền "Chấm công" thấy và sửa của mọi người; chỉ chủ cửa hàng (Quản lý sổ) thấy lương của người khác.
 // Dùng chung bản ghi chấm công với bảng lương: chốt bảng lương thì ngày trong kỳ bị khóa với tất cả mọi người.
 import { ctx, fail, one, all, nz, today, json, addDays, addMonths, inList } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
-import { calcPay, writeTimesheet, removeTimesheet, staffSettings, revenueParts, revenueOrders } from './staff.js';
+import { calcPay, writeTimesheet, removeTimesheet, staffSettings, revenueParts, revenueOrders, commissionOf } from './staff.js';
 
 // Hồ sơ nhân viên của người đang đăng nhập trong sổ này (nếu có)
 export const myEmployee = (b) => one(`select * from employees where book_id = ? and user_id = ? and active = 1 order by created_at limit 1`, b, ctx.uid);
@@ -34,23 +35,28 @@ export function att_month(p) {
       order by active desc, code`, b, from, to)
     : me ? [me] : [];
   const ids = emps.map((e) => e.id);
-  const entries = ids.length ? all(`select id, employee_id, work_date, status, note, self_marked, no_lunch from timesheets
-    where employee_id in ${inList(ids)} and work_date between ? and ? order by work_date`, ...ids, from, to) : [];
+  const entries = ids.length ? all(`select id, employee_id, work_date, status, note, self_marked, no_lunch, check_in, check_out, hours, live, page_duty from timesheets
+    where employee_id in ${inList(ids)} and work_date between ? and ? order by work_date`, ...ids, from, to).map((t) => ({ ...t, live: json(t.live, []) })) : [];
   const locks = ids.length ? all(`select l.employee_id, s.period_from, s.period_to, s.code from paysheet_lines l join paysheets s on s.id = l.paysheet_id
     where s.status = 'chot' and s.period_from <= ? and s.period_to >= ? and l.employee_id in ${inList(ids)}`, to, from, ...ids) : [];
   // Các lần nhập doanh thu chung trong tháng: chỉ người quản lý lương thấy chi tiết; nhân viên thấy tổng và phần được chia trong lương tạm tính
   const revenues = owner ? all(`select id, rev_date, amount, note from team_revenues where book_id = ? and rev_date between ? and ? order by rev_date desc, created_at desc`, b, from, to) : [];
   const orders = owner ? revenueOrders(b, from, to) : [];
   const parts = owner || me ? revenueParts(b, from, to) : null;
+  const PAY_ONLY = ['rate', 'hourly', 'revenue', 'share', 'fund', 'cap', 'fund_paid', 'capped', 'page_rate', 'page_base', 'page_off', 'page', 'live_day', 'live_night', 'lunch_amount'];
   const people = emps.map((e) => {
     const c = calcPay(b, e, from, to);
     const mine = entries.filter((t) => t.employee_id === e.id);
     const showPay = owner || e.id === me?.id;
+    const summary = { ...c.detail, rate: undefined, self_count: mine.filter((t) => t.self_marked).length, marked_days: new Set(mine.map((t) => t.work_date)).size };
+    if (!showPay) for (const k of PAY_ONLY) summary[k] = null;
     return {
-      id: e.id, code: e.code, name: e.name, title: e.title, active: !!e.active, linked: !!e.user_id, is_me: e.id === me?.id,
-      summary: { ...c.detail, rate: undefined, revenue: showPay ? c.detail.revenue : null, revenue_pct: showPay ? c.detail.revenue_pct : null,
-        self_count: mine.filter((t) => t.self_marked).length, marked_days: new Set(mine.map((t) => t.work_date)).size },
-      pay: showPay ? { type: c.detail.type, rate: c.detail.rate, base: c.base, revenue_share: c.commission, lunch: c.allowance, total: c.total } : null,
+      id: e.id, code: e.code, name: e.name, title: e.title, active: !!e.active, linked: !!e.user_id, is_me: e.id === me?.id, type: c.detail.type,
+      // Lương theo giờ: có ô live / trực page khi chấm (không lộ số tiền)
+      opts: { live: !!json(e.pay).live, page: !!json(e.pay).page },
+      summary,
+      pay: showPay ? { type: c.detail.type, rate: c.detail.rate, hourly: c.detail.hourly ?? null, base: c.base, live: c.ot, commission: c.commission,
+        lunch: c.detail.lunch_amount, page: c.detail.page ?? 0, total: c.total } : null,
     };
   });
   const payslips = me ? all(`select l.id, s.code, s.name, s.period_from, s.period_to, s.status, l.base, l.ot, l.bonus, l.commission, l.allowance, l.deduction, l.adjust,
@@ -61,6 +67,7 @@ export function att_month(p) {
   return {
     month, from, to, today: today(), me_id: me?.id || null, can_manage: manage, can_pay: owner,
     linked: !!me, employees: people, entries, locks, revenues, orders, team_revenue: parts?.total ?? null, revenue_parts: owner ? parts : null,
+    commission: owner ? commissionOf(b, from, to) : null,
     payslips, settings: { lunch_rate: st.lunch_rate || 0, std_days: st.std_days },
   };
 }
@@ -78,7 +85,8 @@ export function att_save_day(p) {
   // Nhân viên không tự đổi tick ăn trưa (ảnh hưởng tiền lương): giữ nguyên như quản lý đã chấm
   const keepLunch = prev ? !prev.no_lunch : true;
   const lunch = self || typeof p.lunch !== 'boolean' ? keepLunch : p.lunch;
-  return writeTimesheet(b, { employee_id: p.employee_id, work_date: d, status: p.status, note: p.note ?? prev?.note ?? null, lunch });
+  return writeTimesheet(b, { employee_id: p.employee_id, work_date: d, status: p.status, note: p.note ?? prev?.note ?? null, lunch,
+    check_in: p.check_in, check_out: p.check_out, live: p.live, page_duty: p.page_duty });
 }
 
 export function att_delete(p) {

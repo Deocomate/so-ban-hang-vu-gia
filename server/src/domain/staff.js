@@ -1,32 +1,62 @@
 // Nhân viên: hồ sơ, chấm công theo ngày, doanh thu chung của cả nhóm, bảng lương.
-// Lương = lương tháng ÷ ngày công chuẩn × số công (nghỉ có phép có lương vẫn tính công)
-// + % doanh thu chung của nhóm (doanh thu đơn bán đã giao, trừ đơn đánh dấu không tính thưởng, cộng phần nhập tay) + hỗ trợ ăn trưa. Chốt bảng lương sinh khoản chi phí
-// "Lương" cho từng người (nhóm Nhân sự), trả lương bằng phiếu chi gắn vào khoản đó như mọi chi phí khác.
-import { ctx, fail, one, all, run, insert, uuid, nowIso, num, nz, trimNz, rnd, asDate, today, json } from '../lib/context.js';
+// Lương chính: lương tháng ÷ ngày công chuẩn × số công (nghỉ có phép có lương vẫn tính công), hoặc lương theo giờ × số giờ ca chính
+// (+ tiền live trưa / tối, phụ cấp trực fanpage). Hoa hồng: quỹ bậc thang trên doanh thu chung (doanh thu đơn bán đã giao, trừ đơn
+// đánh dấu không tính thưởng, cộng phần nhập tay), không vượt trần % lãi đóng góp, chia theo tỷ trọng từng người. Cộng hỗ trợ ăn trưa.
+// Chốt bảng lương sinh khoản chi phí "Lương" cho từng người (nhóm Nhân sự), trả lương bằng phiếu chi gắn vào khoản đó như mọi chi phí khác.
+import { ctx, fail, one, all, run, insert, uuid, nowIso, num, nz, trimNz, rnd, asDate, today, json, addDays } from '../lib/context.js';
 import { requirePerm, can, isOwner, newMasterCode, nextCode, bookSettings, checkDate } from './access.js';
 import { insertExpense } from './cash.js';
 import { setMembership } from './books.js';
 import { inviteUser, resendInvite } from '../lib/auth.js';
 import { config } from '../config.js';
 
-// lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm (đủ công hoặc nửa ngày, có tick ăn trưa); 0 = không hỗ trợ
-const STAFF_DEFAULTS = { std_days: 26, lunch_rate: 0 };
-export const staffSettings = (b) => ({ ...STAFF_DEFAULTS, ...(bookSettings(b).staff_settings || {}) });
+// lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm T2–T6 (đủ công hoặc nửa ngày, có tick ăn trưa); 0 = không hỗ trợ.
+// live_day_rate / live_night_rate: đ/giờ live trưa / tối cho người lương theo giờ.
+// comm: quỹ hoa hồng = t1 đầu × r1% + phần t1→t2 × r2% + phần trên t2 × r3%; trần = cap_pct% × lãi đóng góp
+// (doanh thu × (100% − giá vốn − quảng cáo − hỏng/hủy − biến phí khác)).
+export const COMM_DEFAULTS = { t1: 100000000, t2: 150000000, r1: 2, r2: 2.5, r3: 3, cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
+const STAFF_DEFAULTS = { std_days: 26, lunch_rate: 0, live_day_rate: 0, live_night_rate: 0 };
+export const staffSettings = (b) => {
+  const s = bookSettings(b).staff_settings || {};
+  return { ...STAFF_DEFAULTS, ...s, comm: { ...COMM_DEFAULTS, ...(s.comm || {}) } };
+};
 
 const money0 = (v, label) => { const n = num(v) ?? 0; if (n < 0) fail(`${label} không được âm`); return rnd(n); };
+const pct0 = (v, label) => { const n = num(v) ?? 0; if (n < 0 || n > 100) fail(`${label} phải từ 0 đến 100%`); return rnd(n, 2); };
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const dow = (d) => new Date(d + 'T00:00:00Z').getUTCDay();
+const cleanTime = (v, label) => { const t = trimNz(v); if (t == null) return null; if (!TIME.test(t)) fail(`${label}: giờ theo dạng HH:MM`); return t; };
+const cleanWin = (w, label) => {
+  const a = cleanTime(w?.[0], label); const z = cleanTime(w?.[1], label);
+  if (!a || !z || mins(z) <= mins(a)) fail(`${label}: nhập giờ bắt đầu và kết thúc (kết thúc sau bắt đầu)`);
+  return [a, z];
+};
 
 // ---------- HỒ SƠ NHÂN VIÊN ----------
-// Lương đã thỏa thuận theo tháng, chia theo công: {type: 'ngay_cong', rate, std_days, revenue_pct, lunch, lunch_rate}
+export const PAY_TYPES = { ngay_cong: 'Lương tháng theo công', gio: 'Lương theo giờ + live' };
+// Khung giờ trực fanpage mặc định (T2–T6, T7, CN); ngày nghỉ ca mà vẫn trực page cả ngày thì được cộng thêm phần giờ từ đầu khung CN
+const PAGE_WIN = { wd: ['16:00', '23:00'], sat: ['12:30', '23:00'], sun: ['09:00', '23:00'] };
+// {type: 'ngay_cong' | 'gio', rate (lương tháng), std_days, hourly (đ/giờ), live, page (phụ cấp fanpage đ/tháng), page_win,
+//  share (tỷ trọng hoa hồng %), lunch, lunch_rate}
 function cleanPay(p = {}) {
-  const type = 'ngay_cong';
-  const pct = num(p.revenue_pct) ?? 0;
-  if (pct < 0 || pct > 100) fail('% doanh thu phải từ 0 đến 100');
+  const type = p.type === 'gio' ? 'gio' : 'ngay_cong';
   const out = {
-    type, rate: money0(p.rate, 'Mức lương'), std_days: num(p.std_days) || null, revenue_pct: rnd(pct, 2),
+    type, rate: type === 'ngay_cong' ? money0(p.rate, 'Mức lương') : 0, std_days: type === 'ngay_cong' ? num(p.std_days) || null : null,
+    share: pct0(p.share ?? p.revenue_pct, 'Tỷ trọng hoa hồng'),
     // Ăn trưa: mặc định hưởng theo mức chung; lunch_rate riêng (để trống = theo mức chung)
     lunch: p.lunch !== false, lunch_rate: num(p.lunch_rate) == null || p.lunch_rate === '' ? null : money0(p.lunch_rate, 'Mức ăn trưa'),
   };
   if (out.std_days != null && (out.std_days <= 0 || out.std_days > 31)) fail('Ngày công chuẩn từ 1 đến 31');
+  if (type === 'gio') {
+    out.hourly = money0(p.hourly, 'Lương giờ');
+    out.live = !!p.live;
+    out.page = money0(p.page, 'Phụ cấp fanpage');
+    if (out.page) {
+      const w = p.page_win || {};
+      out.page_win = { wd: cleanWin(w.wd || PAGE_WIN.wd, 'Trực page T2–T6'), sat: cleanWin(w.sat || PAGE_WIN.sat, 'Trực page T7'), sun: cleanWin(w.sun || PAGE_WIN.sun, 'Trực page CN') };
+    }
+  }
   return out;
 }
 
@@ -75,13 +105,27 @@ function setPayrollAdmin(b, uid, on) {
   run(`update book_members set perms = ? where book_id = ? and user_id = ?`, JSON.stringify(next), b, uid);
 }
 
-// Thiết lập tính công và lương (ngày công chuẩn, ăn trưa) — người quản lý lương
+// Thiết lập tính công và lương (ngày công chuẩn, ăn trưa, giá live, hoa hồng) — người quản lý lương.
+// Chỉ đổi các mục được gửi lên; mục không gửi giữ nguyên.
 export function save_staff_settings(p) {
   const b = p.book_id;
   requirePerm(b, 'quan_ly_luong');
   const s = p.settings || {};
-  const n = (k, lo, hi, label) => { const v = num(s[k]); if (v == null || v < lo || v > hi) fail(`${label} không hợp lệ`); return v; };
-  const out = { std_days: n('std_days', 1, 31, 'Ngày công chuẩn'), lunch_rate: money0(s.lunch_rate, 'Mức ăn trưa') };
+  const cur = staffSettings(b);
+  const out = { ...cur };
+  if ('std_days' in s) { const v = num(s.std_days); if (v == null || v < 1 || v > 31) fail('Ngày công chuẩn không hợp lệ'); out.std_days = v; }
+  if ('lunch_rate' in s) out.lunch_rate = money0(s.lunch_rate, 'Mức ăn trưa');
+  if ('live_day_rate' in s) out.live_day_rate = money0(s.live_day_rate, 'Giá live trưa');
+  if ('live_night_rate' in s) out.live_night_rate = money0(s.live_night_rate, 'Giá live tối');
+  if (s.comm) {
+    const c = { ...cur.comm };
+    for (const k of ['t1', 't2']) if (k in s.comm) c[k] = money0(s.comm[k], k === 't1' ? 'Ngưỡng bậc 1' : 'Ngưỡng bậc 2');
+    const labels = { r1: 'Tỷ lệ bậc 1', r2: 'Tỷ lệ bậc 2', r3: 'Tỷ lệ bậc 3', cap_pct: 'Trần hoa hồng', cogs_pct: 'Giá vốn', ads_pct: 'Quảng cáo', damage_pct: 'Hỏng/hủy', other_pct: 'Biến phí khác' };
+    for (const [k, l] of Object.entries(labels)) if (k in s.comm) c[k] = pct0(s.comm[k], l);
+    if (c.t2 < c.t1) fail('Ngưỡng bậc 2 phải lớn hơn hoặc bằng ngưỡng bậc 1');
+    if (c.cogs_pct + c.ads_pct + c.damage_pct + c.other_pct > 100) fail('Tổng giá vốn, quảng cáo, hỏng/hủy và biến phí khác không quá 100%');
+    out.comm = c;
+  }
   const all0 = bookSettings(b);
   run(`update books set settings = ? where id = ?`, JSON.stringify({ ...all0, staff_settings: out }), b);
   return { staff_settings: out };
@@ -115,7 +159,9 @@ export function resend_employee_invite(p) {
 }
 
 // ---------- CHẤM CÔNG ----------
-// Chấm theo ngày, không ghi giờ vào / ra, không theo ca: đủ công = 1 công, nửa ngày = 0,5 công (cột hours giữ 8 / 4 cho dữ liệu cũ).
+// Lương tháng: chấm theo ngày, không ghi giờ: đủ công = 1 công, nửa ngày = 0,5 công (cột hours giữ 8 / 4 cho dữ liệu cũ).
+// Lương theo giờ: ghi giờ vào / ra ca chính (hours = số giờ ca), các ca live và cờ trực page cả ngày; có giờ vào là "đi làm",
+// ngày chỉ trực page / live không đi ca ghi trạng thái nghỉ không lương (không tính công, chỉ tính live / page).
 export const WORK_STATUSES = ['di_lam', 'nua_ngay'];
 export const TS_STATUSES = ['di_lam', 'nua_ngay', 'nghi_phep', 'nghi_khong_phep'];
 const dayHours = (status) => (status === 'di_lam' ? 8 : status === 'nua_ngay' ? 4 : 0);
@@ -131,23 +177,45 @@ export function save_timesheet(p) {
 }
 
 // Ghi một dòng chấm công (người gọi đã kiểm tra quyền). self_marked = 1 khi chính nhân viên đó ghi.
+// Giờ của một ngày lương theo giờ: ca chính (vào / ra), các ca live, trực page cả ngày
+function hourFields(p) {
+  const cin = cleanTime(p.check_in, 'Giờ vào'); const cout = cin ? cleanTime(p.check_out, 'Giờ ra') : null;
+  if (cin && cout && mins(cout) <= mins(cin)) fail('Giờ ra phải sau giờ vào');
+  const live = (Array.isArray(p.live) ? p.live : []).filter((s) => s && (trimNz(s.in) || trimNz(s.out))).map((s) => {
+    const label = s.t === 'N' ? 'Live tối' : 'Live trưa';
+    const [a, z] = cleanWin([s.in, s.out], label);
+    return { t: s.t === 'N' ? 'N' : 'D', in: a, out: z };
+  });
+  return { check_in: cin, check_out: cout, live, page_duty: p.page_duty ? 1 : 0, hours: cin && cout ? rnd((mins(cout) - mins(cin)) / 60, 4) : 0 };
+}
+
 export function writeTimesheet(b, p) {
-  const e = one(`select id, user_id from employees where id = ? and book_id = ?`, p.employee_id, b);
+  const e = one(`select id, user_id, pay from employees where id = ? and book_id = ?`, p.employee_id, b);
   if (!e) fail('Không tìm thấy nhân viên');
   const d = asDate(p.work_date);
   if (!d) fail('Chọn ngày chấm công');
   if (d > today()) fail('Không chấm công cho ngày chưa tới');
-  const status = p.status || 'di_lam';
+  const hourly = cleanPay(json(e.pay)).type === 'gio';
+  const h = hourly ? hourFields(p) : { check_in: null, check_out: null, live: [], page_duty: 0, hours: null };
+  let status = p.status || 'di_lam';
+  if (hourly) {
+    if (h.check_in) status = 'di_lam';
+    else if (!['nghi_phep', 'nghi_khong_phep'].includes(status)) {
+      if (!h.live.length && !h.page_duty) fail('Nhập giờ vào ca, giờ live hoặc đánh dấu trực page');
+      status = 'nghi_khong_phep';
+    }
+  }
   if (!TS_STATUSES.includes(status)) fail('Trạng thái chấm công không hợp lệ');
   if (lockedDay(e.id, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
   const working = WORK_STATUSES.includes(status);
-  const f = { status, check_in: null, check_out: null, ot_hours: 0, late_minutes: 0, early_minutes: 0, note: p.note ?? null,
-    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch === false ? 1 : 0, hours: dayHours(status) };
+  const f = { status, check_in: h.check_in, check_out: h.check_out, ot_hours: 0, late_minutes: 0, early_minutes: 0, note: p.note ?? null,
+    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch === false ? 1 : 0, hours: hourly ? h.hours : dayHours(status),
+    live: JSON.stringify(h.live), page_duty: h.page_duty };
   // Mỗi người một dòng mỗi ngày (dòng cũ có ca vẫn được dùng lại)
   const ex = one(`select id from timesheets where employee_id = ? and work_date = ? order by shift_id is not null limit 1`, e.id, d);
   if (ex) {
-    run(`update timesheets set status = ?, check_in = null, check_out = null, ot_hours = 0, late_minutes = 0, early_minutes = 0, note = ?, hours = ?, self_marked = ?, no_lunch = ? where id = ?`,
-      f.status, f.note, f.hours, f.self_marked, f.no_lunch, ex.id);
+    run(`update timesheets set status = ?, check_in = ?, check_out = ?, ot_hours = 0, late_minutes = 0, early_minutes = 0, note = ?, hours = ?, self_marked = ?, no_lunch = ?,
+      live = ?, page_duty = ? where id = ?`, f.status, f.check_in, f.check_out, f.note, f.hours, f.self_marked, f.no_lunch, f.live, f.page_duty, ex.id);
     return { id: ex.id };
   }
   const id = uuid();
@@ -236,16 +304,29 @@ export function set_order_bonus(p) {
   return { no_bonus: off };
 }
 
-// Đặt nhanh % doanh thu chung được chia cho một nhân viên (không phải mở cả hồ sơ)
-export function set_revenue_pct(p) {
+// Đặt nhanh tỷ trọng hoa hồng của một nhân viên (không phải mở cả hồ sơ)
+export function set_commission_share(p) {
   const b = p.book_id;
   requirePerm(b, 'quan_ly_luong');
   const e = one(`select id, pay from employees where id = ? and book_id = ?`, p.employee_id, b);
   if (!e) fail('Không tìm thấy nhân viên');
-  const pay = cleanPay({ ...json(e.pay), revenue_pct: p.pct });
+  const pay = cleanPay({ ...json(e.pay), share: p.share });
   run(`update employees set pay = ? where id = ?`, JSON.stringify(pay), e.id);
-  return { revenue_pct: pay.revenue_pct };
+  return { share: pay.share };
 }
+
+// Quỹ hoa hồng của kỳ trên doanh thu chung: bậc thang, giới hạn bởi trần % lãi đóng góp
+export function commissionFund(c, revenue) {
+  const rev = Math.max(0, revenue || 0);
+  const b1 = Math.min(rev, c.t1) * c.r1 / 100;
+  const b2 = Math.max(0, Math.min(rev, c.t2) - c.t1) * c.r2 / 100;
+  const b3 = Math.max(0, rev - c.t2) * c.r3 / 100;
+  const fund = b1 + b2 + b3;
+  const margin = Math.max(0, rev * (100 - c.cogs_pct - c.ads_pct - c.damage_pct - c.other_pct) / 100);
+  const cap = c.cap_pct / 100 * margin;
+  return { revenue: rnd(rev), b1: rnd(b1), b2: rnd(b2), b3: rnd(b3), fund: rnd(fund), margin: rnd(margin), cap: rnd(cap), paid: Math.min(fund, cap), capped: fund > cap + 0.5 };
+}
+export const commissionOf = (b, from, to) => commissionFund(staffSettings(b).comm, teamRevenue(b, from, to));
 
 // Doanh số của người bán (sales_orders.staff khớp tên hoặc mã nhân viên): từng dòng giao trừ dòng trả trong kỳ — dùng cho báo cáo
 function salesLines(b, emp, from, to) {
@@ -260,7 +341,46 @@ function salesLines(b, emp, from, to) {
 }
 
 // ---------- TÍNH LƯƠNG ----------
-// Cột của dòng bảng lương: base = lương theo công, commission = phần chia % doanh thu chung, allowance = ăn trưa (ot / bonus / deduction luôn 0).
+// Lương theo giờ: giờ ca chính × lương giờ; live: phần trùng ca chính chỉ trả chênh lệch (giá live − lương giờ), phần ngoài ca trả đủ giá live;
+// phụ cấp fanpage = mức tháng + ngày nghỉ ca vẫn trực page cả ngày (trừ CN) được cộng số giờ từ đầu khung CN đến đầu khung ngày đó
+// × đơn giá page (= mức tháng ÷ tổng giờ trực page của kỳ; T7 tính từ lúc ra ca).
+const mainOf = (t) => (t?.check_in && t.check_out && mins(t.check_out) > mins(t.check_in) ? [mins(t.check_in), mins(t.check_out)] : null);
+function hourPay(st, pay, ts, from, to) {
+  const R = { hours: 0, work_days: 0, open: 0, live_day_hours: 0, live_night_hours: 0, live_day: 0, live_night: 0 };
+  for (const t of ts) {
+    const main = mainOf(t);
+    if (t.check_in && !t.check_out) R.open++;
+    if (main) { R.hours += (main[1] - main[0]) / 60; R.work_days++; }
+    for (const s of json(t.live, [])) {
+      if (!s?.in || !s?.out) continue;
+      const a = mins(s.in); const z = mins(s.out); if (z <= a) continue;
+      const ov = main ? Math.max(0, Math.min(z, main[1]) - Math.max(a, main[0])) : 0;
+      const rate = s.t === 'N' ? st.live_night_rate : st.live_day_rate;
+      const x = ov / 60 * Math.max(0, rate - pay.hourly) + (z - a - ov) / 60 * rate;
+      if (s.t === 'N') { R.live_night_hours += (z - a) / 60; R.live_night += x; } else { R.live_day_hours += (z - a) / 60; R.live_day += x; }
+    }
+  }
+  R.base = rnd(R.hours * pay.hourly); R.live_day = rnd(R.live_day); R.live_night = rnd(R.live_night);
+  R.page_base = rnd(pay.page || 0); R.page_off = 0;
+  if (pay.page) {
+    const W = pay.page_win; const win = (w) => (w === 0 ? W.sun : w === 6 ? W.sat : W.wd);
+    const byDate = new Map(ts.map((t) => [t.work_date, t]));
+    let h = 0; let offD = 0; let offH = 0;
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const w = dow(d); const wn = win(w); const t = byDate.get(d); const main = mainOf(t);
+      h += (w === 6 && main ? Math.max(0, mins(wn[1]) - main[1]) : mins(wn[1]) - mins(wn[0])) / 60;
+      if (t?.page_duty && !main && w !== 0) { offD++; offH += Math.max(0, mins(wn[0]) - mins(W.sun[0])) / 60; }
+    }
+    const rate = h ? pay.page / h : 0;
+    Object.assign(R, { page_hours: rnd(h, 2), page_rate: rnd(rate, 2), page_off_days: offD, page_off_hours: rnd(offH, 2), page_off: rnd(offH * rate) });
+  }
+  R.page = R.page_base + R.page_off;
+  R.hours = rnd(R.hours, 4); R.live_day_hours = rnd(R.live_day_hours, 2); R.live_night_hours = rnd(R.live_night_hours, 2);
+  return R;
+}
+
+// Cột của dòng bảng lương: base = lương chính (theo công hoặc theo giờ), ot = tiền live, commission = hoa hồng,
+// allowance = ăn trưa + phụ cấp fanpage (bonus / deduction luôn 0; cộng / trừ tay ghi ở adjust).
 export function calcPay(b, emp, from, to) {
   const st = staffSettings(b); const pay = cleanPay(json(emp.pay));
   const ts = all(`select * from timesheets where employee_id = ? and work_date between ? and ?`, emp.id, from, to);
@@ -275,16 +395,23 @@ export function calcPay(b, emp, from, to) {
   const absentDays = new Set(ts.filter((t) => t.status === 'nghi_khong_phep').map((t) => t.work_date)).size;
   const stdDays = pay.std_days || st.std_days;
   const paidDays = days + leaveDays;
-  const base = pay.rate / stdDays * paidDays;
-  // Ăn trưa: mỗi ngày có đi làm và có tick ăn trưa
+  // Ăn trưa: mỗi ngày T2–T6 có đi làm và có tick ăn trưa
   const lunchRate = pay.lunch ? (pay.lunch_rate ?? st.lunch_rate ?? 0) : 0;
-  const lunchDays = new Set(work.filter((t) => !t.no_lunch).map((t) => t.work_date)).size;
-  const lunch = lunchRate * lunchDays;
-  const revenue = teamRevenue(b, from, to);
-  const r = { base: rnd(base), ot: 0, bonus: 0, commission: rnd(revenue * pay.revenue_pct / 100), allowance: rnd(lunch), deduction: 0 };
-  return { ...r, total: r.base + r.commission + r.allowance,
-    detail: { type: pay.type, rate: pay.rate, std_days: stdDays, days, paid_days: paidDays, half_days: halfDays, leave_days: leaveDays, absent_days: absentDays,
-      revenue, revenue_pct: pay.revenue_pct, lunch_days: lunchDays, lunch_rate: lunchRate, lunch_amount: rnd(lunch) } };
+  const lunchDays = new Set(work.filter((t) => !t.no_lunch && dow(t.work_date) >= 1 && dow(t.work_date) <= 5).map((t) => t.work_date)).size;
+  const lunch = rnd(lunchRate * lunchDays);
+  const cm = commissionOf(b, from, to);
+  const commission = rnd(cm.paid * pay.share / 100);
+  const detail = { type: pay.type, rate: pay.rate, std_days: stdDays, days, paid_days: paidDays, half_days: halfDays, leave_days: leaveDays, absent_days: absentDays,
+    revenue: cm.revenue, share: pay.share, fund: cm.fund, cap: cm.cap, fund_paid: rnd(cm.paid), capped: cm.capped,
+    lunch_days: lunchDays, lunch_rate: lunchRate, lunch_amount: lunch };
+  let base = rnd(pay.rate / stdDays * paidDays); let live = 0; let page = 0;
+  if (pay.type === 'gio') {
+    const h = hourPay(st, pay, ts, from, to);
+    base = h.base; live = h.live_day + h.live_night; page = h.page;
+    Object.assign(detail, { hourly: pay.hourly, ...h, base: undefined });
+  }
+  const r = { base, ot: live, bonus: 0, commission, allowance: lunch + page, deduction: 0 };
+  return { ...r, total: r.base + r.ot + r.commission + r.allowance, detail };
 }
 
 // ---------- BẢNG LƯƠNG ----------

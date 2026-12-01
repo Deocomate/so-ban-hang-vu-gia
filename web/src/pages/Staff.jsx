@@ -1,4 +1,5 @@
-// Nhân viên: danh sách nhân viên (lương tháng chia theo công + % doanh thu chung + ăn trưa), bảng lương, thiết lập.
+// Nhân viên: danh sách nhân viên (lương tháng chia theo công hoặc lương theo giờ + live + phụ cấp fanpage; hoa hồng theo tỷ trọng; ăn trưa),
+// bảng lương, thiết lập (công chuẩn, ăn trưa, giá live, quỹ hoa hồng bậc thang có trần).
 import React, { useState } from 'react';
 import { useApp, useQ, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, todayVN, monthStart, monthEnd, match } from '../lib/format.js';
@@ -8,7 +9,13 @@ import {
   Btn, Pill, Field, Input, TextArea, Select, DateInput, NumInput, Check, Tabs, Search, ErrorBox, Note, Table, Modal, ConfirmBtn, Section, ListPage, FilterBox, RadioList, MonthInput,
 } from '../components/ui.jsx';
 
-const payText = (p) => (p?.rate != null ? `${money(p.rate)} đ / tháng${p.revenue_pct ? ` + ${fq(p.revenue_pct)}% doanh thu chung` : ''}` : '—');
+const shareOf = (p) => p?.share ?? p?.revenue_pct ?? 0;
+const payText = (p) => {
+  if (!p || p.rate == null) return '—';
+  const main = p.type === 'gio' ? `${money(p.hourly)} đ / giờ${p.live ? ' + live' : ''}${p.page ? ` + fanpage ${money(p.page)} đ` : ''}` : `${money(p.rate)} đ / tháng`;
+  return `${main}${shareOf(p) ? ` + ${fq(shareOf(p))}% quỹ hoa hồng` : ''}`;
+};
+const PAGE_WIN = { wd: ['16:00', '23:00'], sat: ['12:30', '23:00'], sun: ['09:00', '23:00'] };
 const useEmployees = (all) => useQ('employees', all ? [] : [['active', 'eq', 'true']], 'code', 2000);
 
 // ---------- DANH SÁCH NHÂN VIÊN ----------
@@ -47,12 +54,13 @@ export function EmployeeForm({ id, onClose }) {
   const members = useQ('members', [], 'display_name', 200);
   const [tab, setTab] = useState('info');
   const [f, setF] = useState({ code: '', name: '', phone: '', id_no: '', title: '', dept: '', address: '', start_date: todayVN(), user_id: '', email: '', note: '', active: true,
-    pay: { type: 'ngay_cong', rate: null, std_days: null, revenue_pct: null, lunch: true, lunch_rate: null } });
+    pay: { type: 'ngay_cong', rate: null, std_days: null, share: null, lunch: true, lunch_rate: null, hourly: null, live: false, page: null, page_win: PAGE_WIN } });
   const [loaded, setLoaded] = useState(!id);
   React.useEffect(() => {
     if (id) rpc('q', { view: 'employees', filters: [['id', 'eq', id]] }).then(([e]) => {
       setF((s) => ({ ...s, ...e, phone: e.phone || '', id_no: e.id_no || '', title: e.title || '', dept: e.dept || '', address: e.address || '', note: e.note || '',
-        user_id: e.user_id || '', loaded_user: e.user_id || '', payroll_admin: !!e.payroll_admin, active: !!e.active, pay: { ...s.pay, ...(e.pay || {}) } }));
+        user_id: e.user_id || '', loaded_user: e.user_id || '', payroll_admin: !!e.payroll_admin, active: !!e.active,
+        pay: { ...s.pay, ...(e.pay || {}), share: shareOf(e.pay), page_win: e.pay?.page_win || PAGE_WIN } }));
       setLoaded(true);
     });
   }, [id]);
@@ -103,22 +111,40 @@ export function EmployeeForm({ id, onClose }) {
   );
 }
 
-// Thiết lập lương: lương tháng đã thỏa thuận chia theo công + % doanh thu chung + hỗ trợ ăn trưa; dòng dưới cùng diễn giải bằng số
+// Thiết lập lương: lương tháng chia theo công, hoặc lương theo giờ + live + phụ cấp fanpage; tỷ trọng hoa hồng; ăn trưa.
+// Dòng dưới cùng diễn giải bằng số.
 function PayForm({ pay, setPay, lunchDefault, stdDays }) {
+  const hourly = pay.type === 'gio';
   const days = pay.std_days || stdDays;
   const lunch = pay.lunch !== false ? (pay.lunch_rate ?? lunchDefault) : 0;
+  const win = pay.page_win || PAGE_WIN;
+  const setWin = (k, i, v) => setPay('page_win', { ...win, [k]: i === 0 ? [v, win[k][1]] : [win[k][0], v] });
+  const W = (k, label) => (
+    <Field label={label}><div className="row gap-s">
+      <Input type="time" value={win[k][0]} onChange={(v) => setWin(k, 0, v)} /><span className="muted">→</span><Input type="time" value={win[k][1]} onChange={(v) => setWin(k, 1, v)} />
+    </div></Field>
+  );
   return (
     <div className="stack">
       <div className="grid">
-        <Field label="Lương tháng (đã thỏa thuận)" required><NumInput value={pay.rate} onChange={(v) => setPay('rate', v)} /></Field>
-        <Field label="Ngày công chuẩn" hint={`Để trống: theo thiết lập chung (${stdDays})`}><NumInput money={false} min={1} max={31} value={pay.std_days} onChange={(v) => setPay('std_days', v)} /></Field>
-        <Field label="% doanh thu chung được chia" hint="Tính trên doanh thu chung nhập ở Bảng chấm công › Doanh thu chung. 0 = không chia">
-          <NumInput money={false} suffix="%" min={0} max={100} value={pay.revenue_pct} onChange={(v) => setPay('revenue_pct', v)} /></Field>
+        <Field label="Hình thức lương"><Select value={pay.type || 'ngay_cong'} onChange={(v) => setPay('type', v)}
+          options={[{ value: 'ngay_cong', label: 'Lương tháng theo công' }, { value: 'gio', label: 'Lương theo giờ + live' }]} /></Field>
+        {hourly ? <Field label="Lương giờ (đ / giờ ca chính)" required><NumInput value={pay.hourly} onChange={(v) => setPay('hourly', v)} /></Field> : <>
+          <Field label="Lương tháng (đã thỏa thuận)" required><NumInput value={pay.rate} onChange={(v) => setPay('rate', v)} /></Field>
+          <Field label="Ngày công chuẩn" hint={`Để trống: theo thiết lập chung (${stdDays})`}><NumInput money={false} min={1} max={31} value={pay.std_days} onChange={(v) => setPay('std_days', v)} /></Field>
+        </>}
+        <Field label="Tỷ trọng hoa hồng" hint="Phần trăm của quỹ hoa hồng tháng (quỹ bậc thang trên doanh thu chung). 0 = không hưởng">
+          <NumInput money={false} suffix="%" min={0} max={100} value={pay.share} onChange={(v) => setPay('share', v)} /></Field>
+        {hourly && <Field label="Phụ cấp trực fanpage (đ / tháng)" hint="0 = không trực page"><NumInput min={0} value={pay.page} onChange={(v) => setPay('page', v)} /></Field>}
       </div>
+      {hourly && <Check checked={!!pay.live} onChange={(v) => setPay('live', v)}>Có livestream <span className="muted small">— chấm giờ live trưa / tối, giá live đặt ở Thiết lập nhân viên</span></Check>}
+      {hourly && pay.page > 0 && <div className="grid">{W('wd', 'Trực page T2–T6')}{W('sat', 'Trực page T7 (tính từ lúc ra ca)')}{W('sun', 'Trực page CN')}</div>}
       <div className="row gap"><Check checked={pay.lunch !== false} onChange={(v) => setPay('lunch', v)}>Hưởng hỗ trợ ăn trưa</Check>
         {pay.lunch !== false && <Field label="Mức ăn trưa mỗi ngày" hint={`Để trống: theo mức chung ${money(lunchDefault)} đ`}>
           <NumInput value={pay.lunch_rate} onChange={(v) => setPay('lunch_rate', v)} style={{ maxWidth: 160 }} /></Field>}</div>
-      <Note>Lương = {money(pay.rate)} ÷ {days} công = <b>{money(pay.rate ? pay.rate / days : 0)} đ mỗi công</b> × số công{pay.revenue_pct ? ` + ${fq(pay.revenue_pct)}% doanh thu chung` : ''}{lunch ? ` + ${money(lunch)} đ ăn trưa mỗi ngày đi làm` : ''}. Nửa ngày = ½ công; nghỉ có phép có lương vẫn tính công.</Note>
+      {hourly
+        ? <Note>Lương = <b>{money(pay.hourly)} đ × giờ ca chính</b> (giờ vào → giờ ra){pay.live ? ' + giờ live × giá live (live trùng ca chính chỉ trả phần chênh lệch)' : ''}{pay.page ? ` + phụ cấp fanpage ${money(pay.page)} đ (ngày nghỉ ca vẫn trực page cả ngày được cộng thêm giờ trực từ sáng)` : ''}{shareOf(pay) ? ` + ${fq(shareOf(pay))}% quỹ hoa hồng` : ''}{lunch ? ` + ${money(lunch)} đ ăn trưa mỗi ngày T2–T6 đi làm` : ''}.</Note>
+        : <Note>Lương = {money(pay.rate)} ÷ {days} công = <b>{money(pay.rate ? pay.rate / days : 0)} đ mỗi công</b> × số công{shareOf(pay) ? ` + ${fq(shareOf(pay))}% quỹ hoa hồng` : ''}{lunch ? ` + ${money(lunch)} đ ăn trưa mỗi ngày T2–T6 đi làm` : ''}. Nửa ngày = ½ công; nghỉ có phép có lương vẫn tính công.</Note>}
     </div>
   );
 }
@@ -168,15 +194,19 @@ export function PaysheetNewForm({ onClose }) {
         <Field label="Từ ngày"><DateInput value={r.from} onChange={(v) => setR((s) => ({ ...s, from: v }))} /></Field>
         <Field label="Đến ngày"><DateInput value={r.to} onChange={(v) => setR((s) => ({ ...s, to: v }))} /></Field>
       </div>
-      <Note>Lương tính cho tất cả nhân viên đang làm việc: lương tháng chia theo công + % doanh thu chung trong kỳ + ăn trưa. Bảng lương tạm tính có thể tính lại khi bổ sung chấm công hoặc doanh thu.</Note>
+      <Note>Lương tính cho tất cả nhân viên đang làm việc: lương theo công hoặc theo giờ (+ live, phụ cấp fanpage) + hoa hồng theo tỷ trọng trên quỹ của kỳ + ăn trưa. Bảng lương tạm tính có thể tính lại khi bổ sung chấm công hoặc doanh thu.</Note>
     </Modal>
   );
 }
 
 const breakdownText = (b) => [
-  `${fq(b.days ?? 0)} ngày công${b.half_days ? ` (${b.half_days} nửa ngày)` : ''} / ${b.std_days}`,
-  b.leave_days ? `${b.leave_days} ngày nghỉ có lương` : '', b.absent_days ? `${b.absent_days} ngày nghỉ không lương` : '',
-  b.revenue_pct ? `${fq(b.revenue_pct)}% × doanh thu chung ${money(b.revenue)}` : '', b.adjust_note ? `ghi chú: ${b.adjust_note}` : '',
+  ...(b.type === 'gio'
+    ? [`${fq(b.hours ?? 0)} giờ × ${money(b.hourly)}`, b.live_day_hours || b.live_night_hours ? `live trưa ${fq(b.live_day_hours)} giờ, tối ${fq(b.live_night_hours)} giờ` : '',
+      b.page_base ? `fanpage ${money(b.page_base)}${b.page_off ? ` + ${b.page_off_days} ngày nghỉ trực page ${money(b.page_off)}` : ''}` : '']
+    : [`${fq(b.days ?? 0)} ngày công${b.half_days ? ` (${b.half_days} nửa ngày)` : ''} / ${b.std_days}`,
+      b.leave_days ? `${b.leave_days} ngày nghỉ có lương` : '', b.absent_days ? `${b.absent_days} ngày nghỉ không lương` : '']),
+  (b.share ?? b.revenue_pct) ? `hoa hồng ${fq(b.share ?? b.revenue_pct)}% × quỹ ${money(b.fund_paid ?? b.revenue)} (doanh thu chung ${money(b.revenue)})` : '',
+  b.lunch_amount ? `ăn trưa ${b.lunch_days} ngày` : '', b.adjust_note ? `ghi chú: ${b.adjust_note}` : '',
 ].filter(Boolean).join(' · ');
 
 export function PaysheetDetail({ id, onClose }) {
@@ -187,8 +217,8 @@ export function PaysheetDetail({ id, onClose }) {
   const [edit, setEdit] = useState(null);
   const ps = s.data?.[0];
   const tam = ps?.status === 'tam';
-  const cols = [{ key: 'employee_code', label: 'Mã NV' }, { key: 'employee_name', label: 'Tên' }, { key: 'base', label: 'Lương chính' }, { key: 'commission', label: '% doanh thu' },
-    { key: 'allowance', label: 'Ăn trưa' }, { key: 'adjust', label: 'Cộng/trừ thêm' }, { key: 'total', label: 'Tổng lương' }, { key: 'paid', label: 'Đã trả' }, { key: 'unpaid', label: 'Còn cần trả' }];
+  const cols = [{ key: 'employee_code', label: 'Mã NV' }, { key: 'employee_name', label: 'Tên' }, { key: 'base', label: 'Lương chính' }, { key: 'ot', label: 'Live' },
+    { key: 'commission', label: 'Hoa hồng' }, { key: 'allowance', label: 'Phụ cấp (ăn trưa, fanpage)' }, { key: 'adjust', label: 'Cộng/trừ thêm' }, { key: 'total', label: 'Tổng lương' }, { key: 'paid', label: 'Đã trả' }, { key: 'unpaid', label: 'Còn cần trả' }];
   return (
     <Modal title={ps ? `${ps.code} · ${ps.name}` : 'Bảng lương'} subtitle={ps ? `Kỳ ${dmy(ps.period_from)} – ${dmy(ps.period_to)} · ${ps.status_label}` : ''} onClose={onClose} size="xl"
       footer={ps && <>
@@ -208,8 +238,9 @@ export function PaysheetDetail({ id, onClose }) {
       <Table rows={lines.data} empty="Không có nhân viên" foot={lines.data ? { t: money(lines.data.reduce((x, l) => x + l.total, 0)) } : null} columns={[
         { key: 'n', label: 'Nhân viên', render: (l) => <><div className="cell-main">{l.employee_name}</div><div className="cell-sub">{breakdownText(l.breakdown || {})}</div></> },
         { key: 'b', label: 'Lương chính', align: 'right', render: (l) => money(l.base) },
-        { key: 'h', label: '% doanh thu', align: 'right', render: (l) => money(l.commission + l.bonus) },
-        { key: 'a', label: 'Ăn trưa', align: 'right', render: (l) => money(l.allowance) },
+        { key: 'o', label: 'Live', align: 'right', render: (l) => money(l.ot) },
+        { key: 'h', label: 'Hoa hồng', align: 'right', render: (l) => money(l.commission + l.bonus) },
+        { key: 'a', label: 'Phụ cấp', align: 'right', render: (l) => money(l.allowance) },
         { key: 'j', label: 'Cộng/trừ thêm', align: 'right', render: (l) => (edit?.id === l.id
           ? <div className="row gap-s" style={{ justifyContent: 'flex-end' }}><NumInput value={edit.adjust} onChange={(v) => setEdit((e) => ({ ...e, adjust: v }))} style={{ maxWidth: 120 }} />
             <Input value={edit.note} onChange={(v) => setEdit((e) => ({ ...e, note: v }))} placeholder="Lý do" style={{ maxWidth: 120 }} />
@@ -225,12 +256,18 @@ export function PaysheetDetail({ id, onClose }) {
 }
 
 // ---------- THIẾT LẬP NHÂN VIÊN ----------
-const DEF = { std_days: 26, lunch_rate: 0 };
+// Mặc định trùng với máy chủ (staff.js: STAFF_DEFAULTS, COMM_DEFAULTS) khi sổ chưa lưu thiết lập
+const DEF = { std_days: 26, lunch_rate: 0, live_day_rate: 0, live_night_rate: 0 };
+const COMM_DEF = { t1: 100000000, t2: 150000000, r1: 2, r2: 2.5, r3: 3, cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
 export function StaffSettingsPage({ go }) {
   const { settings, loadBooks, can } = useApp();
   const { run, busy } = useAction();
-  const [f, setF] = useState({ ...DEF, ...(settings.staff_settings || {}) });
+  const cur = settings.staff_settings || {};
+  const [f, setF] = useState({ ...DEF, ...cur, comm: { ...COMM_DEF, ...(cur.comm || {}) } });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+  const setC = (k, v) => setF((s) => ({ ...s, comm: { ...s.comm, [k]: v } }));
+  const P = (k, label, hint) => <Field label={label} hint={hint}><NumInput money={false} suffix="%" min={0} max={100} value={f.comm[k]} onChange={(v) => setC(k, v)} /></Field>;
+  const c = f.comm; const margin = 100 - (+c.cogs_pct || 0) - (+c.ads_pct || 0) - (+c.damage_pct || 0) - (+c.other_pct || 0);
   return (
     <>
       <div className="page-head"><div className="grow"><h1 className="page-title">Thiết lập nhân viên</h1></div>
@@ -238,13 +275,27 @@ export function StaffSettingsPage({ go }) {
       <Section title="Tính công và lương">
         <div className="grid">
           <Field label="Ngày công chuẩn mỗi tháng"><NumInput money={false} min={1} max={31} value={f.std_days} onChange={(v) => set('std_days', v)} /></Field>
-          <Field label="Hỗ trợ ăn trưa (đ / ngày đi làm)" hint="0 = không hỗ trợ. Từng nhân viên đặt mức riêng hoặc tắt ở Thiết lập lương"><NumInput min={0} value={f.lunch_rate} onChange={(v) => set('lunch_rate', v)} /></Field>
+          <Field label="Hỗ trợ ăn trưa (đ / ngày đi làm T2–T6)" hint="0 = không hỗ trợ. Từng nhân viên đặt mức riêng hoặc tắt ở Thiết lập lương"><NumInput min={0} value={f.lunch_rate} onChange={(v) => set('lunch_rate', v)} /></Field>
+          <Field label="Live trưa (đ / giờ)" hint="Cho nhân viên lương theo giờ có livestream"><NumInput min={0} value={f.live_day_rate} onChange={(v) => set('live_day_rate', v)} /></Field>
+          <Field label="Live tối (đ / giờ)"><NumInput min={0} value={f.live_night_rate} onChange={(v) => set('live_night_rate', v)} /></Field>
         </div>
         <div className="small muted">Ngày nghỉ có phép có lương luôn tính công; nghỉ có phép không lương không tính.</div>
-        <div><Btn kind="primary" busy={busy} onClick={async () => {
-          if (await run('save_staff_settings', { settings: { std_days: Number(f.std_days) || 26, lunch_rate: Number(f.lunch_rate) || 0 } }, 'Đã lưu thiết lập')) loadBooks();
-        }}>Lưu thiết lập</Btn></div>
       </Section>
+      <Section title="Quỹ hoa hồng">
+        <div className="grid">
+          <Field label="Ngưỡng bậc 1 (đ)"><NumInput min={0} value={c.t1} onChange={(v) => setC('t1', v)} /></Field>
+          <Field label="Ngưỡng bậc 2 (đ)"><NumInput min={0} value={c.t2} onChange={(v) => setC('t2', v)} /></Field>
+          {P('r1', 'Tỷ lệ bậc 1', 'Trên phần doanh thu đến ngưỡng bậc 1')}{P('r2', 'Tỷ lệ bậc 2', 'Phần từ ngưỡng 1 đến ngưỡng 2')}{P('r3', 'Tỷ lệ bậc 3', 'Phần trên ngưỡng 2')}
+          {P('cap_pct', 'Trần (% lãi đóng góp)', 'Quỹ không vượt quá % này của lãi đóng góp')}
+          {P('cogs_pct', 'Giá vốn (% doanh thu)')}{P('ads_pct', 'Quảng cáo (% doanh thu)')}{P('damage_pct', 'Hỏng/hủy (% doanh thu)')}{P('other_pct', 'Biến phí khác (% doanh thu)')}
+        </div>
+        <div className="small muted">Lãi đóng góp = doanh thu chung × {fq(margin)}%. Quỹ tháng = bậc thang trên doanh thu chung, tối đa {fq(c.cap_pct)}% lãi đóng góp; mỗi nhân viên nhận tỷ trọng % của quỹ (đặt ở hồ sơ hoặc Bảng chấm công › Doanh thu & hoa hồng).</div>
+      </Section>
+      <div><Btn kind="primary" busy={busy} onClick={async () => {
+        const n = (v) => Number(v) || 0;
+        if (await run('save_staff_settings', { settings: { std_days: n(f.std_days) || 26, lunch_rate: n(f.lunch_rate), live_day_rate: n(f.live_day_rate), live_night_rate: n(f.live_night_rate),
+          comm: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, n(v)])) } }, 'Đã lưu thiết lập')) loadBooks();
+      }}>Lưu thiết lập</Btn></div>
     </>
   );
 }

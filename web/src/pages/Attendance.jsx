@@ -1,8 +1,10 @@
 // Chấm công theo tháng (như Bảng công của app lịch công việc): lưới T2–CN cả tháng, mỗi ngày một ô màu + chữ, bấm ô để chấm.
-// Chấm theo ngày, không giờ vào / ra, không ca, không lịch: Đủ công, Nửa ngày, Nghỉ có phép có lương, Nghỉ có phép không lương (+ tick ăn trưa).
+// Lương tháng: chấm theo ngày: Đủ công, Nửa ngày, Nghỉ có phép có lương, Nghỉ có phép không lương (+ tick ăn trưa).
+// Lương theo giờ: giờ vào / ra ca chính, giờ live trưa / tối, trực page cả ngày (ngày nghỉ ca); nhân viên bấm Vào ca / Ra ca.
 // - "Chấm công của tôi": trang riêng của nhân viên — chấm nhanh hôm nay, lưới tháng của mình, công + lương tạm tính, phiếu lương.
 // - "Bảng chấm công": người có quyền chấm công xem cả nhóm (Tổng hợp + từng người); người quản lý lương thấy thêm lương tạm tính
-//   và tab Doanh thu chung: doanh thu đơn bán đã giao (bỏ được từng đơn không tính thưởng) + phần nhập tay, đặt % chia cho từng người.
+//   và tab Doanh thu & hoa hồng: doanh thu đơn bán đã giao (bỏ được từng đơn không tính thưởng) + phần nhập tay, quỹ hoa hồng
+//   bậc thang có trần, đặt tỷ trọng hoa hồng cho từng người.
 import React, { useEffect, useState } from 'react';
 import { useApp, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, todayVN, addDays, addMonths, match } from '../lib/format.js';
@@ -22,6 +24,9 @@ const WD_LONG = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N�
 const dow = (iso) => new Date(iso + 'T00:00:00Z').getUTCDay();
 const dayName = (iso) => `${WD_LONG[dow(iso)]}, ${iso.slice(8)}/${iso.slice(5, 7)}`;
 const pctText = (v) => `${fq(v || 0)}%`;
+const isHourly = (emp) => emp?.type === 'gio';
+const hoursText = (h) => { const m = Math.round((+h || 0) * 60); const H = Math.floor(m / 60); const M = m % 60; return `${H} giờ${M ? ` ${M} phút` : ''}`; };
+const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // ---------- dữ liệu tháng ----------
 function useMonth() {
@@ -62,7 +67,12 @@ function cellInfo(data, emp, date) {
     return expected(date) ? { cls: 'none', text: 'Chưa chấm' } : { cls: 'rest', text: 'Nghỉ' };
   }
   const main = rows.find((r) => WORKING.includes(r.status)) || rows[0];
-  return { cls: ST[main.status].cls, text: ST[main.status].cell, self: rows.some((r) => r.self_marked), note: rows.some((r) => r.note) };
+  const flags = { self: rows.some((r) => r.self_marked), note: rows.some((r) => r.note) };
+  if (isHourly(emp)) {
+    if (main.check_in) return { cls: main.check_out ? 'work' : 'half', text: main.check_out ? `${fq(Math.round(main.hours * 10) / 10)} giờ` : `Vào ${main.check_in}`, ...flags };
+    if (main.page_duty || main.live?.length) return { cls: 'paid', text: main.page_duty ? 'Trực page' : 'Live', ...flags };
+  }
+  return { cls: ST[main.status].cls, text: ST[main.status].cell, ...flags };
 }
 
 function MonthGrid({ data, emp, onPick }) {
@@ -105,7 +115,47 @@ function Legend() {
 }
 
 // ---------- chấm một ngày ----------
-function DayEditor({ data, emp, date, onClose }) {
+function DayEditor(props) {
+  return isHourly(props.emp) ? <HourDayEditor {...props} /> : <StatusDayEditor {...props} />;
+}
+
+// Lương theo giờ: nhập giờ vào / ra ca chính, live trưa / tối, trực page cả ngày; bấm Lưu
+function HourDayEditor({ data, emp, date, onClose }) {
+  const { rpc, refresh, toast } = useApp();
+  const lk = lockOf(data, emp.id, date);
+  const cur = entriesOf(data, emp.id, date)[0] || null;
+  const liveOf = (t) => (cur?.live || []).find((x) => x.t === t) || {};
+  const [f, setF] = useState({ check_in: cur?.check_in || '', check_out: cur?.check_out || '', dIn: liveOf('D').in || '', dOut: liveOf('D').out || '',
+    nIn: liveOf('N').in || '', nOut: liveOf('N').out || '', page_duty: !!cur?.page_duty, note: cur?.note || '' });
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const send = async (body, msg) => {
+    setBusy(true); setErr('');
+    try { await rpc('att_save_day', { employee_id: emp.id, work_date: date, ...body }); refresh(); toast(msg); onClose(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const save = () => send({ status: 'di_lam', check_in: f.check_in || null, check_out: f.check_out || null, page_duty: f.page_duty, note: f.note || null,
+    live: [{ t: 'D', in: f.dIn, out: f.dOut }, { t: 'N', in: f.nIn, out: f.nOut }] }, 'Đã lưu giờ làm');
+  const T = (k, label) => <Field label={label}><Input type="time" value={f[k]} disabled={!!lk} onChange={(v) => set(k, v)} /></Field>;
+  return (
+    <Modal title={dayName(date)} subtitle={`${emp.name} · lương theo giờ${cur ? ` · ${cur.self_marked ? 'nhân viên tự chấm' : 'quản lý chấm'}` : ' · chưa chấm'}`} onClose={onClose} size="sm"
+      footer={!lk && <>
+        {cur && <ConfirmBtn kind="danger" icon="trash" busy={busy} onConfirm={() => send({ status: 'xoa' }, 'Đã xóa chấm công ngày này')}>Xóa</ConfirmBtn>}
+        <span className="grow" /><Btn onClick={onClose}>Thôi</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu</Btn>
+      </>}>
+      <div className="stack">
+        {lk && <Note tone="warn">Ngày này thuộc bảng lương {lk.code} đã chốt — không sửa được.</Note>}
+        <div className="grid">{T('check_in', 'Vào ca')}{T('check_out', 'Ra ca')}</div>
+        {emp.opts?.live && <div className="grid">{T('dIn', 'Live trưa: bắt đầu')}{T('dOut', 'Live trưa: kết thúc')}{T('nIn', 'Live tối: bắt đầu')}{T('nOut', 'Live tối: kết thúc')}</div>}
+        {emp.opts?.page && <Check checked={f.page_duty} disabled={!!lk} onChange={(v) => set('page_duty', v)}>Trực page cả ngày <span className="muted small">— ngày nghỉ ca (không vào ca) vẫn trực page từ sáng</span></Check>}
+        <Field label="Ghi chú"><Input value={f.note} onChange={(v) => set('note', v)} disabled={!!lk} placeholder="vd. đổi ca, về sớm…" /></Field>
+        <div className="small muted">Để trống giờ ra nếu chưa ra ca. Live trùng giờ ca chính chỉ trả phần chênh lệch giá live so với lương giờ.</div>
+        {err && <Note tone="bad">{err}</Note>}
+      </div>
+    </Modal>
+  );
+}
+
+function StatusDayEditor({ data, emp, date, onClose }) {
   const { rpc, refresh, toast } = useApp();
   const self = emp.id === data.me_id && !data.can_manage;
   const lk = lockOf(data, emp.id, date);
@@ -168,6 +218,16 @@ function DayEditor({ data, emp, date, onClose }) {
 // ---------- tổng hợp công & lương ----------
 function Kpis({ data, emp }) {
   const s = emp.summary;
+  if (isHourly(emp)) return (
+    <div className="kpis kpis-4 att-kpis">
+      <div className="kpi key"><span className="kpi-label">Giờ ca chính</span><span className="kpi-value">{hoursText(s.hours)}</span><span className="kpi-sub">{s.work_days} ngày đi ca{s.open ? ` · ${s.open} ca chưa ra` : ''}</span></div>
+      <div className="kpi"><span className="kpi-label">Giờ live</span><span className="kpi-value">{fq(s.live_day_hours + s.live_night_hours)}</span><span className="kpi-sub">trưa {fq(s.live_day_hours)} · tối {fq(s.live_night_hours)}</span></div>
+      <div className="kpi"><span className="kpi-label">Nghỉ ca vẫn trực page</span><span className="kpi-value">{s.page_off_days ?? '—'}</span><span className="kpi-sub">ngày</span></div>
+      {s.revenue != null
+        ? <div className="kpi"><span className="kpi-label">Doanh thu chung</span><span className="kpi-value">{money(s.revenue)}</span><span className="kpi-sub">tỷ trọng hoa hồng {pctText(s.share)}</span></div>
+        : <div className="kpi"><span className="kpi-label">Ngày chưa chấm</span><span className="kpi-value">{missingDays(data, emp.id)}</span><span className="kpi-sub">đến hôm nay</span></div>}
+    </div>
+  );
   return (
     <div className="kpis kpis-4 att-kpis">
       <div className="kpi key"><span className="kpi-label">Công tính lương</span><span className="kpi-value">{fq(s.paid_days)}</span>
@@ -175,7 +235,7 @@ function Kpis({ data, emp }) {
       <div className="kpi"><span className="kpi-label">Nghỉ có lương</span><span className="kpi-value">{s.leave_days}</span><span className="kpi-sub">vẫn tính công</span></div>
       <div className="kpi"><span className="kpi-label">Nghỉ không lương</span><span className="kpi-value">{s.absent_days}</span><span className="kpi-sub">không tính công</span></div>
       {s.revenue != null
-        ? <div className="kpi"><span className="kpi-label">Doanh thu chung</span><span className="kpi-value">{money(s.revenue)}</span><span className="kpi-sub">được chia {pctText(s.revenue_pct)}</span></div>
+        ? <div className="kpi"><span className="kpi-label">Doanh thu chung</span><span className="kpi-value">{money(s.revenue)}</span><span className="kpi-sub">tỷ trọng hoa hồng {pctText(s.share)}</span></div>
         : <div className="kpi"><span className="kpi-label">Ngày chưa chấm</span><span className="kpi-value">{missingDays(data, emp.id)}</span><span className="kpi-sub">đến hôm nay</span></div>}
     </div>
   );
@@ -185,10 +245,14 @@ function PayCard({ emp, title = 'Lương tạm tính tháng này' }) {
   const p = emp.pay; const s = emp.summary;
   if (!p) return null;
   const leave = s.leave_days ? ` (gồm ${s.leave_days} ngày nghỉ có lương)` : '';
+  const hourly = p.type === 'gio';
   const lines = [
-    ['Lương theo công', p.base, `${money(p.rate)} ÷ ${s.std_days} công × ${fq(s.paid_days)} công${leave}`, true],
-    ['Chia % doanh thu chung', p.revenue_share, `${pctText(s.revenue_pct)} × ${money(s.revenue)} đ doanh thu chung đến hôm nay`, s.revenue_pct > 0],
-    ['Hỗ trợ ăn trưa', p.lunch, `${s.lunch_days} ngày × ${money(s.lunch_rate)} đ`, s.lunch_rate > 0],
+    hourly ? ['Lương theo giờ', p.base, `${hoursText(s.hours)} × ${money(p.hourly)} đ`, true]
+      : ['Lương theo công', p.base, `${money(p.rate)} ÷ ${s.std_days} công × ${fq(s.paid_days)} công${leave}`, true],
+    ['Live', p.live, `trưa ${fq(s.live_day_hours)} giờ · tối ${fq(s.live_night_hours)} giờ`, hourly && (p.live > 0 || emp.opts?.live)],
+    ['Phụ cấp fanpage', p.page, s.page_off ? `${money(s.page_base)} đ + ${s.page_off_days} ngày nghỉ ca trực page (${fq(s.page_off_hours)} giờ × ${money(s.page_rate)} đ)` : `${money(s.page_base)} đ / tháng`, p.page > 0],
+    ['Hoa hồng', p.commission, `${pctText(s.share)} × quỹ ${money(s.fund_paid)} đ (doanh thu chung ${money(s.revenue)} đ${s.capped ? ', quỹ chạm trần' : ''})`, s.share > 0],
+    ['Hỗ trợ ăn trưa', p.lunch, `${s.lunch_days} ngày T2–T6 × ${money(s.lunch_rate)} đ`, s.lunch_rate > 0],
   ].filter((l) => l[3]);
   return (
     <section className="card stack-s att-pay">
@@ -228,6 +292,28 @@ export function CopyAttLink({ label = 'Link chấm công' }) {
 function TodayCard({ data, emp, onPick }) {
   const { run, busy } = useAction();
   const rows = entriesOf(data, emp.id, data.today);
+  if (isHourly(emp)) {
+    const t = rows[0]; const lk = lockOf(data, emp.id, data.today);
+    const punch = (k) => run('att_save_day', { employee_id: emp.id, work_date: data.today, status: 'di_lam', check_in: k === 'in' ? nowHM() : t?.check_in,
+      check_out: k === 'out' ? nowHM() : null, live: t?.live || [], page_duty: !!t?.page_duty, note: t?.note ?? null }, k === 'in' ? 'Đã chấm vào ca' : 'Đã chấm ra ca');
+    return (
+      <section className="card att-today">
+        <div className="grow stack-s">
+          <div className="small muted">Hôm nay · {dayName(data.today)}</div>
+          {t?.check_in
+            ? <div className="att-today-st st-work"><span className="att-mark" />Vào {t.check_in}{t.check_out ? ` · Ra ${t.check_out} · ${hoursText(t.hours)}` : ''}</div>
+            : <div className="att-today-st muted">Bạn chưa vào ca hôm nay</div>}
+        </div>
+        {!lk && (
+          <div className="row gap-s att-today-btns">
+            {!t?.check_in && <Btn kind="primary" className="att-big" busy={busy} icon="check" onClick={() => punch('in')}>Vào ca</Btn>}
+            {t?.check_in && !t.check_out && <Btn kind="primary" className="att-big" busy={busy} onClick={() => punch('out')}>Ra ca</Btn>}
+            <Btn className="att-big" onClick={() => onPick(data.today)}>Sửa giờ / live…</Btn>
+          </div>
+        )}
+      </section>
+    );
+  }
   const main = rows.find((r) => WORKING.includes(r.status)) || rows[0];
   const locked = lockOf(data, emp.id, data.today);
   const mark = (status) => run('att_save_day', { employee_id: emp.id, work_date: data.today, status }, `Đã chấm hôm nay: ${ST[status].label}`);
@@ -279,9 +365,10 @@ export function MyAttendancePage() {
             <Table dense rows={data.payslips} empty="Chưa có bảng lương nào" columns={[
               { key: 'c', label: 'Bảng lương', render: (l) => <><div className="cell-main">{l.name}</div><div className="cell-sub">{l.code} · {dmy(l.period_from)} – {dmy(l.period_to)}</div></> },
               { key: 'b', label: 'Lương chính', align: 'right', render: (l) => money(l.base) },
-              { key: 'r', label: '% doanh thu', align: 'right', render: (l) => money(l.commission + l.bonus) },
-              { key: 'a', label: 'Ăn trưa', align: 'right', render: (l) => money(l.allowance) },
-              { key: 'j', label: 'Cộng / trừ', align: 'right', render: (l) => money(l.adjust + l.ot - l.deduction) },
+              { key: 'o', label: 'Live', align: 'right', render: (l) => money(l.ot) },
+              { key: 'r', label: 'Hoa hồng', align: 'right', render: (l) => money(l.commission + l.bonus) },
+              { key: 'a', label: 'Phụ cấp', align: 'right', render: (l) => money(l.allowance) },
+              { key: 'j', label: 'Cộng / trừ', align: 'right', render: (l) => money(l.adjust - l.deduction) },
               { key: 't', label: 'Thực nhận', align: 'right', render: (l) => <b>{money(l.total)}</b> },
               { key: 's', label: 'Trạng thái', render: (l) => (l.status === 'tam' ? <Pill tone="warn">Tạm tính</Pill> : l.unpaid > 0 ? <Pill tone="info">Chờ trả {money(l.unpaid)}</Pill> : <Pill tone="good">Đã trả</Pill>) },
             ]} />
@@ -295,13 +382,12 @@ export function MyAttendancePage() {
 }
 
 // ---------- DOANH THU CHUNG CỦA NHÓM (người quản lý lương) ----------
-const sharePct = (data) => data.employees.filter((e) => e.active).reduce((s, e) => s + (e.summary.revenue_pct || 0), 0);
+const sharePct = (data) => data.employees.filter((e) => e.active).reduce((s, e) => s + (e.summary.share || 0), 0);
 
 function RevenueForm({ data, row, onClose }) {
   const { run, busy } = useAction();
   const [f, setF] = useState({ rev_date: row.rev_date || revDefaultDate(data), amount: row.amount ?? null, note: row.note || '' });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
-  const pct = sharePct(data);
   return (
     <Modal title={row.id ? 'Sửa doanh thu chung' : 'Nhập doanh thu chung'} onClose={onClose} size="sm"
       footer={<>
@@ -315,22 +401,22 @@ function RevenueForm({ data, row, onClose }) {
           <Field label="Doanh thu chung của nhóm" required><NumInput value={f.amount} onChange={(v) => set('amount', v)} autoFocus /></Field>
         </div>
         <Field label="Ghi chú"><Input value={f.note} onChange={(v) => set('note', v)} placeholder="vd. doanh thu tuần 1, đơn công trình…" /></Field>
-        {pct > 0 && f.amount ? <div className="small muted">Đang chia tổng {pctText(pct)} cho nhân viên → khoản này chia ra {money(f.amount * pct / 100)} đ.</div> : null}
+        <div className="small muted">Doanh thu nhập tay cộng vào doanh thu chung để tính quỹ hoa hồng của tháng.</div>
       </div>
     </Modal>
   );
 }
 
-// Ô đặt % doanh thu ngay trên bảng: sửa xong bấm Lưu
+// Ô đặt tỷ trọng hoa hồng ngay trên bảng: sửa xong bấm Lưu
 function PctCell({ emp }) {
   const { run, busy } = useAction();
-  const [v, setV] = useState(emp.summary.revenue_pct || 0);
-  useEffect(() => setV(emp.summary.revenue_pct || 0), [emp.summary.revenue_pct]);
-  const dirty = Number(v || 0) !== Number(emp.summary.revenue_pct || 0);
+  const [v, setV] = useState(emp.summary.share || 0);
+  useEffect(() => setV(emp.summary.share || 0), [emp.summary.share]);
+  const dirty = Number(v || 0) !== Number(emp.summary.share || 0);
   return (
     <div className="row gap-s att-pct" onClick={(e) => e.stopPropagation()}>
-      <NumInput money={false} suffix="%" min={0} max={100} value={v} onChange={setV} style={{ width: 96 }} aria-label={`% doanh thu của ${emp.name}`} />
-      {dirty && <Btn small kind="primary" busy={busy} onClick={() => run('set_revenue_pct', { employee_id: emp.id, pct: Number(v) || 0 }, `Đã đặt ${pctText(v)} doanh thu cho ${emp.name}`)}>Lưu</Btn>}
+      <NumInput money={false} suffix="%" min={0} max={100} value={v} onChange={setV} style={{ width: 96 }} aria-label={`Tỷ trọng hoa hồng của ${emp.name}`} />
+      {dirty && <Btn small kind="primary" busy={busy} onClick={() => run('set_commission_share', { employee_id: emp.id, share: Number(v) || 0 }, `Đã đặt tỷ trọng hoa hồng ${pctText(v)} cho ${emp.name}`)}>Lưu</Btn>}
     </div>
   );
 }
@@ -347,15 +433,16 @@ function BonusCell({ order }) {
 function RevenueBoard({ data, onEdit }) {
   const emps = data.employees.filter((e) => e.active);
   const pct = sharePct(data);
-  const share = emps.reduce((s, e) => s + (e.pay?.revenue_share || 0), 0);
+  const cm = data.commission || {};
   const parts = data.revenue_parts || { sales: 0, manual: 0 };
   const skipped = data.orders.filter((o) => o.no_bonus);
   return (
     <div className="stack">
       <div className="kpis kpis-3">
         <div className="kpi key"><span className="kpi-label">Doanh thu chung tháng {Number(data.month.slice(5))}</span><span className="kpi-value">{money(data.team_revenue)}</span><span className="kpi-sub">đơn bán {money(parts.sales)} + nhập tay {money(parts.manual)}</span></div>
-        <div className="kpi"><span className="kpi-label">Tổng % chia cho nhân viên</span><span className={`kpi-value${pct > 100 ? ' bad' : ''}`}>{pctText(pct)}</span><span className="kpi-sub">{pct > 100 ? 'vượt quá 100%' : 'cộng % của từng người'}</span></div>
-        <div className="kpi"><span className="kpi-label">Tiền chia cho nhân viên</span><span className="kpi-value">{money(share)}</span><span className="kpi-sub">đã cộng vào lương tạm tính</span></div>
+        <div className="kpi"><span className="kpi-label">Quỹ hoa hồng</span><span className="kpi-value">{money(cm.paid)}</span>
+          <span className="kpi-sub">bậc thang {money(cm.fund)} · trần {money(cm.cap)}{cm.capped ? ' (chạm trần)' : ''}</span></div>
+        <div className="kpi"><span className="kpi-label">Tổng tỷ trọng</span><span className={`kpi-value${pct > 100 ? ' bad' : ''}`}>{pctText(pct)}</span><span className="kpi-sub">{pct > 100 ? 'vượt quá 100%' : 'cộng tỷ trọng của từng người'}</span></div>
       </div>
       <section className="card stack-s">
         <div className="row"><b className="grow">Đơn bán có doanh thu trong tháng</b>
@@ -380,12 +467,13 @@ function RevenueBoard({ data, onEdit }) {
           <div className="small muted">Chỉ nhập phần bán không lập đơn trong sổ, để khỏi tính trùng với đơn bán. Bấm một dòng để sửa hoặc xóa; doanh thu trong kỳ lương đã chốt thì bị khóa.</div>
         </section>
         <section className="card stack-s">
-          <b>Chia cho từng người</b>
+          <b>Hoa hồng từng người</b>
           <Table rows={emps} empty="Chưa có nhân viên" columns={[
             { key: 'n', label: 'Nhân viên', render: (e) => <><div className="cell-main">{e.name}</div><div className="cell-sub">{e.code}{e.title ? ` · ${e.title}` : ''}</div></> },
-            { key: 'p', label: '% được chia', render: (e) => <PctCell emp={e} /> },
-            { key: 's', label: 'Được chia', align: 'right', render: (e) => <b>{money(e.pay?.revenue_share)}</b> },
+            { key: 'p', label: 'Tỷ trọng', render: (e) => <PctCell emp={e} /> },
+            { key: 's', label: 'Hoa hồng', align: 'right', render: (e) => <b>{money(e.pay?.commission)}</b> },
           ]} />
+          <div className="small muted">Quỹ = bậc thang trên doanh thu chung, không vượt trần % lãi đóng góp (đặt ở Nhân viên › Thiết lập nhân viên); mỗi người nhận tỷ trọng % của quỹ.</div>
         </section>
       </div>
     </div>
@@ -406,10 +494,12 @@ export function AttendanceBoardPage(props) {
   const rows = emps.filter((e) => match(`${e.code} ${e.name} ${e.title || ''}`, search));
   const pay = !!data?.can_pay;
   const view = emp ? 'nguoi' : pay && tab === 'doanh-thu' ? 'doanh-thu' : 'tong-hop';
-  const xlsx = () => exportXlsx(`bang-cong-${month}.xlsx`, [{ name: `Công ${month}`, rows: emps.map((e) => ({ code: e.code, name: e.name, ...e.summary, missing: missingDays(data, e.id), share: e.pay?.revenue_share, total: e.pay?.total })), columns: [
+  const xlsx = () => exportXlsx(`bang-cong-${month}.xlsx`, [{ name: `Công ${month}`, rows: emps.map((e) => ({ code: e.code, name: e.name, ...e.summary, missing: missingDays(data, e.id), commission: e.pay?.commission, live: e.pay?.live, page: e.pay?.page, total: e.pay?.total })), columns: [
     { key: 'code', label: 'Mã' }, { key: 'name', label: 'Nhân viên' }, { key: 'days', label: 'Ngày đi làm' }, { key: 'half_days', label: 'Trong đó nửa ngày' },
     { key: 'leave_days', label: 'Nghỉ có phép có lương' }, { key: 'absent_days', label: 'Nghỉ có phép không lương' }, { key: 'paid_days', label: 'Công tính lương' }, { key: 'missing', label: 'Ngày chưa chấm' },
-    ...(pay ? [{ key: 'revenue_pct', label: '% doanh thu chung' }, { key: 'share', label: 'Được chia' }, { key: 'lunch_amount', label: 'Ăn trưa' }, { key: 'total', label: 'Lương tạm tính' }] : [])] }]);
+    { key: 'hours', label: 'Giờ ca (lương giờ)' }, { key: 'live_day_hours', label: 'Giờ live trưa' }, { key: 'live_night_hours', label: 'Giờ live tối' },
+    ...(pay ? [{ key: 'share', label: 'Tỷ trọng hoa hồng %' }, { key: 'commission', label: 'Hoa hồng' }, { key: 'live', label: 'Tiền live' }, { key: 'page', label: 'Phụ cấp fanpage' },
+      { key: 'lunch_amount', label: 'Ăn trưa' }, { key: 'total', label: 'Lương tạm tính' }] : [])] }]);
   return (
     <div className="stack">
       <div className="page-head"><div className="grow"><h1 className="page-title">Bảng chấm công</h1></div>
@@ -421,7 +511,7 @@ export function AttendanceBoardPage(props) {
       <ErrorBox error={q.error} />
       {!data ? <Loading /> : (
         <>
-          <Tabs value={view === 'nguoi' ? tab : view} onChange={setTab} tabs={[{ value: 'tong-hop', label: 'Tổng hợp' }, ...(pay ? [{ value: 'doanh-thu', label: 'Doanh thu chung', gap: true }] : []),
+          <Tabs value={view === 'nguoi' ? tab : view} onChange={setTab} tabs={[{ value: 'tong-hop', label: 'Tổng hợp' }, ...(pay ? [{ value: 'doanh-thu', label: 'Doanh thu & hoa hồng', gap: true }] : []),
             ...emps.map((e, i) => ({ value: e.id, label: e.name, gap: i === 0 }))]} />
           {view === 'doanh-thu' ? <RevenueBoard data={data} onEdit={setRev} /> : view === 'tong-hop' ? (
             <>
@@ -436,11 +526,12 @@ export function AttendanceBoardPage(props) {
                 <Table rows={rows} empty="Chưa có nhân viên — thêm ở Nhân viên › Danh sách nhân viên" onRow={(e) => setTab(e.id)} columns={[
                   { key: 'n', label: 'Nhân viên', render: (e) => <><div className="cell-main">{e.name}{!e.active && <> <Pill tone="mute">đã nghỉ</Pill></>}</div>
                     <div className="cell-sub">{e.code}{e.title ? ` · ${e.title}` : ''}{!e.linked ? ' · chưa gắn tài khoản' : ''}</div></> },
-                  { key: 'c', label: 'Công tính lương', align: 'right', render: (e) => <><b>{fq(e.summary.paid_days)}</b>{e.summary.half_days ? <div className="cell-sub">{e.summary.half_days} nửa ngày</div> : null}</> },
+                  { key: 'c', label: 'Công / giờ', align: 'right', render: (e) => (isHourly(e) ? <><b>{hoursText(e.summary.hours)}</b><div className="cell-sub">{e.summary.work_days} ngày đi ca</div></>
+                    : <><b>{fq(e.summary.paid_days)} công</b>{e.summary.half_days ? <div className="cell-sub">{e.summary.half_days} nửa ngày</div> : null}</>) },
                   { key: 'p', label: 'Nghỉ có lương', align: 'right', render: (e) => e.summary.leave_days || '—' },
                   { key: 'k', label: 'Nghỉ không lương', align: 'right', render: (e) => e.summary.absent_days || '—' },
                   { key: 'm', label: 'Chưa chấm', align: 'right', render: (e) => { const n = missingDays(data, e.id); return n ? <span className="bad">{n} ngày</span> : <span className="good">Đủ</span>; } },
-                  ...(pay ? [{ key: 'r', label: 'Chia doanh thu', align: 'right', render: (e) => (e.summary.revenue_pct ? <>{money(e.pay.revenue_share)}<div className="cell-sub">{pctText(e.summary.revenue_pct)}</div></> : '—') },
+                  ...(pay ? [{ key: 'r', label: 'Hoa hồng', align: 'right', render: (e) => (e.summary.share ? <>{money(e.pay.commission)}<div className="cell-sub">{pctText(e.summary.share)}</div></> : '—') },
                     { key: 't', label: 'Lương tạm tính', align: 'right', render: (e) => <b>{money(e.pay.total)}</b> }] : []),
                 ]} />
                 <div className="small muted">Bấm vào một người để xem lưới công từng ngày và chấm. “Chưa chấm” = ngày T2–T7 đến hôm nay mà chưa chấm.</div>

@@ -1,4 +1,4 @@
-// Kiểm thử: nhân viên tự chấm công theo ngày (đủ công, nửa ngày, nghỉ), % doanh thu trong lương tạm tính, quyền xem công và lương theo tháng
+// Kiểm thử: nhân viên tự chấm công theo ngày (đủ công, nửa ngày, nghỉ), hoa hồng trong lương tạm tính, quyền xem công và lương theo tháng
 import { freshDb, makeApi, suite, finish, TODAY, daysAgo } from './harness.js';
 
 const { G, C, E } = suite();
@@ -33,7 +33,7 @@ api.as(lan);
 await api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: today, status: 'di_lam', check_in: '08:00' });
 const m1 = await api.call('att_month', { book_id: TH, month });
 const t1 = m1.entries.find((t) => t.work_date === today);
-C('Dòng tự chấm: đủ công, không lưu giờ vào', [t1.status, t1.check_in, t1.self_marked], ['di_lam', undefined, 1]);
+C('Dòng tự chấm: đủ công, lương tháng không lưu giờ vào', [t1.status, t1.check_in, t1.self_marked], ['di_lam', null, 1]);
 await E('Không tự chấm ở sổ không phải thành viên', () => api.call('att_save_day', { book_id: VG, employee_id: L.id, work_date: today, status: 'di_lam' }), 'không có quyền');
 
 G('Nhân viên chỉ xem và chấm của mình');
@@ -66,17 +66,20 @@ C('Chủ thấy lương theo công của Hoa', m3.employees.find((e) => e.name =
 await api.call('att_save_day', { book_id: TH, employee_id: H.id, work_date: past, status: 'xoa' });
 C('Bỏ chấm (về Chưa chấm) xoá dòng', (await api.call('att_month', { book_id: TH, month })).entries.filter((t) => t.employee_id === H.id && t.work_date === past).length, 0);
 
-G('% doanh thu trong lương tạm tính');
-await api.call('set_revenue_pct', { book_id: TH, employee_id: L.id, pct: 5 });
+G('Hoa hồng trong lương tạm tính');
+// Quỹ hoa hồng = 100% doanh thu chung, không trần → tỷ trọng 5% = 5% doanh thu chung
+await api.call('save_staff_settings', { book_id: TH, settings: { comm: { t1: 1e12, t2: 1e12, r1: 100, cap_pct: 100, cogs_pct: 0, ads_pct: 0, damage_pct: 0, other_pct: 0 } } });
+await api.call('set_commission_share', { book_id: TH, employee_id: L.id, share: 5 });
 await api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 4000000, note: 'Doanh thu cửa hàng' });
 await api.call('save_team_revenue', { book_id: TH, rev_date: past, amount: 1000000 });
 const m5 = await api.call('att_month', { book_id: TH, month });
 const lanRev = m5.employees.find((e) => e.name === 'Lan');
-C('Lương tạm tính cộng 5% doanh thu chung đến hiện tại', [lanRev.summary.revenue, lanRev.summary.revenue_pct, lanRev.pay.revenue_share, lanRev.pay.total], [5000000, 5, 250000, lanRev.pay.base + 250000 + lanRev.pay.lunch]);
+C('Lương tạm tính cộng hoa hồng tỷ trọng 5% đến hiện tại', [lanRev.summary.revenue, lanRev.summary.share, lanRev.pay.commission, lanRev.pay.total], [5000000, 5, 250000, lanRev.pay.base + 250000 + lanRev.pay.lunch]);
+C('Chủ thấy quỹ hoa hồng của kỳ', m5.commission.paid, 5000000);
 C('Chủ thấy các lần nhập doanh thu chung', [m5.revenues.length, m5.team_revenue], [2, 5000000]);
 api.as(lan);
 const m6 = await api.call('att_month', { book_id: TH, month });
-C('Nhân viên thấy tổng doanh thu chung và phần được chia, không thấy chi tiết', [m6.revenues.length, m6.team_revenue, m6.employees[0].pay.revenue_share], [0, 5000000, 250000]);
+C('Nhân viên thấy tổng doanh thu chung và hoa hồng của mình, không thấy chi tiết', [m6.revenues.length, m6.team_revenue, m6.employees[0].pay.commission, m6.commission], [0, 5000000, 250000, null]);
 api.as(owner);
 
 G('Khoá kỳ đã chốt');
@@ -143,8 +146,10 @@ const pm = pmFrom.slice(0, 7);
 const K = await api.call('save_employee', { book_id: TH, name: 'Khánh', email: 'khanh@nv.vn', pay: { type: 'ngay_cong', rate: 2600000 } });
 const R = await api.call('save_employee', { book_id: TH, name: 'Riêng', email: 'rieng@nv.vn', pay: { type: 'ngay_cong', rate: 2600000, lunch_rate: 25000 } });
 const X = await api.call('save_employee', { book_id: TH, name: 'Không ăn', email: 'khongan@nv.vn', pay: { type: 'ngay_cong', rate: 2600000, lunch: false } });
+// Ăn trưa chỉ tính T2–T6: dùng 4 ngày T2–T6 đầu tiên của tháng trước
+const wdays = []; for (let i = 1; wdays.length < 4; i++) { const d = `${pm}-${String(i).padStart(2, '0')}`; const w = new Date(d + 'T00:00:00Z').getUTCDay(); if (w >= 1 && w <= 5) wdays.push(d); }
 for (const [i, st] of [[1, 'di_lam'], [2, 'nua_ngay'], [3, 'di_lam'], [4, 'nghi_phep']]) {
-  const d = `${pm}-0${i}`;
+  const d = wdays[i - 1];
   for (const e of [K, R, X]) await api.call('att_save_day', { book_id: TH, employee_id: e.id, work_date: d, status: st, lunch: i !== 3 });
 }
 const lm = await api.call('att_month', { book_id: TH, month: pm });
