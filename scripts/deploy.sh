@@ -55,7 +55,7 @@ systemctl stop "$SVC"
 B="$DATA/backups/truoc-deploy-$TS"; mkdir -p "$B"
 for f in gomsu.db gomsu.db-wal gomsu.db-shm; do [ -f "$DATA/$f" ] && cp -p "$DATA/$f" "$B/"; done
 echo "Đã sao lưu CSDL vào $B"
-cd "$APP"; rm -rf .prev; mkdir .prev; mv server web .prev/
+cd "$APP"; rm -rf .prev; mkdir .prev; for d in server web; do [ -e "$d" ] && mv "$d" .prev/; done   # lần cài đầu chưa có mã cũ
 tar -xzf /tmp/so-ban-hang-vu-gia-app.tgz && rm -f /tmp/so-ban-hang-vu-gia-app.tgz
 systemctl start "$SVC"
 for i in $(seq 1 40); do
@@ -64,7 +64,7 @@ for i in $(seq 1 40); do
 done
 echo "Bản mới không khởi động được — quay về bản cũ. Nhật ký:"
 journalctl -u "$SVC" -n 30 --no-pager || true
-systemctl stop "$SVC"; rm -rf server web; mv .prev/server .prev/web .; systemctl start "$SVC"
+systemctl stop "$SVC"; rm -rf server web; [ -e .prev/server ] && mv .prev/server .prev/web . && systemctl start "$SVC"
 exit 1
 REMOTE
 
