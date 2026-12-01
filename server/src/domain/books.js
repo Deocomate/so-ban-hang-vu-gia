@@ -257,7 +257,7 @@ const EXPORT_TABLES = ['books', 'book_members', 'funds', 'products', 'product_un
   'goods_receipt_lines', 'supplier_returns', 'supplier_return_lines', 'stock_adjustments', 'stock_adjustment_lines', 'productions', 'production_lines', 'bom_items', 'stock_moves',
   'payments', 'payment_allocations', 'order_adjustments', 'expenses', 'expense_recurring', 'doc_counters', 'shipments', 'shipment_events', 'bank_txns', 'notifications', 'doc_info',
   'drivers', 'driver_trips', 'quotes', 'contracts', 'tax_invoices',
-  'employees', 'shifts', 'work_schedules', 'timesheets', 'staff_revenues', 'commission_tables', 'paysheets', 'paysheet_lines'];
+  'employees', 'shifts', 'work_schedules', 'timesheets', 'team_revenues', 'commission_tables', 'paysheets', 'paysheet_lines'];
 
 export function export_book(p) {
   const b = p.book_id;

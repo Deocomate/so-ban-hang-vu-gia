@@ -67,7 +67,7 @@ Không còn tự đăng ký tài khoản: mọi người dùng đều do Tổng 
 7. Nhóm quyền **Báo giá đồ thờ** (mục 16): xem, lập / sửa báo giá và mẫu, sửa bảng giá đồ thờ.
 
 ### Chấm công: nhân viên tự chấm, chủ xem công và lương
-1. Muốn nhân viên tự chấm công: mở **Nhân viên → Danh sách nhân viên**, thêm mới hoặc chọn người đó:
+1. Mở **Nhân viên → Danh sách nhân viên**, thêm mới hoặc chọn người đó. Mỗi nhân viên **bắt buộc có email** (tài khoản đăng nhập); mã nhân viên tự lấy theo email, không nhập tay:
    - Đã có tài khoản trong sổ: chọn ở ô **Tài khoản đăng nhập**.
    - Chưa có tài khoản: nhập **Email nhân viên** rồi bấm Lưu. Hệ thống tạo tài khoản (chỉ chấm công, không có quyền nghiệp vụ nào) và gửi thư có link để nhân viên tự đặt mật khẩu, kèm link trang chấm công. Link đặt mật khẩu có hạn 7 ngày. Nếu nhân viên chưa đặt mật khẩu, hồ sơ hiện **Chờ đặt mật khẩu** và có nút **Gửi lại thư mời**. Email đã có tài khoản thì được gắn luôn, không gửi thư.
    - Mỗi tài khoản chỉ gắn được với một nhân viên trong sổ. Muốn cấp thêm quyền (bán hàng, kho…) thì Tổng quản trị chỉnh ở **Người dùng & quyền**.
@@ -75,14 +75,14 @@ Không còn tự đăng ký tài khoản: mọi người dùng đều do Tổng 
 2. Nhân viên đăng nhập là vào ngay trang **Chấm công của tôi** (trên điện thoại là nút **Chấm công** ở thanh dưới):
    - Thẻ **Hôm nay**: bấm **Đủ công** hoặc **Nửa ngày** là chấm xong; nghỉ thì bấm **Nghỉ / khác…**. Không cần giờ vào, giờ ra.
    - Lưới cả tháng (T2–CN): bấm một ngày để chấm **Đủ công / Nửa ngày / Nghỉ có phép, có lương / Nghỉ có phép, không lương** (bấm là lưu, có **Hoàn tác**), thêm ghi chú hoặc **Xóa chấm công ngày này**. Ngày chưa tới không chấm được.
-   - Xem **lương tạm tính** tháng này (lương chính + % doanh thu được hưởng + hỗ trợ ăn trưa, có diễn giải từng dòng), số công, ngày nghỉ, doanh thu của mình trong tháng và các phiếu lương đã lập. Nhân viên chỉ xem được của chính mình.
+   - Xem **lương tạm tính** tháng này (lương theo công + phần chia % doanh thu chung + hỗ trợ ăn trưa, có diễn giải từng dòng), số công, ngày nghỉ và các phiếu lương đã lập. Nhân viên chỉ xem được của chính mình.
 3. Chủ cửa hàng hoặc người có quyền **Chấm công** mở **Nhân viên → Bảng chấm công**:
-   - Tab **Tổng hợp** liệt kê từng người với công tính lương, ngày nghỉ có lương / không lương và **số ngày còn chưa chấm**. Người quản lý lương thấy thêm doanh thu, **lương tạm tính** của từng người và tổng quỹ lương.
+   - Tab **Tổng hợp** liệt kê từng người với công tính lương, ngày nghỉ có lương / không lương và **số ngày còn chưa chấm** (T2–T7). Người quản lý lương thấy thêm doanh thu chung, phần được chia, **lương tạm tính** của từng người và tổng quỹ lương.
    - Bấm tên một người (hoặc tab của họ) để xem lưới tháng và chấm. Popup chấm một ngày có ô **Hỗ trợ ăn trưa (số tiền)** để tick hoặc bỏ tick. Ô có chữ **T** là do nhân viên tự chấm.
-   - Tab **Doanh thu** (người quản lý lương): đặt **% doanh thu được hưởng** của từng người ngay trên bảng (sửa số rồi bấm Lưu), bấm **Thêm doanh thu** để nhập doanh thu bán hàng của nhân viên theo ngày. Lương tạm tính cộng ngay % doanh thu của tháng; bấm một dòng doanh thu để sửa hoặc xóa. Doanh thu trong kỳ lương đã chốt thì bị khóa.
-   - **Chấm theo lịch** điền nhanh "đi làm" cho các ca theo lịch chưa chấm. **Xuất Excel** để lưu bảng công. **Lập bảng lương** tạo bảng lương kỳ đó.
+   - Tab **Doanh thu chung** (người quản lý lương): bấm **Nhập doanh thu** để nhập tay doanh thu chung của cả nhóm theo ngày; bảng **Chia cho từng người** đặt % mỗi người được chia (sửa số rồi bấm Lưu). Lương tạm tính cộng ngay phần được chia = % × doanh thu chung của tháng. Bấm một dòng doanh thu để sửa hoặc xóa; doanh thu trong kỳ lương đã chốt thì bị khóa.
+   - **Xuất Excel** để lưu bảng công. **Lập bảng lương** tạo bảng lương kỳ đó.
 4. Khi **chốt bảng lương**, mọi ngày trong kỳ bị khóa (biểu tượng ổ khóa), kể cả với chủ cửa hàng. Muốn sửa thì phải hủy bảng lương.
-5. Cách tính: đủ công = 1 công, nửa ngày = 0,5 công; nghỉ có phép có lương vẫn tính 1 công, nghỉ có phép không lương không tính. Lương = lương chính theo công + % doanh thu được hưởng + hỗ trợ ăn trưa. Loại lương, mức lương, % doanh thu và mức ăn trưa riêng đặt ở hồ sơ nhân viên › **Thiết lập lương**.
+5. Cách tính: lương tháng đã thỏa thuận ÷ ngày công chuẩn = tiền mỗi công; đủ công = 1 công, nửa ngày = 0,5 công, nghỉ có phép có lương vẫn tính 1 công, nghỉ có phép không lương không tính. Lương = tiền mỗi công × số công + % doanh thu chung + hỗ trợ ăn trưa. Mức lương, ngày công chuẩn riêng, % doanh thu chung và mức ăn trưa riêng đặt ở hồ sơ nhân viên › **Thiết lập lương**. Không có ca, lịch làm việc hay giờ vào / ra.
 
 ### Tài khoản của mỗi người (bấm tên ở góc phải trên → Tài khoản của tôi)
 - Sửa tên, số điện thoại; đổi mật khẩu; đổi email đăng nhập (link xác nhận gửi tới email mới, email cũ nhận thư báo).

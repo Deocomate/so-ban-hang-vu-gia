@@ -10,7 +10,7 @@ export const PERM_GROUPS = [
     ['gia_do_tho', 'Sửa bảng giá đồ thờ (giá, sản phẩm, nhập Excel)']] },
   { group: 'Hàng hóa & kho', perms: [['danh_muc', 'Sửa hàng hóa, khách hàng, nhà cung cấp'], ['kho', 'Điều chỉnh kho (vỡ, kiểm kê, xuất hủy)']] },
   { group: 'Nhân sự', perms: [['cham_cong', 'Chấm công và lịch làm việc của mọi người'],
-    ['quan_ly_luong', 'Quản lý lương: hồ sơ & thiết lập lương, ca làm, bảng lương, doanh thu nhân viên; xem lương mọi người']] },
+    ['quan_ly_luong', 'Quản lý lương: hồ sơ & thiết lập lương, chấm công, bảng lương, doanh thu chung; xem lương mọi người']] },
   { group: 'Báo cáo', perms: [['xem_bao_cao', 'Xem tổng quan, báo cáo, thuế'], ['xem_gia_von', 'Xem giá vốn, lợi nhuận, giá trị tồn kho']] },
 ];
 export const PERM_KEYS = PERM_GROUPS.flatMap((g) => g.perms.map(([k]) => k));

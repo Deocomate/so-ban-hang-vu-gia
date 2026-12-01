@@ -1,4 +1,4 @@
-// Nhân viên theo kiểu KiotViet: danh sách nhân viên, lịch làm việc, bảng chấm công, bảng lương, thiết lập.
+// Nhân viên: danh sách nhân viên (lương tháng chia theo công + % doanh thu chung + ăn trưa), bảng lương, thiết lập.
 import React, { useState } from 'react';
 import { useApp, useQ, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, todayVN, monthStart, monthEnd, match } from '../lib/format.js';
@@ -8,17 +8,8 @@ import {
   Btn, Pill, Field, Input, TextArea, Select, DateInput, NumInput, Check, Tabs, Search, ErrorBox, Note, Table, Modal, ConfirmBtn, Section, ListPage, FilterBox, RadioList, MonthInput,
 } from '../components/ui.jsx';
 
-export const PAY_TYPES = [
-  { value: 'ngay_cong', label: 'Theo ngày công chuẩn', rate: 'Lương tháng' },
-  { value: 'ca', label: 'Theo ca', rate: 'Lương mỗi ca' },
-  { value: 'gio', label: 'Theo giờ', rate: 'Lương mỗi giờ' },
-  { value: 'co_dinh', label: 'Cố định', rate: 'Lương mỗi tháng' },
-];
-const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-const ORDER = [1, 2, 3, 4, 5, 6, 0];   // tuần bắt đầu từ thứ Hai
-const payText = (p) => (p?.type ? `${PAY_TYPES.find((t) => t.value === p.type)?.label}: ${money(p.rate)} đ${p.revenue_pct ? ` + ${fq(p.revenue_pct)}% doanh thu` : ''}` : '—');
+const payText = (p) => (p?.rate != null ? `${money(p.rate)} đ / tháng${p.revenue_pct ? ` + ${fq(p.revenue_pct)}% doanh thu chung` : ''}` : '—');
 const useEmployees = (all) => useQ('employees', all ? [] : [['active', 'eq', 'true']], 'code', 2000);
-const useShifts = () => useQ('shifts', [['active', 'eq', 'true']], 'start_time', 200);
 
 // ---------- DANH SÁCH NHÂN VIÊN ----------
 export function EmployeesPage() {
@@ -40,11 +31,10 @@ export function EmployeesPage() {
       </>}>
       <ErrorBox error={q.error} />
       <Table rows={q.data ? rows : null} empty="Chưa có nhân viên" expand={can('quan_ly_luong') ? (e, close) => <EmployeeForm id={e.id} onClose={close} /> : undefined} columns={[
-        { key: 'c', label: 'Mã nhân viên', render: (e) => <b>{e.code}</b> },
+        { key: 'c', label: 'Mã nhân viên', render: (e) => <><b>{e.code}</b>{!e.user_id && <div className="cell-sub">chưa có tài khoản</div>}</> },
         { key: 'n', label: 'Tên nhân viên', render: (e) => <><div className="cell-main">{e.name}</div><div className="cell-sub">{[e.title, e.dept].filter(Boolean).join(' · ')}</div></> },
         { key: 'p', label: 'Số điện thoại', render: (e) => e.phone || '—' },
         { key: 'i', label: 'Số CMND/CCCD', render: (e) => e.id_no || '—' },
-        { key: 'u', label: 'Tài khoản', render: (e) => (e.user_email ? <span className="small">{e.user_email}</span> : <span className="muted small">—</span>) },
         ...(can('quan_ly_luong') ? [{ key: 'l', label: 'Lương', render: (e) => <span className="small">{payText(e.pay)}</span> }] : []),
       ]} />
     </ListPage>
@@ -78,7 +68,6 @@ export function EmployeeForm({ id, onClose }) {
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'info', label: 'Thông tin' }, { value: 'pay', label: 'Thiết lập lương' }]} />
       {tab === 'info' ? (
         <div className="grid">
-          <Field label="Mã nhân viên" hint="Để trống: tự tạo"><Input value={f.code} onChange={(v) => set('code', v)} /></Field>
           <Field label="Tên nhân viên" required><Input value={f.name} onChange={(v) => set('name', v)} autoFocus={!id} /></Field>
           <Field label="Số điện thoại"><Input value={f.phone} onChange={(v) => set('phone', v)} /></Field>
           <Field label="Số CMND/CCCD"><Input value={f.id_no} onChange={(v) => set('id_no', v)} /></Field>
@@ -89,7 +78,7 @@ export function EmployeeForm({ id, onClose }) {
             placeholder={f.user_id ? '(không có)' : '(chưa có — nhập email bên dưới)'}
             options={(members.data || []).map((m) => ({ value: m.user_id, label: `${m.display_name || m.email}${m.email ? ` · ${m.email}` : ''}` }))} /></Field>
           {!f.user_id ? (
-            <Field label="Email nhân viên (chưa có tài khoản)" hint="Nhập email: khi lưu, hệ thống tạo tài khoản và gửi link để nhân viên tự đặt mật khẩu rồi bắt đầu chấm công">
+            <Field label="Email nhân viên" required hint="Nhập email: khi lưu, hệ thống tạo tài khoản và gửi link để nhân viên tự đặt mật khẩu rồi bắt đầu chấm công">
               <Input type="email" value={f.email} onChange={(v) => set('email', v)} placeholder="vd. lan@gmail.com" autoComplete="off" />
             </Field>
           ) : f.user_status === 'invited' && f.user_id === f.loaded_user ? (
@@ -114,70 +103,23 @@ export function EmployeeForm({ id, onClose }) {
   );
 }
 
-// Thiết lập lương: lương chính + % doanh thu được hưởng + hỗ trợ ăn trưa; dòng dưới cùng diễn giải công thức bằng số
+// Thiết lập lương: lương tháng đã thỏa thuận chia theo công + % doanh thu chung + hỗ trợ ăn trưa; dòng dưới cùng diễn giải bằng số
 function PayForm({ pay, setPay, lunchDefault, stdDays }) {
-  const T = PAY_TYPES.find((t) => t.value === pay.type);
   const days = pay.std_days || stdDays;
   const lunch = pay.lunch !== false ? (pay.lunch_rate ?? lunchDefault) : 0;
-  const unit = pay.type === 'ngay_cong' ? `${money(pay.rate ? pay.rate / days : 0)} đ mỗi công (${days} công chuẩn)` : pay.type === 'ca' ? 'mỗi ca đi làm'
-    : pay.type === 'gio' ? 'mỗi giờ làm' : 'mỗi tháng, không phụ thuộc chấm công';
   return (
     <div className="stack">
       <div className="grid">
-        <Field label="Loại lương chính"><Select value={pay.type} onChange={(v) => setPay('type', v)} options={PAY_TYPES} /></Field>
-        <Field label={T.rate} required><NumInput value={pay.rate} onChange={(v) => setPay('rate', v)} /></Field>
-        {pay.type === 'ngay_cong' && <Field label="Ngày công chuẩn" hint={`Để trống: theo thiết lập chung (${stdDays})`}><NumInput money={false} min={1} max={31} value={pay.std_days} onChange={(v) => setPay('std_days', v)} /></Field>}
-        <Field label="% doanh thu được hưởng" hint="Tính trên doanh thu nhập ở Bảng chấm công › Doanh thu. 0 = không hưởng">
+        <Field label="Lương tháng (đã thỏa thuận)" required><NumInput value={pay.rate} onChange={(v) => setPay('rate', v)} /></Field>
+        <Field label="Ngày công chuẩn" hint={`Để trống: theo thiết lập chung (${stdDays})`}><NumInput money={false} min={1} max={31} value={pay.std_days} onChange={(v) => setPay('std_days', v)} /></Field>
+        <Field label="% doanh thu chung được chia" hint="Tính trên doanh thu chung nhập ở Bảng chấm công › Doanh thu chung. 0 = không chia">
           <NumInput money={false} suffix="%" min={0} max={100} value={pay.revenue_pct} onChange={(v) => setPay('revenue_pct', v)} /></Field>
       </div>
       <div className="row gap"><Check checked={pay.lunch !== false} onChange={(v) => setPay('lunch', v)}>Hưởng hỗ trợ ăn trưa</Check>
         {pay.lunch !== false && <Field label="Mức ăn trưa mỗi ngày" hint={`Để trống: theo mức chung ${money(lunchDefault)} đ`}>
           <NumInput value={pay.lunch_rate} onChange={(v) => setPay('lunch_rate', v)} style={{ maxWidth: 160 }} /></Field>}</div>
-      <Note>Lương tháng = {money(pay.rate)} đ {unit}{pay.revenue_pct ? ` + ${fq(pay.revenue_pct)}% doanh thu` : ''}{lunch ? ` + ${money(lunch)} đ ăn trưa mỗi ngày đi làm` : ''}. Nghỉ có phép có lương vẫn tính công.</Note>
+      <Note>Lương = {money(pay.rate)} ÷ {days} công = <b>{money(pay.rate ? pay.rate / days : 0)} đ mỗi công</b> × số công{pay.revenue_pct ? ` + ${fq(pay.revenue_pct)}% doanh thu chung` : ''}{lunch ? ` + ${money(lunch)} đ ăn trưa mỗi ngày đi làm` : ''}. Nửa ngày = ½ công; nghỉ có phép có lương vẫn tính công.</Note>
     </div>
-  );
-}
-
-// ---------- LỊCH LÀM VIỆC ----------
-export function SchedulePage() {
-  const { open, can } = useApp();
-  const emps = useEmployees(); const shifts = useShifts();
-  const sch = useQ('work_schedules', [], 'start_time', 5000);
-  const [search, setSearch] = useState('');
-  const rows = (emps.data || []).filter((e) => match(`${e.code} ${e.name}`, search));
-  const cell = (eid, wd) => (sch.data || []).filter((w) => w.employee_id === eid && w.weekday === wd);
-  return (
-    <ListPage title="Lịch làm việc"
-      search={<Search value={search} onChange={setSearch} placeholder="Tìm nhân viên" />}
-      actions={!(shifts.data || []).length && can('quan_ly_luong') && <Btn kind="primary" icon="plus" onClick={() => open('shift', {})}>Tạo ca làm việc</Btn>}>
-      <ErrorBox error={emps.error || sch.error} />
-      {shifts.data && !shifts.data.length && <Note tone="warn">Chưa có ca làm việc. Tạo ca ở Nhân viên → Thiết lập nhân viên.</Note>}
-      <Table rows={emps.data && sch.data ? rows : null} empty="Chưa có nhân viên" expand={can('cham_cong') ? (e, close) => <ScheduleForm employee={e} onClose={close} /> : undefined} columns={[
-        { key: 'n', label: 'Nhân viên', render: (e) => <><div className="cell-main">{e.name}</div><div className="cell-sub">{e.code}</div></> },
-        ...ORDER.map((wd) => ({ key: 'd' + wd, label: WEEKDAYS[wd], render: (e) => <div className="stack" style={{ gap: 2 }}>{cell(e.id, wd).map((w) => <Pill key={w.shift_id} tone="accent">{w.shift_name}</Pill>)}</div> })),
-      ]} />
-    </ListPage>
-  );
-}
-
-export function ScheduleForm({ employee, onClose }) {
-  const shifts = useShifts();
-  const sch = useQ('work_schedules', [['employee_id', 'eq', employee.id]], 'start_time', 200);
-  const { run, busy } = useAction();
-  const [sel, setSel] = useState(null);
-  const cur = sel || new Set((sch.data || []).map((w) => `${w.shift_id}|${w.weekday}`));
-  const toggle = (k) => { const s = new Set(cur); if (s.has(k)) s.delete(k); else s.add(k); setSel(s); };
-  return (
-    <Modal title={`Lịch làm việc · ${employee.name}`} onClose={onClose} size="lg"
-      footer={<><Btn onClick={onClose}>Thôi</Btn><Btn kind="primary" busy={busy} onClick={async () => {
-        const items = [...cur].map((k) => { const [shift_id, wd] = k.split('|'); return { shift_id, weekday: Number(wd) }; });
-        if (await run('save_schedule', { employee_id: employee.id, items }, 'Đã lưu lịch làm việc')) onClose();
-      }}>Lưu</Btn></>}>
-      <Table dense rows={shifts.data} empty="Chưa có ca làm việc" columns={[
-        { key: 's', label: 'Ca', render: (s) => <><b>{s.name}</b><div className="cell-sub">{s.start_time} – {s.end_time}</div></> },
-        ...ORDER.map((wd) => ({ key: 'd' + wd, label: WEEKDAYS[wd], align: 'center', render: (s) => <Check checked={cur.has(`${s.id}|${wd}`)} onChange={() => toggle(`${s.id}|${wd}`)} /> })),
-      ]} />
-    </Modal>
   );
 }
 
@@ -226,15 +168,15 @@ export function PaysheetNewForm({ onClose }) {
         <Field label="Từ ngày"><DateInput value={r.from} onChange={(v) => setR((s) => ({ ...s, from: v }))} /></Field>
         <Field label="Đến ngày"><DateInput value={r.to} onChange={(v) => setR((s) => ({ ...s, to: v }))} /></Field>
       </div>
-      <Note>Lương tính cho tất cả nhân viên đang làm việc. Lương theo ngày công và cố định tính cho cả kỳ; bảng lương tạm tính có thể tính lại khi bổ sung chấm công.</Note>
+      <Note>Lương tính cho tất cả nhân viên đang làm việc: lương tháng chia theo công + % doanh thu chung trong kỳ + ăn trưa. Bảng lương tạm tính có thể tính lại khi bổ sung chấm công hoặc doanh thu.</Note>
     </Modal>
   );
 }
 
 const breakdownText = (b) => [
-  b.type === 'ca' ? `${fq(b.shifts)} ca` : b.type === 'gio' ? `${fq(b.hours)} giờ` : b.type === 'ngay_cong' ? `${fq(b.days)} ngày công${b.half_days ? ` (${b.half_days} nửa ngày)` : ''} / ${b.std_days}` : 'Cố định',
+  `${fq(b.days ?? 0)} ngày công${b.half_days ? ` (${b.half_days} nửa ngày)` : ''} / ${b.std_days}`,
   b.leave_days ? `${b.leave_days} ngày nghỉ có lương` : '', b.absent_days ? `${b.absent_days} ngày nghỉ không lương` : '',
-  b.revenue ? `doanh thu ${money(b.revenue)}${b.revenue_pct != null ? ` × ${fq(b.revenue_pct)}%` : ''}` : '', b.adjust_note ? `ghi chú: ${b.adjust_note}` : '',
+  b.revenue_pct ? `${fq(b.revenue_pct)}% × doanh thu chung ${money(b.revenue)}` : '', b.adjust_note ? `ghi chú: ${b.adjust_note}` : '',
 ].filter(Boolean).join(' · ');
 
 export function PaysheetDetail({ id, onClose }) {
@@ -283,10 +225,9 @@ export function PaysheetDetail({ id, onClose }) {
 }
 
 // ---------- THIẾT LẬP NHÂN VIÊN ----------
-const DEF = { std_days: 26, std_hours: 8, lunch_rate: 0 };
+const DEF = { std_days: 26, lunch_rate: 0 };
 export function StaffSettingsPage({ go }) {
-  const { settings, open, loadBooks, can } = useApp();
-  const shifts = useQ('shifts', [], 'start_time', 200);
+  const { settings, loadBooks, can } = useApp();
   const { run, busy } = useAction();
   const [f, setF] = useState({ ...DEF, ...(settings.staff_settings || {}) });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
@@ -294,44 +235,17 @@ export function StaffSettingsPage({ go }) {
     <>
       <div className="page-head"><div className="grow"><h1 className="page-title">Thiết lập nhân viên</h1></div>
         {can('owner') && <Btn icon="users" onClick={() => go('cai-dat', 'users')}>Tài khoản đăng nhập & quyền</Btn>}</div>
-      <Section title="Ca làm việc">
-        <Table dense rows={shifts.data} empty="Chưa có ca làm việc" expand={(s, close) => <ShiftForm shift={s} onClose={close} />} columns={[
-          { key: 'n', label: 'Tên ca', render: (s) => <><b>{s.name}</b>{!s.active && <> <Pill tone="mute">ngừng</Pill></>}</> },
-          { key: 't', label: 'Giờ làm', render: (s) => `${s.start_time} – ${s.end_time}` },
-          { key: 'h', label: 'Số giờ', align: 'right', render: (s) => fq(s.hours) },
-        ]} />
-        <div><Btn icon="plus" onClick={() => open('shift', {})}>Thêm ca</Btn></div>
-      </Section>
       <Section title="Tính công và lương">
         <div className="grid">
           <Field label="Ngày công chuẩn mỗi tháng"><NumInput money={false} min={1} max={31} value={f.std_days} onChange={(v) => set('std_days', v)} /></Field>
-          <Field label="Số giờ mỗi ngày công" hint="Dùng cho lương theo giờ"><NumInput money={false} min={1} max={24} value={f.std_hours} onChange={(v) => set('std_hours', v)} /></Field>
           <Field label="Hỗ trợ ăn trưa (đ / ngày đi làm)" hint="0 = không hỗ trợ. Từng nhân viên đặt mức riêng hoặc tắt ở Thiết lập lương"><NumInput min={0} value={f.lunch_rate} onChange={(v) => set('lunch_rate', v)} /></Field>
         </div>
         <div className="small muted">Ngày nghỉ có phép có lương luôn tính công; nghỉ có phép không lương không tính.</div>
         <div><Btn kind="primary" busy={busy} onClick={async () => {
-          if (await run('save_staff_settings', { settings: { std_days: Number(f.std_days) || 26, std_hours: Number(f.std_hours) || 8, lunch_rate: Number(f.lunch_rate) || 0 } }, 'Đã lưu thiết lập')) loadBooks();
+          if (await run('save_staff_settings', { settings: { std_days: Number(f.std_days) || 26, lunch_rate: Number(f.lunch_rate) || 0 } }, 'Đã lưu thiết lập')) loadBooks();
         }}>Lưu thiết lập</Btn></div>
       </Section>
     </>
-  );
-}
-
-export function ShiftForm({ shift, onClose }) {
-  const { run, busy } = useAction();
-  const [f, setF] = useState({ name: shift?.name || '', start_time: shift?.start_time || '08:00', end_time: shift?.end_time || '17:00', hours: shift?.hours || null, active: shift ? !!shift.active : true });
-  const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
-  return (
-    <Modal title={shift ? `Ca ${shift.name}` : 'Thêm ca làm việc'} onClose={onClose}
-      footer={<><Btn onClick={onClose}>Thôi</Btn><Btn kind="primary" busy={busy} onClick={async () => { if (await run('save_shift', { id: shift?.id || null, ...f }, 'Đã lưu ca')) onClose(); }}>Lưu</Btn></>}>
-      <div className="grid">
-        <Field label="Tên ca" required><Input value={f.name} onChange={(v) => set('name', v)} placeholder="vd. Ca sáng" /></Field>
-        <Field label="Giờ bắt đầu"><Input value={f.start_time} onChange={(v) => set('start_time', v)} placeholder="08:00" /></Field>
-        <Field label="Giờ kết thúc"><Input value={f.end_time} onChange={(v) => set('end_time', v)} placeholder="17:00" /></Field>
-        <Field label="Số giờ tính công" hint="Để trống: tính theo giờ bắt đầu – kết thúc"><NumInput money={false} min={0} value={f.hours} onChange={(v) => set('hours', v)} /></Field>
-        {shift && <Check checked={f.active} onChange={(v) => set('active', v)}>Đang dùng</Check>}
-      </div>
-    </Modal>
   );
 }
 

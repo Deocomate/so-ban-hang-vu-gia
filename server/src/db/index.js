@@ -18,7 +18,7 @@ const AUDIT_TABLES = {
   books: '', book_members: '', products: 'on_hand,stock_value,last_cost', customers: '', suppliers: '', funds: '', opening_debts: '',
   sales_orders: '', sales_order_lines: 'delivered_qty,returned_qty', deliveries: '', sales_returns: '', purchase_orders: '',
   purchase_order_lines: 'received_qty,returned_qty', goods_receipts: '', supplier_returns: '', stock_adjustments: '', productions: '', payments: '',
-  payment_allocations: '', order_adjustments: '', expenses: '', expense_recurring: '', drivers: '', driver_trips: '', quotes: '', contracts: '', tax_invoices: '', employees: '', paysheets: '', commission_tables: '', staff_revenues: '',
+  payment_allocations: '', order_adjustments: '', expenses: '', expense_recurring: '', drivers: '', driver_trips: '', quotes: '', contracts: '', tax_invoices: '', employees: '', paysheets: '', commission_tables: '', team_revenues: '',
   shipments: 'status,status_at,status_detail,last_sync_at,tracking_registered_at,cod_status,cod_settled_at,cod_payment_ids',
   bank_txns: '', product_units: '', price_books: '', warranty_claims: '', promotions: '', vouchers: '', coupons: '', cash_shifts: '',
 };
@@ -278,6 +278,20 @@ function addLegalEntities(db) {
   }
 }
 
+// Bảng doanh thu theo từng nhân viên (dùng thử một ngày, chưa có dữ liệu) đã đổi sang doanh thu chung của nhóm (team_revenues)
+function dropEmptyStaffRevenues(db) {
+  if (!db.prepare(`select 1 from sqlite_master where type = 'table' and name = 'staff_revenues'`).get()) return;
+  if (!db.prepare(`select 1 from staff_revenues limit 1`).get()) db.exec(`drop table staff_revenues`);
+}
+
+// Mã nhân viên có tài khoản = email đăng nhập (theo kịp khi người dùng đổi email); bỏ qua nếu trùng mã nhân viên khác trong sổ
+function syncEmployeeCodes(db) {
+  db.exec(`update employees set code = (select lower(u.email) from users u where u.id = employees.user_id)
+    where user_id is not null and code <> (select lower(u.email) from users u where u.id = employees.user_id)
+      and not exists (select 1 from employees o where o.book_id = employees.book_id and o.id <> employees.id
+        and lower(o.code) = (select lower(u.email) from users u where u.id = employees.user_id))`);
+}
+
 function migrate(db, from) {
   dropAuditTriggers(db);
   for (const [t, c, def] of ADDED_COLUMNS) {
@@ -298,6 +312,8 @@ function migrate(db, from) {
   if (from > 0 && from < 11) keepSourceValues(db);
   if (from > 0 && from < 14) mergeCustomerType(db);
   if (from > 0 && from < 18) grantAltarPerms(db);
+  dropEmptyStaffRevenues(db);
+  syncEmployeeCodes(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);
   db.exec(`create unique index if not exists expenses_recur_uq on expenses (recur_id, recur_month) where recur_id is not null;
     create index if not exists expenses_split_of_idx on expenses (split_of) where split_of is not null;`);

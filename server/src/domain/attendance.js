@@ -1,11 +1,11 @@
 // Chấm công theo tháng (giao diện như app lịch công việc): nhân viên tự chấm trên trang riêng, chủ cửa hàng xem công và lương cả nhóm.
-// Chấm theo ngày (đủ công / nửa ngày / nghỉ có phép có lương / nghỉ có phép không lương), không ghi giờ vào / ra.
+// Chấm theo ngày (đủ công / nửa ngày / nghỉ có phép có lương / nghỉ có phép không lương), không giờ vào / ra, không ca, không lịch.
 // Quyền: nhân viên chỉ thấy và chấm của chính mình (hồ sơ nhân viên gắn với tài khoản đăng nhập), không tự đổi tick ăn trưa;
 // người có quyền "Chấm công" thấy và sửa của mọi người; chỉ chủ cửa hàng (Quản lý sổ) thấy lương của người khác.
 // Dùng chung bản ghi chấm công với bảng lương: chốt bảng lương thì ngày trong kỳ bị khóa với tất cả mọi người.
 import { ctx, fail, one, all, nz, today, json, addDays, addMonths, inList } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
-import { calcPay, writeTimesheet, removeTimesheet, staffSettings } from './staff.js';
+import { calcPay, writeTimesheet, removeTimesheet, staffSettings, teamRevenue } from './staff.js';
 
 // Hồ sơ nhân viên của người đang đăng nhập trong sổ này (nếu có)
 export const myEmployee = (b) => one(`select * from employees where book_id = ? and user_id = ? and active = 1 order by created_at limit 1`, b, ctx.uid);
@@ -34,18 +34,12 @@ export function att_month(p) {
       order by active desc, code`, b, from, to)
     : me ? [me] : [];
   const ids = emps.map((e) => e.id);
-  const entries = ids.length ? all(`select t.id, t.employee_id, t.work_date, t.shift_id, t.status, t.hours, t.note, t.self_marked, t.no_lunch,
-      s.name as shift_name, s.start_time, s.end_time
-    from timesheets t left join shifts s on s.id = t.shift_id where t.employee_id in ${inList(ids)} and t.work_date between ? and ?
-    order by t.work_date, s.start_time`, ...ids, from, to) : [];
+  const entries = ids.length ? all(`select id, employee_id, work_date, status, note, self_marked, no_lunch from timesheets
+    where employee_id in ${inList(ids)} and work_date between ? and ? order by work_date`, ...ids, from, to) : [];
   const locks = ids.length ? all(`select l.employee_id, s.period_from, s.period_to, s.code from paysheet_lines l join paysheets s on s.id = l.paysheet_id
     where s.status = 'chot' and s.period_from <= ? and s.period_to >= ? and l.employee_id in ${inList(ids)}`, to, from, ...ids) : [];
-  const schedules = ids.length ? all(`select w.employee_id, w.weekday, w.shift_id, s.name, s.start_time, s.end_time from work_schedules w
-    join shifts s on s.id = w.shift_id where s.active = 1 and w.employee_id in ${inList(ids)} order by s.start_time`, ...ids) : [];
-  // Doanh thu nhân viên trong tháng: người quản lý lương thấy của mọi người, nhân viên thấy của chính mình
-  const revIds = ids.filter((id) => owner || id === me?.id);
-  const revenues = revIds.length ? all(`select id, employee_id, rev_date, amount, note from staff_revenues where employee_id in ${inList(revIds)} and rev_date between ? and ?
-    order by rev_date desc, created_at desc`, ...revIds, from, to) : [];
+  // Các lần nhập doanh thu chung trong tháng: chỉ người quản lý lương thấy chi tiết; nhân viên thấy tổng và phần được chia trong lương tạm tính
+  const revenues = owner ? all(`select id, rev_date, amount, note from team_revenues where book_id = ? and rev_date between ? and ? order by rev_date desc, created_at desc`, b, from, to) : [];
   const people = emps.map((e) => {
     const c = calcPay(b, e, from, to);
     const mine = entries.filter((t) => t.employee_id === e.id);
@@ -64,9 +58,8 @@ export function att_month(p) {
   const st = staffSettings(b);
   return {
     month, from, to, today: today(), me_id: me?.id || null, can_manage: manage, can_pay: owner,
-    linked: !!me, employees: people, entries, locks, schedules, revenues,
-    shifts: all(`select id, name, start_time, end_time, hours from shifts where book_id = ? and active = 1 order by start_time`, b),
-    payslips, settings: { std_hours: st.std_hours, lunch_rate: st.lunch_rate || 0, std_days: st.std_days },
+    linked: !!me, employees: people, entries, locks, revenues, team_revenue: owner || me ? teamRevenue(b, from, to) : null,
+    payslips, settings: { lunch_rate: st.lunch_rate || 0, std_days: st.std_days },
   };
 }
 
@@ -75,8 +68,7 @@ export function att_save_day(p) {
   const b = p.book_id;
   const { self } = writer(b, p.employee_id);
   const d = p.work_date;
-  const sid = nz(p.shift_id);
-  const prev = one(`select * from timesheets where employee_id = ? and work_date = ? and coalesce(shift_id, '') = ?`, p.employee_id, d, sid || '');
+  const prev = one(`select * from timesheets where employee_id = ? and work_date = ? order by shift_id is not null limit 1`, p.employee_id, d);
   if (p.status === 'xoa') {
     if (prev) removeTimesheet(prev);
     return { removed: !!prev };
@@ -84,7 +76,7 @@ export function att_save_day(p) {
   // Nhân viên không tự đổi tick ăn trưa (ảnh hưởng tiền lương): giữ nguyên như quản lý đã chấm
   const keepLunch = prev ? !prev.no_lunch : true;
   const lunch = self || typeof p.lunch !== 'boolean' ? keepLunch : p.lunch;
-  return writeTimesheet(b, { employee_id: p.employee_id, work_date: d, shift_id: sid, status: p.status, note: p.note ?? prev?.note ?? null, lunch });
+  return writeTimesheet(b, { employee_id: p.employee_id, work_date: d, status: p.status, note: p.note ?? prev?.note ?? null, lunch });
 }
 
 export function att_delete(p) {

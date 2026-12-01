@@ -1,29 +1,24 @@
-// Nhân viên: hồ sơ, ca làm việc, lịch làm việc theo tuần, chấm công theo ngày, doanh thu của nhân viên, bảng lương.
-// Lương = lương chính (theo ca, theo giờ, theo ngày công chuẩn hoặc cố định; ngày nghỉ có phép có lương vẫn tính công)
-// + % doanh thu được hưởng (doanh thu do người quản lý lương nhập) + hỗ trợ ăn trưa. Chốt bảng lương sinh khoản chi phí
+// Nhân viên: hồ sơ, chấm công theo ngày, doanh thu chung của cả nhóm, bảng lương.
+// Lương = lương tháng ÷ ngày công chuẩn × số công (nghỉ có phép có lương vẫn tính công)
+// + % doanh thu chung của nhóm (người quản lý lương nhập tay) + hỗ trợ ăn trưa. Chốt bảng lương sinh khoản chi phí
 // "Lương" cho từng người (nhóm Nhân sự), trả lương bằng phiếu chi gắn vào khoản đó như mọi chi phí khác.
-import { ctx, fail, one, all, run, insert, uuid, nowIso, num, int, nz, trimNz, rnd, asDate, today, addDays, json } from '../lib/context.js';
+import { ctx, fail, one, all, run, insert, uuid, nowIso, num, nz, trimNz, rnd, asDate, today, json } from '../lib/context.js';
 import { requirePerm, can, isOwner, newMasterCode, nextCode, bookSettings, checkDate } from './access.js';
 import { insertExpense } from './cash.js';
 import { setMembership } from './books.js';
 import { inviteUser, resendInvite } from '../lib/auth.js';
 import { config } from '../config.js';
 
-export const PAY_TYPES = { ca: 'Theo ca', gio: 'Theo giờ', ngay_cong: 'Theo ngày công chuẩn', co_dinh: 'Cố định' };
 // lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm (đủ công hoặc nửa ngày, có tick ăn trưa); 0 = không hỗ trợ
-const STAFF_DEFAULTS = { std_days: 26, std_hours: 8, lunch_rate: 0 };
+const STAFF_DEFAULTS = { std_days: 26, lunch_rate: 0 };
 export const staffSettings = (b) => ({ ...STAFF_DEFAULTS, ...(bookSettings(b).staff_settings || {}) });
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-// Số phút giữa 2 mốc giờ; ca qua đêm (kết thúc < bắt đầu) tính sang ngày hôm sau
-const span = (a, b) => { const d = mins(b) - mins(a); return d < 0 ? d + 1440 : d; };
 const money0 = (v, label) => { const n = num(v) ?? 0; if (n < 0) fail(`${label} không được âm`); return rnd(n); };
 
 // ---------- HỒ SƠ NHÂN VIÊN ----------
+// Lương đã thỏa thuận theo tháng, chia theo công: {type: 'ngay_cong', rate, std_days, revenue_pct, lunch, lunch_rate}
 function cleanPay(p = {}) {
-  const type = p.type || 'ngay_cong';
-  if (!PAY_TYPES[type]) fail('Loại lương không hợp lệ');
+  const type = 'ngay_cong';
   const pct = num(p.revenue_pct) ?? 0;
   if (pct < 0 || pct > 100) fail('% doanh thu phải từ 0 đến 100');
   const out = {
@@ -40,16 +35,19 @@ export function save_employee(p) {
   requirePerm(b, 'quan_ly_luong');
   const name = trimNz(p.name);
   if (!name) fail('Nhập tên nhân viên');
-  let id = nz(p.id); let code = trimNz(p.code);
-  if (!code && !id) code = newMasterCode(b, 'NV', 'employees');
-  if (code && one(`select 1 from employees where book_id = ? and lower(code) = lower(?) and id is not ?`, b, code, id)) fail(`Mã "${code}" đã tồn tại`);
+  let id = nz(p.id);
   const pay = cleanPay(p.pay);
   let uid = nz(p.user_id); let invited = false;
   // Chưa có tài khoản: nhập email → dùng tài khoản có sẵn (thêm vào sổ, không quyền nghiệp vụ) hoặc tạo mới và gửi thư mời đặt mật khẩu
   if (!uid && trimNz(p.email)) ({ uid, invited } = accountForEmployee(b, trimNz(p.email), name, nz(p.phone)));
+  if (!uid) fail('Nhập email nhân viên');
   if (uid && !one(`select 1 from book_members where book_id = ? and user_id = ?`, b, uid)) fail('Tài khoản không thuộc sổ này');
   const other = uid && one(`select name from employees where book_id = ? and user_id = ? and id is not ?`, b, uid, id);
   if (other) fail(`Tài khoản này đã gắn với nhân viên "${other.name}"`);
+  // Mã nhân viên không nhập tay: có tài khoản thì là email đăng nhập (email vốn duy nhất), chưa có thì tự sinh NV…; sửa hồ sơ không tài khoản thì giữ mã cũ
+  let code = uid ? one(`select lower(email) e from users where id = ?`, uid)?.e || null : null;
+  if (!code && !id) code = newMasterCode(b, 'NV', 'employees');
+  if (code && one(`select 1 from employees where book_id = ? and lower(code) = lower(?) and id is not ?`, b, code, id)) fail(`Mã "${code}" đã tồn tại`);
   // Cấp nhanh quyền quản lý lương cho tài khoản của nhân viên (chỉ chủ cửa hàng cấp được)
   if (typeof p.payroll_admin === 'boolean' && uid) setPayrollAdmin(b, uid, p.payroll_admin);
   const f = { name, phone: nz(p.phone), id_no: nz(p.id_no), title: nz(p.title), dept: nz(p.dept), address: nz(p.address), start_date: asDate(p.start_date),
@@ -77,13 +75,13 @@ function setPayrollAdmin(b, uid, on) {
   run(`update book_members set perms = ? where book_id = ? and user_id = ?`, JSON.stringify(next), b, uid);
 }
 
-// Thiết lập tính công và lương (ngày công chuẩn, giờ công, ăn trưa) — người quản lý lương
+// Thiết lập tính công và lương (ngày công chuẩn, ăn trưa) — người quản lý lương
 export function save_staff_settings(p) {
   const b = p.book_id;
   requirePerm(b, 'quan_ly_luong');
   const s = p.settings || {};
   const n = (k, lo, hi, label) => { const v = num(s[k]); if (v == null || v < lo || v > hi) fail(`${label} không hợp lệ`); return v; };
-  const out = { std_days: n('std_days', 1, 31, 'Ngày công chuẩn'), std_hours: n('std_hours', 1, 24, 'Số giờ mỗi ngày công'), lunch_rate: money0(s.lunch_rate, 'Mức ăn trưa') };
+  const out = { std_days: n('std_days', 1, 31, 'Ngày công chuẩn'), lunch_rate: money0(s.lunch_rate, 'Mức ăn trưa') };
   const all0 = bookSettings(b);
   run(`update books set settings = ? where id = ?`, JSON.stringify({ ...all0, staff_settings: out }), b);
   return { staff_settings: out };
@@ -116,49 +114,11 @@ export function resend_employee_invite(p) {
   return { ok: true };
 }
 
-// ---------- CA LÀM VIỆC & LỊCH ----------
-export function save_shift(p) {
-  const b = p.book_id;
-  requirePerm(b, 'quan_ly_luong');
-  const name = trimNz(p.name);
-  if (!name) fail('Nhập tên ca');
-  if (!TIME.test(p.start_time || '') || !TIME.test(p.end_time || '')) fail('Giờ ca theo dạng HH:MM');
-  const hours = num(p.hours) || rnd(span(p.start_time, p.end_time) / 60, 2);
-  if (!(hours > 0)) fail('Số giờ của ca phải lớn hơn 0');
-  const f = { name, start_time: p.start_time, end_time: p.end_time, hours, active: p.active === false ? 0 : 1 };
-  let id = nz(p.id);
-  if (!id) { id = uuid(); insert('shifts', { id, book_id: b, ...f }); }
-  else if (!run(`update shifts set name = ?, start_time = ?, end_time = ?, hours = ?, active = ? where id = ? and book_id = ?`, f.name, f.start_time, f.end_time, f.hours, f.active, id, b).changes) fail('Không tìm thấy ca');
-  return { id };
-}
-
-// items: [{shift_id, weekday}] thay toàn bộ lịch tuần của nhân viên
-export function save_schedule(p) {
-  const b = p.book_id;
-  requirePerm(b, 'cham_cong');
-  const e = one(`select id from employees where id = ? and book_id = ?`, p.employee_id, b);
-  if (!e) fail('Không tìm thấy nhân viên');
-  run(`delete from work_schedules where employee_id = ?`, e.id);
-  let n = 0;
-  for (const it of p.items || []) {
-    const wd = int(it.weekday);
-    if (wd == null || wd < 0 || wd > 6) fail('Thứ trong tuần không hợp lệ');
-    if (!one(`select 1 from shifts where id = ? and book_id = ?`, it.shift_id, b)) fail('Không tìm thấy ca');
-    run(`insert or ignore into work_schedules (book_id, employee_id, shift_id, weekday) values (?, ?, ?, ?)`, b, e.id, it.shift_id, wd);
-    n++;
-  }
-  return { items: n };
-}
-
 // ---------- CHẤM CÔNG ----------
-// Chấm theo ngày, không ghi giờ vào / ra: đủ công = số giờ của ca (không theo ca thì số giờ một ngày công), nửa ngày = một nửa.
+// Chấm theo ngày, không ghi giờ vào / ra, không theo ca: đủ công = 1 công, nửa ngày = 0,5 công (cột hours giữ 8 / 4 cho dữ liệu cũ).
 export const WORK_STATUSES = ['di_lam', 'nua_ngay'];
 export const TS_STATUSES = ['di_lam', 'nua_ngay', 'nghi_phep', 'nghi_khong_phep'];
-const dayHours = (b, sh, status) => {
-  if (!WORK_STATUSES.includes(status)) return 0;
-  const full = sh ? sh.hours : staffSettings(b).std_hours;
-  return status === 'nua_ngay' ? rnd(full / 2, 2) : full;
-};
+const dayHours = (status) => (status === 'di_lam' ? 8 : status === 'nua_ngay' ? 4 : 0);
 
 // Ngày đã nằm trong bảng lương đã chốt thì khóa chấm công
 export const lockedDay = (employeeId, d) => !!one(`select 1 from paysheet_lines l join paysheets s on s.id = l.paysheet_id
@@ -179,21 +139,19 @@ export function writeTimesheet(b, p) {
   if (d > today()) fail('Không chấm công cho ngày chưa tới');
   const status = p.status || 'di_lam';
   if (!TS_STATUSES.includes(status)) fail('Trạng thái chấm công không hợp lệ');
-  const sid = nz(p.shift_id);
-  const sh = sid ? one(`select * from shifts where id = ? and book_id = ?`, sid, b) : null;
-  if (sid && !sh) fail('Không tìm thấy ca');
   if (lockedDay(e.id, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
   const working = WORK_STATUSES.includes(status);
   const f = { status, check_in: null, check_out: null, ot_hours: 0, late_minutes: 0, early_minutes: 0, note: p.note ?? null,
-    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch === false ? 1 : 0, hours: dayHours(b, sh, status) };
-  const ex = one(`select id from timesheets where employee_id = ? and work_date = ? and coalesce(shift_id, '') = ?`, e.id, d, sid || '');
+    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch === false ? 1 : 0, hours: dayHours(status) };
+  // Mỗi người một dòng mỗi ngày (dòng cũ có ca vẫn được dùng lại)
+  const ex = one(`select id from timesheets where employee_id = ? and work_date = ? order by shift_id is not null limit 1`, e.id, d);
   if (ex) {
     run(`update timesheets set status = ?, check_in = null, check_out = null, ot_hours = 0, late_minutes = 0, early_minutes = 0, note = ?, hours = ?, self_marked = ?, no_lunch = ? where id = ?`,
       f.status, f.note, f.hours, f.self_marked, f.no_lunch, ex.id);
     return { id: ex.id };
   }
   const id = uuid();
-  insert('timesheets', { id, book_id: b, employee_id: e.id, work_date: d, shift_id: sid, ...f, created_by: ctx.uid, created_at: nowIso() });
+  insert('timesheets', { id, book_id: b, employee_id: e.id, work_date: d, shift_id: null, ...f, created_by: ctx.uid, created_at: nowIso() });
   return { id };
 }
 
@@ -210,66 +168,44 @@ export function removeTimesheet(t) {
   return { ok: true };
 }
 
-// Chấm "đi làm" theo lịch cho các ca chưa chấm trong khoảng ngày (không quá hôm nay)
-export function fill_timesheets(p) {
-  const b = p.book_id;
-  requirePerm(b, 'cham_cong');
-  const from = asDate(p.from); const to = [asDate(p.to), today()].filter(Boolean).sort()[0];
-  if (!from || !to || from > to) fail('Khoảng ngày không hợp lệ');
-  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 62) fail('Chỉ chấm theo lịch tối đa 2 tháng một lần');
-  const ids = Array.isArray(p.employee_ids) && p.employee_ids.length ? p.employee_ids : null;
-  const sched = all(`select w.*, s.start_time, s.end_time, s.hours from work_schedules w join shifts s on s.id = w.shift_id
-    join employees e on e.id = w.employee_id where w.book_id = ? and e.active = 1 and s.active = 1`, b).filter((w) => !ids || ids.includes(w.employee_id));
-  let n = 0;
-  for (let d = from; d <= to; d = addDays(d, 1)) {
-    const wd = new Date(d + 'T00:00:00Z').getUTCDay();
-    for (const w of sched.filter((x) => x.weekday === wd)) {
-      if (one(`select 1 from timesheets where employee_id = ? and work_date = ? and coalesce(shift_id, '') = ?`, w.employee_id, d, w.shift_id)) continue;
-      insert('timesheets', { id: uuid(), book_id: b, employee_id: w.employee_id, work_date: d, shift_id: w.shift_id, status: 'di_lam', hours: w.hours,
-        late_minutes: 0, early_minutes: 0, ot_hours: 0, created_by: ctx.uid, created_at: nowIso() });
-      n++;
-    }
-  }
-  return { created: n };
-}
+// ---------- DOANH THU CHUNG CỦA NHÓM ----------
+// Người quản lý lương nhập tay doanh thu chung của cả nhóm theo ngày; mỗi người được chia % doanh thu chung theo mức riêng.
+const revenueLocked = (b, d) => !!one(`select 1 from paysheets where book_id = ? and status = 'chot' and ? between period_from and period_to`, b, d);
 
-// ---------- DOANH THU CỦA NHÂN VIÊN ----------
-// Người quản lý lương nhập doanh thu từ hoạt động bán của từng nhân viên; lương cộng % doanh thu theo mức của từng người.
-export function save_staff_revenue(p) {
+export function save_team_revenue(p) {
   const b = p.book_id;
   requirePerm(b, 'quan_ly_luong');
-  const e = one(`select id from employees where id = ? and book_id = ?`, p.employee_id, b);
-  if (!e) fail('Chọn nhân viên');
   const d = asDate(p.rev_date);
   if (!d) fail('Chọn ngày');
   if (d > today()) fail('Không nhập doanh thu cho ngày chưa tới');
   const amount = rnd(num(p.amount) ?? 0);
   if (!amount) fail('Nhập số tiền doanh thu');
-  if (lockedDay(e.id, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
-  const f = { employee_id: e.id, rev_date: d, amount, note: trimNz(p.note) };
+  if (revenueLocked(b, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
   let id = nz(p.id);
   if (id) {
-    const old = one(`select * from staff_revenues where id = ? and book_id = ?`, id, b);
+    const old = one(`select * from team_revenues where id = ? and book_id = ?`, id, b);
     if (!old) fail('Không tìm thấy dòng doanh thu');
-    if (lockedDay(old.employee_id, old.rev_date)) fail('Dòng này đã nằm trong bảng lương đã chốt');
-    run(`update staff_revenues set employee_id = ?, rev_date = ?, amount = ?, note = ? where id = ?`, f.employee_id, f.rev_date, f.amount, f.note, id);
+    if (revenueLocked(b, old.rev_date)) fail('Dòng này đã nằm trong bảng lương đã chốt');
+    run(`update team_revenues set rev_date = ?, amount = ?, note = ? where id = ?`, d, amount, trimNz(p.note), id);
   } else {
     id = uuid();
-    insert('staff_revenues', { id, book_id: b, ...f, created_by: ctx.uid, created_at: nowIso() });
+    insert('team_revenues', { id, book_id: b, rev_date: d, amount, note: trimNz(p.note), created_by: ctx.uid, created_at: nowIso() });
   }
   return { id };
 }
 
-export function delete_staff_revenue(p) {
-  const r = one(`select * from staff_revenues where id = ?`, p.id);
+export function delete_team_revenue(p) {
+  const r = one(`select * from team_revenues where id = ?`, p.id);
   if (!r) fail('Không tìm thấy dòng doanh thu');
   requirePerm(r.book_id, 'quan_ly_luong');
-  if (lockedDay(r.employee_id, r.rev_date)) fail('Dòng này đã nằm trong bảng lương đã chốt');
-  run(`delete from staff_revenues where id = ?`, r.id);
+  if (revenueLocked(r.book_id, r.rev_date)) fail('Dòng này đã nằm trong bảng lương đã chốt');
+  run(`delete from team_revenues where id = ?`, r.id);
   return { ok: true };
 }
 
-// Đặt nhanh % doanh thu được hưởng của một nhân viên (không phải mở cả hồ sơ)
+export const teamRevenue = (b, from, to) => rnd(one(`select coalesce(sum(amount), 0) v from team_revenues where book_id = ? and rev_date between ? and ?`, b, from, to).v);
+
+// Đặt nhanh % doanh thu chung được chia cho một nhân viên (không phải mở cả hồ sơ)
 export function set_revenue_pct(p) {
   const b = p.book_id;
   requirePerm(b, 'quan_ly_luong');
@@ -293,38 +229,31 @@ function salesLines(b, emp, from, to) {
 }
 
 // ---------- TÍNH LƯƠNG ----------
-// Cột của dòng bảng lương: base = lương chính, commission = % doanh thu, allowance = ăn trưa (ot / bonus / deduction luôn 0).
+// Cột của dòng bảng lương: base = lương theo công, commission = phần chia % doanh thu chung, allowance = ăn trưa (ot / bonus / deduction luôn 0).
 export function calcPay(b, emp, from, to) {
   const st = staffSettings(b); const pay = cleanPay(json(emp.pay));
-  const ts = all(`select t.*, s.hours as shift_hours from timesheets t left join shifts s on s.id = t.shift_id
-    where t.employee_id = ? and t.work_date between ? and ?`, emp.id, from, to);
-  // Đủ công = 1 công, nửa ngày = 0,5 công; một ngày có nhiều ca vẫn tính tối đa 1 công
+  const ts = all(`select * from timesheets where employee_id = ? and work_date between ? and ?`, emp.id, from, to);
+  // Đủ công = 1 công, nửa ngày = 0,5 công; một ngày tính tối đa 1 công
   const work = ts.filter((t) => WORK_STATUSES.includes(t.status));
-  const weight = (t) => (t.status === 'nua_ngay' ? 0.5 : 1);
   const dayW = new Map();
-  for (const t of work) dayW.set(t.work_date, Math.max(dayW.get(t.work_date) || 0, weight(t)));
+  for (const t of work) dayW.set(t.work_date, Math.max(dayW.get(t.work_date) || 0, t.status === 'nua_ngay' ? 0.5 : 1));
   const days = [...dayW.values()].reduce((s, w) => s + w, 0);
   const halfDays = [...dayW.values()].filter((w) => w === 0.5).length;
   // Nghỉ có phép có lương tính như một ngày công; nghỉ có phép không lương không tính
   const leaveDays = new Set(ts.filter((t) => t.status === 'nghi_phep' && !dayW.has(t.work_date)).map((t) => t.work_date)).size;
   const absentDays = new Set(ts.filter((t) => t.status === 'nghi_khong_phep').map((t) => t.work_date)).size;
-  const shifts = work.reduce((s, t) => s + weight(t), 0); const hours = work.reduce((s, t) => s + t.hours, 0);
   const stdDays = pay.std_days || st.std_days;
   const paidDays = days + leaveDays;
-  let base;
-  if (pay.type === 'ca') base = pay.rate * (shifts + leaveDays);
-  else if (pay.type === 'gio') base = pay.rate * (hours + leaveDays * st.std_hours);
-  else if (pay.type === 'ngay_cong') base = pay.rate / stdDays * paidDays;
-  else base = pay.rate;
-  // Ăn trưa: mỗi ngày có đi làm và có tick ăn trưa (nhiều ca trong ngày vẫn tính 1 suất)
+  const base = pay.rate / stdDays * paidDays;
+  // Ăn trưa: mỗi ngày có đi làm và có tick ăn trưa
   const lunchRate = pay.lunch ? (pay.lunch_rate ?? st.lunch_rate ?? 0) : 0;
   const lunchDays = new Set(work.filter((t) => !t.no_lunch).map((t) => t.work_date)).size;
   const lunch = lunchRate * lunchDays;
-  const revenue = rnd(one(`select coalesce(sum(amount), 0) v from staff_revenues where employee_id = ? and rev_date between ? and ?`, emp.id, from, to).v);
+  const revenue = teamRevenue(b, from, to);
   const r = { base: rnd(base), ot: 0, bonus: 0, commission: rnd(revenue * pay.revenue_pct / 100), allowance: rnd(lunch), deduction: 0 };
   return { ...r, total: r.base + r.commission + r.allowance,
-    detail: { type: pay.type, rate: pay.rate, std_days: stdDays, days, paid_days: paidDays, half_days: halfDays, leave_days: leaveDays, absent_days: absentDays, shifts,
-      hours: rnd(hours, 2), revenue, revenue_pct: pay.revenue_pct, lunch_days: lunchDays, lunch_rate: lunchRate, lunch_amount: rnd(lunch) } };
+    detail: { type: pay.type, rate: pay.rate, std_days: stdDays, days, paid_days: paidDays, half_days: halfDays, leave_days: leaveDays, absent_days: absentDays,
+      revenue, revenue_pct: pay.revenue_pct, lunch_days: lunchDays, lunch_rate: lunchRate, lunch_amount: rnd(lunch) } };
 }
 
 // ---------- BẢNG LƯƠNG ----------
