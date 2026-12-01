@@ -26,6 +26,7 @@ import { Bell, NotifyPanel, useNotifications, openLink } from './components/Noti
 import { registerSW } from './lib/push.js';
 import { PriceBookPage, DriversPage, SalesReturnsPage } from './pages/Catalog.jsx';
 import { QuotesPage } from './pages/Quotes.jsx';
+import { AltarPage } from './pages/Altar.jsx';
 import { ContractsPage } from './pages/Contracts.jsx';
 import { TaxPage, InputInvoicesPage } from './pages/Tax.jsx';
 import { Login, LinkPage, ForcePassword, isLinkPage } from './pages/Account.jsx';
@@ -46,6 +47,7 @@ const PAGES = [
   { id: 'xuat-huy', label: 'Xuất hủy', icon: 'trash', comp: DamagePage },
   { id: 'xuat-noi-bo', label: 'Xuất dùng nội bộ', icon: 'gift', comp: InternalUsePage },
   { id: 'bao-gia', label: 'Báo giá', icon: 'quote', perm: 'xem_ban_hang', comp: QuotesPage },
+  { id: 'do-tho', label: 'Báo giá đồ thờ', icon: 'vase', perm: 'xem_do_tho', bleed: true, comp: AltarPage },
   { id: 'hop-dong', label: 'Hợp đồng', icon: 'contract', perm: 'xem_ban_hang', comp: ContractsPage },
   { id: 'giay-to', label: 'Giấy tờ đơn hàng', icon: 'file', perm: 'xem_ban_hang', comp: OrderDocsPage },
   { id: 'dat-rieng', label: 'Đặt hàng', icon: 'order', perm: 'xem_ban_hang', comp: SpecialPage },
@@ -92,6 +94,8 @@ const MENU = [
     { title: 'Giao hàng', items: ['van-chuyen', 'lai-xe'] },
     { title: 'Sau bán hàng', items: ['bao-hanh'] },
   ] },
+  { label: 'Đồ thờ', icon: 'vase', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }, { id: 'do-tho', sub: 'quotes', label: 'Báo giá đồ thờ' },
+    { id: 'do-tho', sub: 'templates', label: 'Mẫu ban thờ' }, { id: 'do-tho', sub: 'prices', label: 'Bảng giá đồ thờ' }, { id: 'do-tho', sub: 'data', label: 'Sao lưu đồ thờ', perm: 'owner' }] },
   { label: 'Khách hàng', icon: 'users', groups: [{ title: 'Khách hàng', items: ['khach-hang', 'nhom-khach', 'khuyen-mai'] }] },
   { label: 'Mua hàng', icon: 'truck', groups: [
     { title: 'Nhà cung cấp', items: ['nha-cung-cap', 'hoa-don-vao'] },
@@ -287,6 +291,8 @@ function Shell() {
   const [pendingOpen, setPendingOpen] = useState(() => { try { const u = new URLSearchParams(location.search); return u.get('open') ? { book: u.get('book'), link: u.get('open') } : null; } catch (e) { return null; } });
   useEffect(() => { registerSW(); const h = (e) => { if (e.data?.type === 'open') { try { const u = new URL(e.data.url); setPendingOpen({ book: u.searchParams.get('book'), link: u.searchParams.get('open') }); } catch (er) { /* bỏ qua */ } } };
     navigator.serviceWorker?.addEventListener?.('message', h); return () => navigator.serviceWorker?.removeEventListener?.('message', h); }, []);
+  // Trang Đồ thờ (khung cùng tên miền) trên điện thoại che thanh dưới của sổ: nút "Chức năng khác của sổ" mở menu sổ
+  useEffect(() => { const h = (e) => { if (e.origin === location.origin && e.data?.type === 'altar-menu') setMoreOpen(true); }; window.addEventListener('message', h); return () => window.removeEventListener('message', h); }, []);
   useEffect(() => {
     if (!pendingOpen || !books) return;
     if (pendingOpen.book && pendingOpen.book !== book?.id && books.some((b) => b.id === pendingOpen.book)) { closeAll(); setBookId(pendingOpen.book); return; }
@@ -348,7 +354,7 @@ function Shell() {
     </div>
   );
   return (
-    <div className="app">
+    <div className={`app${cur.bleed ? ' app-bleed' : ''}`}>
       <header className="hdr">
         <div className={`hdr-in${books.length > 1 ? ' multi' : ''}`}>
           <div className="brand"><BrandMark book={book} /><div className="brand-text"><div className="brand-name">{book.name}</div><div className="brand-sub">{session?.user?.is_admin ? 'Tổng quản trị' : book.role === 'owner' ? 'Quản lý sổ' : (book.role_name || book.display_name || 'Nhân viên')}</div></div></div>

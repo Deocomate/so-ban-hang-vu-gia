@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -297,6 +297,7 @@ function migrate(db, from) {
   if (from < 8) seedRoles(db);
   if (from > 0 && from < 11) keepSourceValues(db);
   if (from > 0 && from < 14) mergeCustomerType(db);
+  if (from > 0 && from < 18) grantAltarPerms(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);
   db.exec(`create unique index if not exists expenses_recur_uq on expenses (recur_id, recur_month) where recur_id is not null;
     create index if not exists expenses_split_of_idx on expenses (split_of) where split_of is not null;`);
@@ -334,6 +335,25 @@ function upgradeAccounts(db) {
     const p = JSON.parse(m.perms || '{}');
     const next = { ...p, xem_ban_hang: true, xem_nhap_hang: true, xem_thu_chi: on(p.thu_chi), xem_chi_phi: on(p.chi_phi) };
     db.prepare(`update book_members set perms = ? where book_id = ? and user_id = ?`).run(JSON.stringify(next), m.book_id, m.user_id);
+  }
+}
+
+// Báo giá đồ thờ gộp vào sổ: vai trò / thành viên đang bán hàng được lập báo giá đồ thờ; người xem đơn bán được xem báo giá đồ thờ
+function grantAltarPerms(db) {
+  const on = (v) => v === true || v === 'true';
+  const grant = (perms) => {
+    const p = JSON.parse(perms || '{}');
+    if (on(p.ban_hang) && p.do_tho === undefined) return { ...p, do_tho: true };
+    if (on(p.xem_ban_hang) && p.xem_do_tho === undefined) return { ...p, xem_do_tho: true };
+    return null;
+  };
+  for (const r of db.prepare(`select id, perms from roles`).all()) {
+    const next = grant(r.perms);
+    if (next) db.prepare(`update roles set perms = ? where id = ?`).run(JSON.stringify(next), r.id);
+  }
+  for (const m of db.prepare(`select book_id, user_id, perms from book_members where role = 'staff'`).all()) {
+    const next = grant(m.perms);
+    if (next) db.prepare(`update book_members set perms = ? where book_id = ? and user_id = ?`).run(JSON.stringify(next), m.book_id, m.user_id);
   }
 }
 

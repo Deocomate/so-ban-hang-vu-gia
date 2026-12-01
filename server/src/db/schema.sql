@@ -1163,3 +1163,23 @@ create table if not exists data_archives (
   created_by text, created_at text not null
 );
 create index if not exists data_archives_book_idx on data_archives (book_id, created_at);
+
+-- Báo giá đồ thờ (trước là ứng dụng báo giá riêng): mỗi kho là các tài liệu JSON theo khóa
+--   kv: thiết lập chung (meta) và bản nháp riêng từng người (draft:<user>); products: bảng giá đồ thờ theo mã;
+--   records: mẫu ban thờ và báo giá khách hàng; sys: dấu vết đồng bộ bảng giá gốc (không gửi về trình duyệt)
+create table if not exists altar_docs (
+  book_id text not null references books(id) on delete cascade,
+  store text not null check (store in ('kv','products','records','sys')),
+  k text not null,
+  v text not null,
+  updated_by text, updated_at text not null,
+  primary key (book_id, store, k)
+);
+-- Ảnh sản phẩm, ảnh ban thờ của báo giá đồ thờ (meta: kiểu ảnh, kích thước…)
+create table if not exists altar_images (
+  book_id text not null references books(id) on delete cascade,
+  id text not null,
+  meta text not null,
+  data blob not null,
+  primary key (book_id, id)
+);

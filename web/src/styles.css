@@ -1764,3 +1764,9 @@ body { font-size: 13px; line-height: 1.45; }
 /* Hình thức thanh toán của đơn đặt hàng (màn lập đơn) */
 .pos-payterm { display: grid; gap: 4px; margin-top: 6px; }
 .pos-payterm .sel, .pos-payterm select { min-width: 0; }
+
+/* Trang Đồ thờ (báo giá đồ thờ chạy trong khung): khung trải hết chiều ngang, cao tới đáy màn hình.
+   Điện thoại: khung có thanh dưới riêng nên ẩn thanh dưới của sổ (nút "Chức năng khác của sổ" trong khung mở menu sổ). */
+.app-bleed .page { padding: 0; max-width: none; gap: 0; }
+.altar-frame { display: block; width: 100%; border: 0; background: var(--bg); }
+@media (max-width: 860px) { .app-bleed .page { padding: 0; } .app-bleed .bottom-nav { display: none; } }

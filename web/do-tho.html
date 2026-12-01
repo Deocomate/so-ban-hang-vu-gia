@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>Báo giá đồ thờ – Gốm Vũ Gia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Cormorant+Garamond:wght@600;700&display=swap&subset=vietnamese" />
+  <style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+  <!-- Trang này chạy bên trong sổ bán hàng (mục Đồ thờ). Mở riêng thì chuyển về sổ. -->
+  <script>if (window.parent === window) location.replace('./#do-tho' + (location.hash ? '/' + location.hash.slice(1) : ''));</script>
+</head>
+<body>
+<header class="appbar">
+  <div class="appbar-in wrap">
+    <div class="appbar-title" id="appbar-title" aria-hidden="true"></div>
+    <nav class="tabs" role="tablist" aria-label="Các mục">
+      <button class="tab" role="tab" data-view="builder" id="tab-builder">Tạo bộ ban thờ</button>
+      <button class="tab" role="tab" data-view="quotes" id="tab-quotes">Báo giá khách hàng</button>
+      <button class="tab" role="tab" data-view="templates" id="tab-templates">Mẫu ban thờ</button>
+      <button class="tab" role="tab" data-view="prices" id="tab-prices">Bảng giá</button>
+      <button class="tab" role="tab" data-view="data" id="tab-data">Sao lưu</button>
+    </nav>
+    <button class="store-chip" id="store-chip" data-view="data" title="Dữ liệu lưu trong sổ – bấm để sao lưu"><i></i><span id="store-chip-text">Đang mở…</span></button>
+  </div>
+</header>
+<main class="wrap">
+  <section id="view-builder" hidden></section>
+  <section id="view-quotes" hidden></section>
+  <section id="view-templates" hidden></section>
+  <section id="view-prices" hidden></section>
+  <section id="view-data" hidden></section>
+</main>
+<nav class="bnav" id="bnav" aria-label="Các mục (điện thoại)"></nav>
+<div id="modal-root"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="xp-stage" aria-hidden="true"></div>
+<div id="print-root"></div>
+<input type="file" id="file-any" hidden>
+<script type="module" src="/src/altar/app.js"></script>
+</body>
+</html>

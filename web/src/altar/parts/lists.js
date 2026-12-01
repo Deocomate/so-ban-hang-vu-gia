@@ -1,0 +1,202 @@
+/* ===================== MẪU BAN THỜ ===================== */
+function recThumb(r, cls) {
+  const u = r.imageId ? S.imgURL.get(r.imageId) : null;
+  if (r.imageId && !u) imageURL(r.imageId).then(x => { $$(`[data-rimg="${r.id}"]`).forEach(el => { if (x) el.innerHTML = `<img src="${x}" alt="">`; }); });
+  return `<div class="${cls}" data-rimg="${r.id}">${u ? `<img src="${u}" alt="">` : ICON.vase}</div>`;
+}
+function renderTemplates() {
+  const el = $("#view-templates");
+  const q = norm(S.tplQ);
+  const list = [...S.records.values()].filter(r => r.kind === "template" && (!q || norm(r.name + " " + r.desc).includes(q))).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  const n = selectedTemplates().length, allOn = list.length && list.every(r => S.tplSel.has(r.id)), someOn = list.some(r => S.tplSel.has(r.id));
+  el.innerHTML = `<div class="view-head"><div><h1>Mẫu ban thờ</h1><p>Cấu hình lưu sẵn để dùng lại. Nhân bản để thêm/bớt mà không đổi mẫu gốc; tạo báo giá cho khách từ một mẫu.</p></div>
+    <div class="btn-row"><input class="inp" type="search" id="tpl-q" placeholder="Tìm mẫu…" value="${esc(S.tplQ)}" style="width:220px"><button class="btn primary" data-act="new">${ICON.plus} Tạo bộ mới</button></div></div>
+    ${list.length ? `<div class="panel sel-bar${n ? " on" : ""}"><label class="check"><input type="checkbox" id="tpl-all" ${allOn ? "checked" : ""}> Chọn tất cả${q ? " mẫu đang lọc" : ""}</label>
+      <span class="muted grow">${n ? `Đã chọn <b>${n}</b> mẫu. Trong file PDF, các mẫu xếp theo thứ tự bạn tích chọn.` : "Tích chọn nhiều mẫu để xuất chung một file PDF báo giá."}</span>
+      ${n ? `<button class="btn sm ghost" data-act="sel-clear">Bỏ chọn</button>` : ""}<button class="btn sm primary" data-act="pdf-sel" ${n ? "" : "disabled"}><span class="d-only">Xuất PDF gộp</span><span class="m-only">${ICON.share} Gửi PDF gộp</span>${n ? ` (${n})` : ""}</button></div>
+    <div class="tgrid">${list.map(r => { const c = calc(r), pd = priceDiffs(r).length, on = S.tplSel.has(r.id); return `<article class="card tcard${on ? " sel" : ""}">
+      <label class="tc-sel" title="Chọn để xuất PDF gộp"><input type="checkbox" data-sel="${r.id}" ${on ? "checked" : ""} aria-label="Chọn mẫu ${esc(r.name || "")}"></label>
+      ${recThumb(r, "tc-img")}
+      <div class="tc-body"><h3>${esc(r.name || "Chưa đặt tên")}</h3>${r.desc ? `<div class="muted" style="font-size:13px">${esc(r.desc)}</div>` : ""}
+        <div class="muted" style="font-size:12.5px">${r.items.length} dòng sản phẩm · ${c.count} SP · cập nhật ${fmtDate(r.updatedAt)}${r.updatedBy?.name ? " · " + esc(r.updatedBy.name) : ""}</div>
+        <div class="tc-total">${money(c.total)} ${c.missing ? '<span class="chip bad">Tạm tính</span>' : ""}</div>
+        ${pd ? `<div><span class="chip gold">Giá sửa tay (${pd} dòng)</span></div>` : ""}</div>
+      <div class="tc-acts"><button class="btn sm primary" data-act="open" data-id="${r.id}">Mở / sửa</button><button class="btn sm" data-act="quote" data-id="${r.id}">Tạo báo giá</button><button class="btn sm d-only" data-act="dup" data-id="${r.id}">Nhân bản</button><button class="btn sm d-only" data-act="png-np" data-id="${r.id}" title="Ảnh không có giá, gửi nhà xưởng chuẩn bị hàng">Ảnh không giá</button><button class="btn sm ghost danger d-only" data-act="del" data-id="${r.id}">Xóa</button><button class="btn sm m-only" data-act="rec-more" data-id="${r.id}" aria-label="Thao tác khác: ${esc(r.name || "")}">${ICON.more}</button></div>
+    </article>`; }).join("")}</div>` : `<div class="panel empty">${q ? "Không có mẫu khớp tìm kiếm." : `Chưa có mẫu nào. Vào <b>Tạo bộ ban thờ</b>, chọn sản phẩm rồi bấm <b>Lưu mẫu</b>.`}</div>`}`;
+  $("#tpl-q").oninput = debounce(e => { S.tplQ = e.target.value; renderTemplates(); const i = $("#tpl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+  const all = $("#tpl-all"); if (all) all.indeterminate = someOn && !allOn;
+  el.onclick = onListClick;
+  el.onchange = e => {
+    const t = e.target;
+    if (t.id === "tpl-all") list.forEach(r => t.checked ? S.tplSel.add(r.id) : S.tplSel.delete(r.id));
+    else if (t.dataset.sel) t.checked ? S.tplSel.add(t.dataset.sel) : S.tplSel.delete(t.dataset.sel);
+    else return;
+    renderTemplates();
+  };
+}
+/* Mẫu đang tích chọn, theo thứ tự tích; bỏ qua mẫu đã bị xóa */
+function selectedTemplates() {
+  return [...S.tplSel].map(id => S.records.get(id)).filter(r => r && r.kind === "template");
+}
+async function onListClick(e) {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const id = b.dataset.id, a = b.dataset.act;
+  if (a === "new") { if (await confirmDiscard()) { S.draft = newDraft(); S.draftBase = ""; persistDraft(); show("builder", true); } }
+  else if (a === "open") openRecord(id);
+  else if (a === "quote") quoteFromTemplate(id);
+  else if (a === "dup") duplicateRecord(id);
+  else if (a === "del") deleteRecord(id);
+  else if (a === "pdf-sel") exportPDFMerged(selectedTemplates(), { share: isPhone() });
+  else if (a === "pdf-send") exportPDF(S.records.get(id), { share: true });
+  else if (a === "rec-more") recordMenu(id);
+  else if (a === "sel-clear") { S.tplSel.clear(); renderTemplates(); }
+  else if (a === "pdf" || a === "png") { const r = S.records.get(id); a === "pdf" ? exportPDF(r) : exportPNG(r); }
+  else if (a === "png-np") exportPNG(S.records.get(id), { noPrice: true });
+}
+/* Menu ⋯ của một mẫu / báo giá trên điện thoại */
+function recordMenu(id) {
+  const r = S.records.get(id); if (!r) return;
+  const isQ = r.kind === "quote";
+  actionSheet(isQ ? `Báo giá ${r.quoteCode}` : r.name || "Mẫu ban thờ", [
+    !isQ && { text: "Gửi PDF", sub: "Zalo, Tin nhắn, Mail hoặc lưu vào máy", icon: ICON.share, run: () => exportPDF(r, { share: true }) },
+    { text: "Gửi ảnh (PNG)", icon: ICON.img, run: () => exportPNG(r, { share: true }) },
+    { text: "Gửi ảnh không giá cho xưởng", sub: "Chỉ tên, quy cách, số lượng – không có giá", icon: ICON.img, run: () => exportPNG(r, { share: true, noPrice: true }) },
+    { text: "Xem trước bản A4", icon: ICON.doc, run: () => openPreview(r) },
+    { text: "Tải PDF về máy", icon: ICON.dl, run: () => exportPDF(r) },
+    CAN.edit && { text: "Nhân bản", sub: isQ ? "Thành báo giá mới" : "Mẫu gốc không đổi", icon: ICON.addsq, run: () => duplicateRecord(id) },
+    CAN.edit && { text: isQ ? "Xóa báo giá" : "Xóa mẫu", icon: ICON.x, cls: "danger", run: () => deleteRecord(id) }
+  ]);
+}
+async function duplicateRecord(id) {
+  const r = S.records.get(id); if (!r || !need("edit")) return;
+  const now = new Date().toISOString();
+  const c = clone(r);
+  c.id = uid(r.kind === "quote" ? "q" : "tpl"); c.createdAt = now; c.updatedAt = now; c.items.forEach(l => l.lid = uid("l"));
+  if (r.kind === "quote") { c.quoteCode = nextQuoteCode(); c.quoteDate = todayISO(); c.name = r.name; }
+  else { c.name = (r.name || "Mẫu") + " (bản sao)"; c.sourceTemplateId = r.id; }
+  busy("Đang nhân bản…");
+  try {
+    await DB.run(["records", "kv"], "readwrite", t => { t.objectStore("records").put(c); t.objectStore("kv").put({ k: "meta", v: S.meta }); });
+    S.records.set(c.id, c); busy();
+    toast(r.kind === "quote" ? `Đã nhân bản thành báo giá ${c.quoteCode}` : `Đã nhân bản thành “${c.name}”. Mẫu gốc không đổi.`);
+    S.view === "quotes" ? renderQuotes() : renderTemplates();
+  } catch (e) { busy(); toast("Không nhân bản được: " + errMsg(e), "bad"); }
+}
+async function deleteRecord(id) {
+  const r = S.records.get(id); if (!r || !need("edit")) return;
+  const label = r.kind === "quote" ? `báo giá ${r.quoteCode} (${r.customer?.name || "khách"})` : `mẫu “${r.name}”`;
+  if (!(await confirmBox({ title: "Xóa " + (r.kind === "quote" ? "báo giá" : "mẫu") + "?", html: `<p>Xóa vĩnh viễn ${esc(label)}? Thao tác này không hoàn tác được (trừ khi khôi phục từ bản sao lưu).</p>`, okText: "Xóa", danger: true }))) return;
+  try {
+    const stillUsed = r.imageId && ([...S.records.values()].some(x => x.id !== id && x.imageId === r.imageId) || S.draft.imageId === r.imageId || [...S.products.values()].some(p => p.image === r.imageId));
+    await DB.run(["records", "images"], "readwrite", t => { t.objectStore("records").delete(id); if (r.imageId && !stillUsed) t.objectStore("images").delete(r.imageId); });
+    S.records.delete(id);
+    if (S.draft.id === id) { S.draft.id = null; S.draftBase = ""; persistDraft(); }
+    toast("Đã xóa " + label);
+    S.view === "quotes" ? renderQuotes() : renderTemplates();
+  } catch (e) { toast("Không xóa được: " + errMsg(e), "bad"); }
+}
+/* ===================== BÁO GIÁ KHÁCH HÀNG ===================== */
+/* Người lập và người sửa cuối (nếu khác) của một báo giá */
+function whoMade(r) {
+  const a = r.createdBy?.name, b = r.updatedBy?.name;
+  if (!a && !b) return "";
+  return `<div class="muted" style="font-size:12px">${a ? "Lập: " + esc(a) : ""}${b && b !== a ? `${a ? "<br>" : ""}Sửa: ${esc(b)}` : ""}</div>`;
+}
+function renderQuotes() {
+  const el = $("#view-quotes");
+  const q = norm(S.quoteQ);
+  const list = [...S.records.values()].filter(r => r.kind === "quote" && (!q || norm([r.quoteCode, r.customer?.name, r.customer?.phone, r.name].join(" ")).includes(q))).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  el.innerHTML = `<div class="view-head"><div><h1>Báo giá khách hàng</h1><p>Đơn giá trong báo giá tự theo bảng giá hiện tại, trừ dòng đã sửa giá tay khi soạn.</p></div>
+    <div class="btn-row"><input class="inp" type="search" id="q-q" placeholder="Tìm mã, tên khách, SĐT…" value="${esc(S.quoteQ)}" style="width:240px"></div></div>
+    ${list.length ? `<div class="tbl-wrap"><table class="list qlist"><thead><tr><th style="width:56px"></th><th>Mã báo giá</th><th>Khách hàng</th><th>Bộ đồ thờ</th><th>Ngày</th><th>Hiệu lực</th><th class="r">Tổng thanh toán</th><th style="width:440px"></th></tr></thead><tbody>
+    ${list.map(r => { const c = calc(r), expired = r.validUntil && r.validUntil < todayISO(); return `<tr>
+      <td>${recThumb(r, "thumb")}</td>
+      <td><b class="num">${esc(r.quoteCode)}</b></td>
+      <td><b>${esc(r.customer?.name || "")}</b><div class="muted" style="font-size:12px">${[r.customer?.phone && `<a class="tel" href="tel:${esc(r.customer.phone.replace(/[^\d+]/g, ""))}">${esc(r.customer.phone)}</a>`, esc(r.customer?.address || "")].filter(Boolean).join(" · ")}</div></td>
+      <td>${esc(r.name)}<div class="muted" style="font-size:12px">${r.items.length} dòng · ${c.count} SP</div></td>
+      <td>${esc(fmtDay(r.quoteDate))}${whoMade(r)}</td>
+      <td>${r.validUntil ? `${esc(fmtDay(r.validUntil))}${expired ? ' <span class="chip off">Hết hạn</span>' : ""}` : '<span class="muted">—</span>'}</td>
+      <td class="r"><b>${money(c.total)}</b>${c.missing ? '<div><span class="chip bad">Tạm tính</span></div>' : ""}</td>
+      <td><div class="btn-row" style="justify-content:flex-end;gap:4px"><button class="btn sm primary" data-act="open" data-id="${r.id}">Mở</button><button class="btn sm m-only" data-act="pdf-send" data-id="${r.id}">${ICON.share} Gửi PDF</button><button class="btn sm d-only" data-act="pdf" data-id="${r.id}">PDF</button><button class="btn sm d-only" data-act="png" data-id="${r.id}">PNG</button><button class="btn sm d-only" data-act="png-np" data-id="${r.id}" title="Ảnh không có giá, gửi nhà xưởng chuẩn bị hàng">Ảnh không giá</button><button class="btn sm d-only" data-act="dup" data-id="${r.id}">Nhân bản</button><button class="btn sm ghost danger d-only" data-act="del" data-id="${r.id}">Xóa</button><button class="btn sm m-only" data-act="rec-more" data-id="${r.id}" aria-label="Thao tác khác: báo giá ${esc(r.quoteCode)}">${ICON.more}</button></div></td></tr>`; }).join("")}
+    </tbody></table></div>` : `<div class="panel empty">${q ? "Không có báo giá khớp tìm kiếm." : `Chưa có báo giá nào. Mở một mẫu và bấm <b>Tạo báo giá</b>, hoặc soạn bộ mới rồi bấm <b>Lưu báo giá</b>.`}</div>`}`;
+  $("#q-q").oninput = debounce(e => { S.quoteQ = e.target.value; renderQuotes(); const i = $("#q-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+  el.onclick = onListClick;
+}
+/* ===================== SAO LƯU & DỮ LIỆU (Quản lý sổ) ===================== */
+async function renderData() {
+  const el = $("#view-data");
+  const nT = [...S.records.values()].filter(r => r.kind === "template").length, nQ = [...S.records.values()].filter(r => r.kind === "quote").length;
+  const age = backupAge();
+  el.innerHTML = `<div class="view-head"><div><h1>Sao lưu & dữ liệu</h1><p>Dữ liệu đồ thờ lưu <b>trong sổ</b> trên máy chủ, cùng bản sao lưu hằng đêm của sổ. Bản sao lưu riêng dưới đây dùng để cất giữ hoặc chuyển dữ liệu đồ thờ sang nơi khác.</p></div></div>
+  ${backupDue() ? `<div class="banner warn"><span class="grow">${age == null ? "Bạn <b>chưa xuất bản sao lưu</b> đồ thờ lần nào." : `Lần xuất bản sao lưu gần nhất cách đây <b>${age} ngày</b>.`} Hãy xuất bản sao lưu và cất file ở nơi an toàn.</span><button class="btn sm primary" data-act="backup">Sao lưu ngay</button></div>` : ""}
+  <div class="empty-state">
+    <div class="panel">
+      <h3 style="margin:0 0 8px">Dữ liệu hiện có</h3>
+      <div class="sumrow"><span class="chip lam">${S.products.size} sản phẩm trong bảng giá</span><span class="chip lam">${nT} mẫu ban thờ</span><span class="chip lam">${nQ} báo giá</span></div>
+      <p class="muted" style="margin:0 0 14px">${age == null ? "Chưa xuất bản sao lưu lần nào." : `Sao lưu gần nhất: ${esc(fmtDate(S.meta.lastBackupAt))}.`} ${S.dbOK ? "" : '<b class="na">Không kết nối được máy chủ.</b>'}</p>
+      <div class="btn-row"><button class="btn primary" data-act="backup">Xuất bản sao lưu đầy đủ</button></div>
+      <p class="muted" style="margin:12px 0 0;font-size:12.5px">Bản sao lưu là một file .json gồm bảng giá, ảnh sản phẩm, ảnh ban thờ, mẫu, báo giá và bản nháp đang soạn của bạn.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin:0 0 8px">Nạp dữ liệu từ file</h3>
+      <p class="muted" style="margin:0 0 12px">Nạp một bản sao lưu .json: file xuất từ trang này hoặc từ <b>web báo giá cũ</b> (Sao lưu → Xuất bản sao lưu đầy đủ), hoặc file bảng giá gốc <code>pdf_data.json</code>.</p>
+      <button class="btn" data-act="restore" ${S.dbOK ? "" : "disabled"}>Khôi phục từ bản sao lưu</button>
+      <p class="muted" style="margin:12px 0 0;font-size:12.5px">Trước khi thay thế toàn bộ, máy chủ tự sao lưu cả sổ để quay lại được.</p>
+    </div>
+  </div>`;
+  el.onclick = e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    if (b.dataset.act === "backup") exportBackup();
+    else if (b.dataset.act === "restore") pickFile(".json,application/json", f => restoreBackup(f));
+  };
+}
+async function exportBackup() {
+  if (!need("owner")) return;
+  busy("Đang tạo bản sao lưu…");
+  try {
+    const data = await DB.rpc("altar_export");
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    busy();
+    if (await saveFile(`Sao_luu_Gom_Vu_Gia_${todayISO()}.json`, blob)) {
+      S.meta.lastBackupAt = data.exportedAt;
+      try { await saveMeta(); } catch { }
+      updateStoreChip();
+      if (S.view === "data") renderData();
+    }
+  } catch (e) { busy(); toast("Không tạo được bản sao lưu: " + errMsg(e), "bad"); }
+}
+async function restoreBackup(file) {
+  if (!need("owner")) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { return toast("File không phải bản sao lưu hợp lệ", "bad"); }
+  // data/pdf_data.json (bảng giá gốc chép từ PDF): chỉ có danh sách sản phẩm
+  if (data && Array.isArray(data.variants)) {
+    const now = new Date().toISOString();
+    const products = data.variants.filter(v => v && v.code).map(v => ({ ...v, image: v.image ?? null, createdAt: v.createdAt || now, updatedAt: now }));
+    return restoreData({ app: "gom-vu-gia-bao-gia", products, records: [], images: [], kv: [] }, `bảng giá <b>${esc(file.name)}</b>`, true);
+  }
+  if (!data || data.app !== "gom-vu-gia-bao-gia" || !Array.isArray(data.products)) return toast("File này không phải bản sao lưu của ứng dụng báo giá Gốm Vũ Gia", "bad");
+  restoreData(data, `file tạo lúc <b>${esc(fmtDate(data.exportedAt))}</b>`);
+}
+/* onlyProducts: file chỉ có bảng giá – “Thay thế” chỉ thay bảng giá, giữ mẫu, báo giá, ảnh */
+async function restoreData(data, srcHtml, onlyProducts = false) {
+  const nT = (data.records || []).filter(r => r.kind === "template").length, nQ = (data.records || []).filter(r => r.kind === "quote").length;
+  const mode = await choiceBox({ title: "Nạp dữ liệu lên máy chủ", html: `<p>Nguồn: ${srcHtml} – <b>${data.products.length}</b> sản phẩm, <b>${nT}</b> mẫu, <b>${nQ}</b> báo giá, <b>${(data.images || []).length}</b> ảnh.</p>
+    <ul style="padding-left:18px"><li><b>Thay thế ${onlyProducts ? "bảng giá" : "toàn bộ"}</b>: xóa ${onlyProducts ? "bảng giá" : "dữ liệu đồ thờ"} hiện tại trong sổ rồi nạp dữ liệu này.${onlyProducts ? " Mẫu, báo giá, ảnh giữ nguyên." : " Bản nháp của nhân viên khác giữ nguyên."}</li><li><b>Gộp</b>: giữ dữ liệu hiện tại, thêm/ghi đè các mục trùng mã.</li></ul>`,
+    choices: [{ text: "Hủy", value: null }, { text: "Gộp", value: "merge" }, { text: onlyProducts ? "Thay thế bảng giá" : "Thay thế toàn bộ", value: "replace", cls: "danger" }] });
+  if (!mode) return;
+  busy("Đang nạp dữ liệu…");
+  try {
+    await DB.run(["kv", "products", "records", "images"], "readwrite", t => {
+      if (mode === "replace") (onlyProducts ? ["products"] : ["kv", "products", "records", "images"]).forEach(s => t.objectStore(s).clear());
+      (data.kv || []).forEach(x => { if (mode === "replace" || x.k !== "draft") t.objectStore("kv").put(x); });
+      data.products.forEach(p => t.objectStore("products").put(p));
+      (data.records || []).forEach(r => t.objectStore("records").put(r));
+      (data.images || []).forEach(im => t.objectStore("images").put(im));
+    });
+    await loadAll(); busy(); updateStoreChip();
+    toast(`Đã nạp: ${data.products.length} sản phẩm, ${nT} mẫu, ${nQ} báo giá`);
+    VIEWS[S.view]();
+    return true;
+  } catch (e) { busy(); toast("KHÔNG nạp được: " + errMsg(e) + ". Dữ liệu trên máy chủ giữ nguyên.", "bad"); }
+}

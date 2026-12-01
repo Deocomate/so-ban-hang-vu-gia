@@ -40,6 +40,7 @@ import * as reminders from './reminders.js';
 import * as orderDocs from './order-docs.js';
 import * as invoiceToOrder from './invoice-to-order.js';
 import * as orderProgress from './order-progress.js';
+import * as altar from './altar.js';
 
 const pick = (mod, names) => Object.fromEntries(names.map((n) => {
   if (typeof mod[n] !== 'function') throw new Error(`Thiếu hàm ${n}`);
@@ -65,6 +66,7 @@ export const RPC = {
   ...pick(documents, ['get_doc_info', 'save_doc_info']),
   ...pick(drivers, ['save_driver', 'save_trip', 'delete_trip', 'pay_driver']),
   ...pick(quotes, ['save_quote', 'set_quote_status']),
+  ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx']),
   ...pick(contracts, ['save_contract', 'set_contract_reconciled', 'upload_attachment', 'get_attachment', 'delete_attachment']),
   ...pick(tax, ['save_tax_invoice', 'void_tax_invoice', 'rpt_tax']),
   ...pick(customerFiles, ['customer_files', 'create_customer_folder', 'upload_customer_file', 'add_customer_link', 'update_customer_item', 'move_customer_items',
@@ -90,7 +92,7 @@ export const RPC = {
 };
 
 // Thao tác sửa hàng loạt dữ liệu cũ: sao lưu nguyên CSDL trước (ngoài giao dịch, vì VACUUM INTO không chạy trong giao dịch)
-const BACKUP_FIRST = { change_cost_method: 'truoc-doi-gia-von', schedule_purge: 'truoc-xoa-du-lieu', detach_data: 'truoc-ngat-du-lieu' };
+const BACKUP_FIRST = { change_cost_method: 'truoc-doi-gia-von', schedule_purge: 'truoc-xoa-du-lieu', detach_data: 'truoc-ngat-du-lieu', altar_tx: 'truoc-thay-du-lieu-do-tho' };
 function backupBefore(label) {
   const file = ctx.db.pragma('database_list').find((d) => d.name === 'main')?.file;
   if (!file) return null;

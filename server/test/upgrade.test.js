@@ -74,7 +74,7 @@ C('Đã sao lưu trước khi nâng cấp', fs.existsSync(`${file}.truoc-nang-ca
 const bak = new Database(`${file}.truoc-nang-cap-v1.bak`, { readonly: true });
 C('Bản sao lưu còn cấu trúc cũ', bak.prepare(`select 1 from pragma_table_info('products') where name = 'price4'`).get(), undefined);
 bak.close();
-C('Lên phiên bản mới', db.pragma('user_version', { simple: true }), 17);
+C('Lên phiên bản mới', db.pragma('user_version', { simple: true }), 18);
 C('Thông tin chứng từ nhận thêm bảng đối chiếu theo khách', /'customer'/.test(db.prepare(`select sql from sqlite_master where name = 'doc_info'`).get().sql), true);
 C('Đơn nhập kho ngay lúc lập thành phiếu nhập, đơn đặt giữ nguyên', db.prepare(`select id, mode from purchase_orders order by id`).all(), [{ id: 'po1', mode: 'nhap' }, { id: 'po2', mode: 'dat' }]);
 C('Giá trước giảm giá của dòng cũ bằng giá nhập', db.prepare(`select unit_price, discount from purchase_order_lines where id = 'pl2'`).get(), { unit_price: 120, discount: 0 });
@@ -85,8 +85,8 @@ C('Phiếu trả hàng nhập cũ hiện đúng', db.prepare(`select code, po_co
   { code: 'TN00001', po_code: 'DN00001', supplier_name: 'Xưởng cũ', value: 200, status_label: 'Đã trả hàng' });
 C('Chủ sổ cũ thành Tổng quản trị, tài khoản cũ coi như đã xác thực email', db.prepare(`select id, is_admin, status, email_verified_at is not null v from users order by id`).all(),
   [{ id: 'u1', is_admin: 1, status: 'active', v: 1 }, { id: 'u2', is_admin: 0, status: 'active', v: 1 }]);
-C('Nhân viên cũ vẫn xem được đơn bán, đơn nhập; xem thu chi theo quyền ghi thu chi', JSON.parse(db.prepare(`select perms from book_members where user_id = 'u2'`).get().perms),
-  { ban_hang: true, thu_chi: true, xem_ban_hang: true, xem_nhap_hang: true, xem_thu_chi: true, xem_chi_phi: false });
+C('Nhân viên cũ vẫn xem được đơn bán, đơn nhập; xem thu chi theo quyền ghi thu chi; bán hàng được lập báo giá đồ thờ', JSON.parse(db.prepare(`select perms from book_members where user_id = 'u2'`).get().perms),
+  { ban_hang: true, thu_chi: true, xem_ban_hang: true, xem_nhap_hang: true, xem_thu_chi: true, xem_chi_phi: false, do_tho: true });
 C('Có sẵn 5 vai trò mẫu', db.prepare(`select count(*) n from roles`).get().n, 5);
 C('Phiếu kho cũ và dòng phiếu giữ nguyên', db.prepare(`select a.code, l.qty_delta from stock_adjustments a join stock_adjustment_lines l on l.adjustment_id = a.id`).get(), { code: 'DC00001', qty_delta: -1 });
 db.prepare(`insert into stock_adjustments (id, book_id, code, adj_date, reason, purpose, created_at) values ('a2', 'th', 'XNB00001', '2026-10-02', 'noi_bo', 'Khác', ?)`).run(now);

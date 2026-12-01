@@ -21,6 +21,8 @@
     "@tiptap/pm": "^3.33.1",
     "@tiptap/react": "^3.33.1",
     "@tiptap/starter-kit": "^3.33.1",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^2.5.1",
     "lucide-react": "^1.65.0",
     "pdfjs-dist": "^4.10.38",
     "pdfmake": "^0.2.20",

@@ -64,6 +64,7 @@ Không còn tự đăng ký tài khoản: mọi người dùng đều do Tổng 
 4. Bỏ tick **"Xem giá vốn, lợi nhuận"** thì nhân viên không thấy giá vốn, lợi nhuận, giá trị tồn kho ở bất kỳ màn hình nào. Mọi quyền đều do máy chủ chặn, không chỉ ẩn trên giao diện.
 5. **Cài đặt → Vai trò**: sửa quyền của một vai trò thì mọi người đang dùng vai trò đó đổi theo ngay; thêm vai trò mới khi có khâu mới.
 6. Trong hộp thoại của từng người: gửi lại lời mời, gửi email đặt lại mật khẩu, đăng xuất người đó khỏi mọi thiết bị, **khóa tài khoản** (người nghỉ việc: khóa là mất quyền ngay, lịch sử chứng từ vẫn giữ tên họ).
+7. Nhóm quyền **Báo giá đồ thờ** (mục 16): xem, lập / sửa báo giá và mẫu, sửa bảng giá đồ thờ.
 
 ### Chấm công: nhân viên tự chấm, chủ xem công và lương
 1. Muốn nhân viên tự chấm công: mở **Nhân viên → Danh sách nhân viên**, thêm mới hoặc chọn người đó:
@@ -499,3 +500,22 @@ Bấm bánh răng cạnh chuông để mở nhanh một nhóm thiết lập, ho�
 - **Dữ liệu → Ngắt dữ liệu cũ**: dùng khi những năm đầu nhập liệu chưa đủ (đã thu tiền nhưng không ghi, đơn treo) làm báo cáo, công nợ ra số rất lớn. Mọi chứng từ đến hết một ngày đã khóa sổ (đơn bán, đơn nhập kể cả chưa giao / nhận đủ, thu chi, chi phí kể cả chưa trả, phiếu kho, nợ đầu kỳ) rời khỏi sổ nên không còn trong báo cáo, công nợ, thống kê của mọi phân hệ; chỉ chừa lại chứng từ còn phát sinh giao, trả, thu chi sau ngày đó. Tồn kho, số dư quỹ, điểm giữ nguyên; công nợ cũ mặc định bỏ hẳn, có thể chọn giữ thành nợ đầu kỳ. Bấm *Xem trước* để thấy số chứng từ và phải thu / phải trả trước, sau khi ngắt. Dữ liệu đã ngắt vẫn lưu trên máy chủ: bấm *Tải về .zip* để nhận thư mục `<sổ>_<mã lần ngắt>_du-lieu-ngat_tu-<ngày>_den-<ngày>_tai-<ngày tải>`, mở `index.html` để xem tổng quan, số liệu theo năm, từng chứng từ (bấm một dòng để xem dòng hàng, phiếu giao, phân bổ thu chi); thư mục `du-lieu` chứa dữ liệu gốc JSON. Máy chủ sao lưu trước khi ngắt.
   - Sau khi ngắt, khách tạo trước lần ngắt mà sổ không còn đơn, phiếu thu / chi, nợ đầu kỳ hay báo giá nào thì **được ẩn** ở trang **Khách hàng** và **Nhóm khách hàng**; nhóm khách không còn khách nào cũng ẩn theo. Xem lại ở bộ lọc **Dữ liệu bán hàng** (trang Khách hàng) hoặc tích **Hiện cả … khách không còn dữ liệu** (trang Nhóm khách). Các khách này vẫn chọn được khi lập đơn, báo giá, phiếu thu…; có chứng từ mới là hiện lại. Khách thêm sau khi ngắt luôn hiện.
 
+## 16. Báo giá đồ thờ (menu Đồ thờ)
+
+Ứng dụng báo giá đồ thờ trước đây chạy ở web riêng nay nằm trong sổ, menu **Đồ thờ**: **Tạo bộ ban thờ**, **Báo giá đồ thờ**, **Mẫu ban thờ**, **Bảng giá đồ thờ** và **Sao lưu đồ thờ** (chỉ Quản lý sổ). Cách dùng giữ như web cũ: chọn sản phẩm từ danh mục, sửa số lượng, đơn giá riêng từng dòng, tải hoặc tự sắp ảnh ban thờ, lưu mẫu, lập báo giá, xuất PDF / PNG, ảnh không giá gửi xưởng, PDF gộp nhiều mẫu. Đăng nhập, dữ liệu và bản sao lưu hằng đêm dùng chung với sổ; không còn tài khoản admin riêng.
+
+**Quyền** (Cài đặt → Người dùng & quyền, nhóm **Báo giá đồ thờ**):
+- **Xem bảng giá, mẫu và báo giá đồ thờ**: xem, xuất PDF / ảnh, soạn thử một bộ; không lưu được.
+- **Tạo / sửa mẫu ban thờ và báo giá đồ thờ**: lưu, nhân bản, xóa mẫu và báo giá, tải ảnh ban thờ, tự sắp ảnh (được thay ảnh sản phẩm khi sắp ảnh, không đổi giá).
+- **Sửa bảng giá đồ thờ**: sửa giá, thêm / sửa / xóa sản phẩm, điều chỉnh hàng loạt, nhập Excel, nút **Lưu vào bảng giá** ở từng dòng của bộ.
+- Sao lưu và khôi phục dữ liệu đồ thờ: chỉ **Quản lý sổ**.
+
+Vai trò **Nhân viên bán hàng** có sẵn quyền lập / sửa báo giá đồ thờ; **Thủ kho** và **Chỉ xem** có quyền xem. Khi cập nhật lên bản này, ai đang có quyền bán hàng được thêm quyền lập báo giá đồ thờ, ai chỉ xem đơn bán được thêm quyền xem. Máy chủ kiểm từng thao tác, nút không được dùng thì ẩn.
+
+**Nhiều người cùng dùng.** Bộ đang soạn dở là bản nháp riêng của từng người. Danh sách báo giá ghi **Lập** (người tạo) và **Sửa** (người lưu gần nhất); thẻ mẫu ghi người lưu gần nhất. Hai người cùng lưu báo giá mới vào cùng một mã thì người sau tự nhận số kế tiếp trong ngày. Mở lại danh sách hoặc bảng giá sau khi làm việc khác thì sổ tự lấy dữ liệu mới nhất.
+
+**Điện thoại.** Trang Đồ thờ dùng thanh dưới riêng (Tạo bộ, Báo giá, Mẫu, Bảng giá, Thêm). **Thêm → Chức năng khác của sổ** mở menu sổ để sang đơn hàng, khách hàng…
+
+**Bảng giá gốc.** Sổ tự nạp bảng giá gốc 673 mã (men lam, men rạn, men hoàng thổ, hoàng thổ vẽ vàng) lần đầu mở. Bảng giá gốc đóng kèm mỗi bản cập nhật (`server/src/domain/altar-price-list.json`): mã mới được thêm; mã đã có chỉ đổi giá khi chính giá của mã đó trong file đổi, nên giá đã sửa trong sổ được giữ.
+
+**Chuyển dữ liệu từ web báo giá cũ (làm một lần).** Mở web cũ → **Sao lưu** → **Xuất bản sao lưu đầy đủ**. Trong sổ: **Đồ thờ → Sao lưu đồ thờ → Khôi phục từ bản sao lưu** → chọn file → **Thay thế toàn bộ**. Máy chủ sao lưu cả sổ trước khi thay. Kiểm tra số sản phẩm, mẫu, báo giá khớp web cũ rồi mới tắt web cũ.

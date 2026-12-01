@@ -1,10 +1,27 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const apiUrl = process.env.API_URL || `http://localhost:${process.env.PORT || 3000}`;
-const serverSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/src');
+const webDir = path.dirname(fileURLToPath(import.meta.url));
+const serverSrc = path.resolve(webDir, '../server/src');
+
+// Báo giá đồ thờ (trang do-tho.html): mã gốc chia thành các phần dùng chung một phạm vi trong src/altar/parts.
+// Nối các phần theo thứ tự PARTS khai trong src/altar/app.js thành một module rồi gọi boot().
+const altarEntry = path.resolve(webDir, 'src/altar/app.js');
+const altarParts = () => ({
+  name: 'altar-parts',
+  load(id) {
+    if (path.resolve(id.split('?')[0]) !== altarEntry) return null;
+    const names = JSON.parse(/PARTS = (\[[^\]]*\])/.exec(fs.readFileSync(altarEntry, 'utf8'))[1].replace(/'/g, '"'));
+    const files = names.map((n) => path.resolve(webDir, 'src/altar/parts', `${n}.js`));
+    files.forEach((f) => this.addWatchFile(f));
+    const code = files.map((f) => `// ---------- parts/${path.basename(f)} ----------\n${fs.readFileSync(f, 'utf8')}`);
+    return `${code.join('\n')}\nboot();\n`;
+  },
+});
 
 // Sửa mã máy chủ: chờ API khởi động lại xong rồi tải lại trang đang mở (mã giao diện đã có sẵn cập nhật tức thời của Vite)
 const reloadOnServerChange = () => ({
@@ -28,7 +45,7 @@ const reloadOnServerChange = () => ({
 
 // Giao diện gọi API cùng tên miền (/api). Khi chạy dev, Vite chuyển /api sang máy chủ API ở cổng 3000.
 export default defineConfig({
-  plugins: [react(), reloadOnServerChange()],
+  plugins: [react(), reloadOnServerChange(), altarParts()],
   base: './',
   server: { port: Number(process.env.WEB_PORT || 5173), strictPort: true, proxy: { '/api': apiUrl } },
   build: {
@@ -36,5 +53,7 @@ export default defineConfig({
     outDir: 'dist',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4000,
+    // Hai trang: sổ bán hàng (index.html) và báo giá đồ thờ nhúng trong sổ (do-tho.html)
+    rollupOptions: { input: { main: path.resolve(webDir, 'index.html'), altar: path.resolve(webDir, 'do-tho.html') } },
   },
 });
