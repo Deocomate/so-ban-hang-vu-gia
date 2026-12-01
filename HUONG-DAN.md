@@ -1,6 +1,6 @@
 # Sổ Bán Hàng Gốm — hướng dẫn triển khai và sử dụng
 
-Phần mềm quản lý bán hàng cho **Gốm Vũ Gia**, chạy tại https://kiot-gomvugia.admirable.site. Từ 01/12/2026 sổ Vũ Gia tách khỏi ứng dụng chung của Thanh Hải và Anamtile: bộ mã, máy chủ dịch vụ và dữ liệu riêng. Các phần dưới đây còn nhắc tới sổ Thanh Hải là cách dùng của bộ mã chung, giữ lại để tham khảo.
+Phần mềm quản lý bán hàng cho **Gốm Vũ Gia**, chạy tại https://kiot-gvg.thceramics.admirable.site. Từ 01/12/2026 sổ Vũ Gia tách khỏi ứng dụng chung của Thanh Hải và Anamtile: bộ mã, máy chủ dịch vụ và dữ liệu riêng. Các phần dưới đây còn nhắc tới sổ Thanh Hải là cách dùng của bộ mã chung, giữ lại để tham khảo.
 
 ## 1. Trong gói này có gì
 

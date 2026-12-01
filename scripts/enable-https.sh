@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Bật HTTPS cho kiot-gomvugia.admirable.site (chạy một lần, sau khi bản ghi DNS A đã trỏ về máy chủ):
+# Bật HTTPS cho kiot-gvg.thceramics.admirable.site (chạy lại khi đổi tên miền; tên phải trỏ về máy chủ):
 #   bash scripts/enable-https.sh
 # Xin chứng chỉ Let's Encrypt bằng acme.sh (webroot /var/www/acme, tự gia hạn), rồi thay cấu hình nginx tạm (HTTP 503)
 # bằng cấu hình HTTPS proxy về cổng 3011. SSH giống scripts/deploy.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DOMAIN=kiot-gomvugia.admirable.site
+DOMAIN=kiot-gvg.thceramics.admirable.site
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 eval "$(grep -E '^SSH_(IP|PORT|USER|PASSWORD)=' "$ROOT/.env" | sed 's/\r$//; s/^/export /')"
 RESOLVED=$(nslookup "$DOMAIN" 8.8.8.8 2>/dev/null | awk '/^Address/ {a=$2} END {print a}')

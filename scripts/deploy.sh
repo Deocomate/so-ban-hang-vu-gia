@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 SSH_EXE=/c/Windows/System32/OpenSSH/ssh.exe
-SITE=https://kiot-gomvugia.admirable.site
+SITE=https://kiot-gvg.thceramics.admirable.site
 REV=$(git rev-parse --short HEAD)
 TS=$(date +%Y%m%d-%H%M%S)
 

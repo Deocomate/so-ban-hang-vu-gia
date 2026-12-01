@@ -1,6 +1,6 @@
 # Deploy lên máy chủ (không dùng Docker)
 
-Bản chạy thật của sổ Gốm Vũ Gia: https://kiot-gomvugia.admirable.site
+Bản chạy thật của sổ Gốm Vũ Gia: https://kiot-gvg.thceramics.admirable.site
 
 Sổ Vũ Gia tách khỏi bộ mã chung (Thanh Hải + Anamtile, kho `Deocomate/so-ban-hang-gvg`) ngày 01/12/2026. Hai ứng dụng chạy trên cùng máy chủ nhưng mã, dịch vụ, cổng và CSDL riêng; sửa bên này không ảnh hưởng bên kia.
 
@@ -17,11 +17,11 @@ Sổ Vũ Gia tách khỏi bộ mã chung (Thanh Hải + Anamtile, kho `Deocomate
 | CSDL + sao lưu hằng đêm (03:00, do ứng dụng tự làm) | `/var/lib/so-ban-hang-vu-gia/` (`gomsu.db`, `backups/`) |
 | Biến môi trường | `/etc/so-ban-hang-vu-gia/app.env` (chép từ bản Thanh Hải, đổi `PORT=3011`, `DATA_DIR`, `WEB_DIR`, `APP_URL`, `JWT_SECRET` riêng) |
 | Dịch vụ | systemd `so-ban-hang-vu-gia` (user `sobanhang`, cổng nội bộ 3011) |
-| Nginx | `/etc/nginx/conf.d/kiot-gomvugia.admirable.site.conf` |
-| Chứng chỉ SSL | `/etc/nginx/ssl/kiot-gomvugia.admirable.site.{crt,key}`, acme.sh tự gia hạn (`/root/.acme.sh`, webroot `/var/www/acme`) |
-| DNS | Bản ghi A `kiot-gomvugia.admirable.site` → IP máy chủ (wildcard `*.admirable.site` trỏ sang máy khác nên phải có bản ghi riêng) |
+| Nginx | `/etc/nginx/conf.d/kiot-gvg.thceramics.admirable.site.conf` |
+| Chứng chỉ SSL | `/etc/nginx/ssl/kiot-gvg.thceramics.admirable.site.{crt,key}`, acme.sh tự gia hạn (`/root/.acme.sh`, webroot `/var/www/acme`) |
+| DNS | Wildcard `*.thceramics.admirable.site` đã trỏ về máy chủ nên không cần thêm bản ghi (còn `*.admirable.site` trỏ sang máy khác) |
 
-Bật HTTPS lần đầu (sau khi bản ghi DNS đã trỏ về máy chủ): `bash scripts/enable-https.sh`. Script kiểm tra DNS, xin chứng chỉ bằng acme.sh rồi thay cấu hình nginx tạm (trả 503) bằng cấu hình HTTPS proxy về cổng 3011.
+Bật HTTPS lần đầu (đã chạy ngày 01/12/2026; chạy lại khi đổi tên miền): `bash scripts/enable-https.sh`. Script kiểm tra DNS, xin chứng chỉ bằng acme.sh rồi thay cấu hình nginx tạm (trả 503) bằng cấu hình HTTPS proxy về cổng 3011.
 
 ## Cập nhật bản mới
 
@@ -29,7 +29,7 @@ Commit xong rồi chạy `npm run deploy` (tức `bash scripts/deploy.sh`) trong
 
 Dùng `ssh.exe` của Windows (`C:\Windows\System32\OpenSSH\`), không dùng `ssh` của Git Bash: từ 24/11/2026 kết nối từ Git Bash tới cổng SSH của máy chủ bị treo. Mật khẩu đưa qua `SSH_ASKPASS` (tệp `.cmd`), không hiện trên màn hình.
 
-Kiểm tra: `curl https://kiot-gomvugia.admirable.site/api/health` phải trả `{"ok":true}`.
+Kiểm tra: `curl https://kiot-gvg.thceramics.admirable.site/api/health` phải trả `{"ok":true}`.
 
 Đổi biến môi trường: sửa `/etc/so-ban-hang-vu-gia/app.env` rồi `systemctl restart so-ban-hang-vu-gia`.
 
