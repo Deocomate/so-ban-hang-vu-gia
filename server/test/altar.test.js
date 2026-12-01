@@ -1,10 +1,5 @@
-// Kiểm thử báo giá đồ thờ: bảng giá gốc, quyền từng thao tác, bản nháp riêng, trùng mã báo giá, ảnh, sao lưu / khôi phục — chạy: node test/altar.test.js
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+// Kiểm thử báo giá đồ thờ: bảng giá dùng chung Hàng hóa, quyền từng thao tác, bản nháp riêng, trùng mã báo giá, ảnh, sao lưu / khôi phục — chạy: node test/altar.test.js
 import { freshDb, makeApi, suite, finish } from './harness.js';
-import { callService } from '../src/domain/rpc.js';
-import { syncAltarPriceList } from '../src/domain/altar.js';
 
 const { G, C, E } = suite();
 freshDb();
@@ -25,19 +20,24 @@ for (const [u, r] of [[sale, 'Nhân viên bán hàng'], [sale2, 'Nhân viên bá
 const load = (u) => api.as(u).call('altar_load', { book_id: VG });
 const tx = (u, ops, extra = {}) => api.as(u).call('altar_tx', { book_id: VG, ops, ...extra });
 
-G('Bảng giá gốc');
-C('Lần đầu nạp cả bảng giá cho sổ Vũ Gia', callService(() => syncAltarPriceList()), ['Gốm Vũ Gia: nạp bảng giá đồ thờ 673 mã']);
-C('Khởi động lại với cùng file: không làm gì', callService(() => syncAltarPriceList()), []);
+G('Bảng giá đồ thờ = Hàng hóa');
+const row = (sku, name, color, price1, extra = {}) => ({ sku, name, category: 'Bát hương rồng', pattern: 'Phúc Liên Hoa', size: 'H:17cm', color, unit: 'chiếc', price1, price2: price1 / 2, ...extra });
+await api.as(owner).call('import_products', { book_id: VG, rows: [row('TYC027', 'Bát hương rồng kĩ Ø18', 'Men lam', 550000), row('TYC028', 'Bát hương rồng kĩ Ø18', 'Lam vàng kim', 1850000),
+  row('TYC029', 'Bát hương rồng kĩ Ø16', 'Men lam', 500000), row('DV1', 'Phí lắp đặt', '', 100000, { product_type: 'dich_vu' })] });
 let data = await load(owner);
-C('Có 673 sản phẩm', data.products.length, 673);
-C('Sổ khác không có bảng giá đồ thờ', (await api.as(owner).call('altar_load', { book_id: TH })).products.length, 0);
+C('Bảng giá là hàng hóa của sổ, trừ dịch vụ', data.products.map((p) => p.code), ['TYC027', 'TYC028', 'TYC029']);
+C('Tên có cỡ ở cuối được tách thành tên gọn + cỡ, giá là mức giá 1, dòng men là màu sắc / men',
+  (({ group, name, size, glaze, unit, price, active }) => ({ group, name, size, glaze, unit, price, active }))(data.products[0]),
+  { group: 'Bát hương rồng', name: 'Bát hương rồng kĩ', size: 'Ø18', glaze: 'Men lam', unit: 'chiếc', price: 550000, active: true });
+C('Sổ khác không thấy hàng của sổ Vũ Gia', (await api.as(owner).call('altar_load', { book_id: TH })).products.length, 0);
 C('Quản lý sổ có mọi quyền', data.can, { edit: true, prices: true, owner: true });
 
 G('Quyền');
 C('Nhân viên bán hàng: lập báo giá, không sửa bảng giá', (await load(sale)).can, { edit: true, prices: false, owner: false });
 C('Chỉ xem: chỉ xem', (await load(viewer)).can, { edit: false, prices: false, owner: false });
 await E('Người ngoài sổ không mở được', () => api.as(sale).call('altar_load', { book_id: TH }), 'không có quyền');
-const p0 = data.products.find((p) => p.code === 'DH01-H57-ML');
+const p0 = data.products.find((p) => p.code === 'TYC027');
+const hh = async (sku) => (await api.as(owner).q('products', VG, [['sku', 'eq', sku]]))[0];
 await E('Nhân viên bán hàng không đổi được giá', () => tx(sale, [{ op: 'put', store: 'products', obj: { ...p0, price: 1 } }]), 'Sửa bảng giá đồ thờ');
 await E('Nhân viên bán hàng không xóa được sản phẩm', () => tx(sale, [{ op: 'del', store: 'products', key: p0.code }]), 'Sửa bảng giá đồ thờ');
 await tx(sale, [{ op: 'put', store: 'images', obj: { id: 'img_1', type: 'image/png', w: 1, h: 1, data: 'data:image/png;base64,iVBORw0KGgo=' } },
@@ -46,6 +46,23 @@ C('Nhân viên bán hàng được thay ảnh sản phẩm', (await load(owner))
 C('Đọc lại được ảnh', (await api.as(viewer).call('altar_image', { book_id: VG, id: 'img_1' })).data, 'data:image/png;base64,iVBORw0KGgo=');
 await tx(owner, [{ op: 'put', store: 'products', obj: { ...p0, image: 'img_1', price: 25000000 } }]);
 C('Quản lý sổ đổi được giá', (await load(sale)).products.find((p) => p.code === p0.code).price, 25000000);
+C('Đổi giá ở bảng giá đồ thờ là đổi giá lẻ trong Hàng hóa, giữ các mức giá khác', [(await hh('TYC027')).price1, (await hh('TYC027')).price2], [25000000, 275000]);
+await tx(owner, [{ op: 'put', store: 'products', obj: { ...p0, image: 'img_1', price: 25000000, name: 'Bát hương rồng', pattern: 'Rồng', group: 'Bát hương', ord: 3 } }]);
+data = await load(owner);
+C('Tên gọn, họa tiết, nhóm, thứ tự chỉ đổi trên báo giá, tên hàng hóa giữ nguyên',
+  [data.products[0].name, data.products[0].group, data.products[0].ord, (await hh('TYC027')).name, (await hh('TYC027')).category], ['Bát hương rồng', 'Bát hương', 3, 'Bát hương rồng kĩ Ø18', 'Bát hương rồng']);
+await api.as(owner).call('save_product', { ...(await hh('TYC029')), book_id: VG, price1: 520000 });
+C('Sửa giá trong Hàng hóa thì bảng giá đồ thờ thấy ngay', (await load(owner)).products.find((p) => p.code === 'TYC029').price, 520000);
+await tx(owner, [{ op: 'put', store: 'products', obj: { code: 'MOI-01', group: 'Chóe', name: 'Chóe thờ sen', size: 'S3', glaze: 'Men lam', unit: 'chiếc', price: 150000, active: true } }]);
+C('Thêm sản phẩm ở bảng giá đồ thờ là thêm hàng hóa', (({ name, category, size, color, price1, unit }) => ({ name, category, size, color, price1, unit }))(await hh('MOI-01')),
+  { name: 'Chóe thờ sen S3', category: 'Chóe', size: 'S3', color: 'Men lam', price1: 150000, unit: 'chiếc' });
+await tx(owner, [{ op: 'put', store: 'products', obj: { ...(await load(owner)).products.find((p) => p.code === 'MOI-01'), active: false } }]);
+C('Ngừng dùng ở bảng giá là ngừng bán trong Hàng hóa', !!(await hh('MOI-01')).active, false);
+await tx(owner, [{ op: 'del', store: 'products', key: 'MOI-01' }]);
+C('Xóa sản phẩm chưa có giao dịch thì xóa khỏi Hàng hóa', await hh('MOI-01'), undefined);
+const cus = (await api.as(owner).call('save_party', { book_id: VG, type: 'kh', name: 'Khách thử' })).id;
+await api.as(owner).call('save_sales_order', { book_id: VG, customer_id: cus, status: 'xac_nhan', lines: [{ product_id: (await hh('TYC028')).id, qty: 1, unit_price: 1850000 }] });
+await E('Sản phẩm đã lên đơn bán thì không xóa được, chỉ ngừng dùng', () => tx(owner, [{ op: 'del', store: 'products', key: 'TYC028' }]), 'không xóa được');
 const rec = (id, code, extra = {}) => ({ id, kind: 'quote', quoteCode: code, name: 'Bộ thử', items: [{ code: p0.code, qty: 1, price: 25000000 }], updatedAt: '2026-12-01', ...extra });
 await E('Chỉ xem không lưu được báo giá', () => tx(viewer, [{ op: 'put', store: 'records', obj: rec('q_v', 'BG261201-009') }]), 'Tạo / sửa mẫu ban thờ');
 await E('Chỉ xem không ghi được thiết lập chung', () => tx(viewer, [{ op: 'put', store: 'kv', obj: { k: 'meta', v: {} } }]), 'Tạo / sửa mẫu ban thờ');
@@ -77,30 +94,17 @@ C('Đổi tên dòng men cũ khi ghi', (await load(owner)).records.find((x) => x
 
 G('Sao lưu và khôi phục');
 const backup = await api.as(owner).call('altar_export', { book_id: VG });
-C('Bản sao lưu đủ các kho', [backup.app, backup.products.length, backup.records.length, backup.images.length], ['gom-vu-gia-bao-gia', 673, 2, 1]);
+C('Bản sao lưu đủ các kho', [backup.app, backup.products.length, backup.records.length, backup.images.length], ['gom-vu-gia-bao-gia', 3, 2, 1]);
 await E('Thay toàn bộ cần xác nhận', () => tx(owner, [{ op: 'clear', store: 'records' }]), 'xác nhận');
 const ops = ['kv', 'products', 'records', 'images'].map((s) => ({ op: 'clear', store: s }));
-await tx(owner, [...ops, { op: 'put', store: 'products', obj: backup.products[0] }, { op: 'put', store: 'records', obj: rec('q_9', 'BG261201-001', { createdBy: { id: 'cu', name: 'Bản cũ' } }) }], { confirm: true });
+await tx(owner, [...ops, { op: 'put', store: 'products', obj: { ...backup.products[0], price: 1, name: 'Tên cũ' } }, { op: 'put', store: 'products', obj: { code: 'CU-01', name: 'Mã cũ', price: 5 } },
+  { op: 'put', store: 'records', obj: rec('q_9', 'BG261201-001', { createdBy: { id: 'cu', name: 'Bản cũ' } }) }], { confirm: true });
 data = await load(owner);
-C('Thay toàn bộ: chỉ còn dữ liệu trong file', [data.products.length, data.records.map((x) => x.id)], [1, ['q_9']]);
+C('Thay toàn bộ: mẫu / báo giá theo file, bảng giá vẫn là Hàng hóa', [data.products.map((p) => p.code), data.records.map((x) => x.id)], [['TYC027', 'TYC028', 'TYC029'], ['q_9']]);
+C('Khôi phục chỉ thay phần hiển thị, không đổi giá hay thêm mã trong Hàng hóa',
+  [data.products[0].name, data.products[0].price, data.products[1].name, await hh('CU-01')], ['Tên cũ', 25000000, 'Bát hương rồng kĩ', undefined]);
 C('Khôi phục giữ người lập trong file', data.records[0].createdBy.name, 'Bản cũ');
 C('Khôi phục không xóa nháp của người khác', (await load(sale)).kv.find((x) => x.k === 'draft').v.draft.name, 'nháp của bán hàng');
 C('Khôi phục xóa ảnh cũ', await api.as(owner).call('altar_image', { book_id: VG, id: 'img_1' }), null);
-
-G('Cập nhật giá theo file mới');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'altar-'));
-const file = path.join(dir, 'list.json');
-const base = JSON.parse(fs.readFileSync(new URL('../src/domain/altar-price-list.json', import.meta.url))).variants.slice(0, 3);
-await tx(owner, [{ op: 'clear', store: 'products' }], { confirm: true });
-fs.writeFileSync(file, JSON.stringify({ variants: base }));
-callService(() => syncAltarPriceList(file));
-await tx(owner, [{ op: 'put', store: 'products', obj: { ...(await load(owner)).products.find((p) => p.code === base[0].code), price: 111 } }]);
-fs.writeFileSync(file, JSON.stringify({ variants: [...base, { ...base[0], code: 'MOI-1' }] }));
-C('File chỉ thêm mã: thêm mã mới, giữ giá đã sửa', callService(() => syncAltarPriceList(file)), ['Gốm Vũ Gia: cập nhật bảng giá đồ thờ, đổi giá 0 mã, thêm 1 mã']);
-C('Giá sửa tay còn nguyên', (await load(owner)).products.find((p) => p.code === base[0].code).price, 111);
-fs.writeFileSync(file, JSON.stringify({ variants: [{ ...base[0], price: 222 }, ...base.slice(1)] }));
-callService(() => syncAltarPriceList(file));
-C('File đổi giá mã đó: theo giá mới của file', (await load(owner)).products.find((p) => p.code === base[0].code).price, 222);
-fs.rmSync(dir, { recursive: true, force: true });
 
 finish('Báo giá đồ thờ');

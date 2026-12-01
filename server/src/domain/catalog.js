@@ -132,15 +132,18 @@ export function create_product_variants(p) {
 }
 
 // Xóa hàng chưa từng phát sinh giao dịch; đã có giao dịch thì chỉ ngừng kinh doanh
+// Hàng đã có giao dịch hoặc là thành phần của hàng khác thì không xóa được (chỉ ngừng bán)
+const PRODUCT_REFS = [
+  ['stock_moves', 'product_id'], ['sales_order_lines', 'product_id'], ['purchase_order_lines', 'product_id'], ['kit_items', 'component_id'],
+  ['bom_items', 'component_id'], ['production_lines', 'product_id'], ['productions', 'product_id'], ['stock_adjustment_lines', 'product_id'],
+];
+export const productInUse = (id) => PRODUCT_REFS.some(([t, c]) => one(`select 1 from ${t} where ${c} = ? limit 1`, id));
+
 export function delete_product(p) {
   const pr = one(`select * from products where id = ?`, p.id);
   if (!pr) fail('Không tìm thấy sản phẩm');
   requirePerm(pr.book_id, 'danh_muc');
-  const refs = [
-    ['stock_moves', 'product_id'], ['sales_order_lines', 'product_id'], ['purchase_order_lines', 'product_id'], ['kit_items', 'component_id'],
-    ['bom_items', 'component_id'], ['production_lines', 'product_id'], ['productions', 'product_id'], ['stock_adjustment_lines', 'product_id'],
-  ];
-  if (refs.some(([t, c]) => one(`select 1 from ${t} where ${c} = ? limit 1`, pr.id))) {
+  if (productInUse(pr.id)) {
     fail(`${pr.sku} đã có giao dịch hoặc là thành phần của hàng khác — không xóa được. Hãy bỏ chọn "Đang kinh doanh" để ngừng bán.`);
   }
   run(`delete from products where id = ?`, pr.id);

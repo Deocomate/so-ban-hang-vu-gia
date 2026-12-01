@@ -1,17 +1,18 @@
 // Báo giá đồ thờ (trước là ứng dụng báo giá riêng của Gốm Vũ Gia): bảng giá đồ thờ, mẫu ban thờ, báo giá khách hàng, ảnh.
+// Bảng giá đồ thờ chính là danh mục Hàng hóa của sổ: mã (SKU), đơn giá (mức giá 1), ĐVT, dòng men (Màu sắc / men), đang bán / ngừng bán
+// đọc và ghi thẳng vào bảng products, nên bán hàng, kho, doanh thu và báo giá dùng chung một danh mục. Kho 'products' trong altar_docs chỉ
+// giữ phần hiển thị riêng của báo giá theo mã: nhóm, tên gọn, họa tiết, kích thước, ghi chú, thứ tự, ảnh (thiếu thì lấy từ Hàng hóa).
 // Giao diện ở web/src/altar gửi các thao tác ghi theo nhóm (altar_tx); máy chủ kiểm quyền từng thao tác và ghi trong một giao dịch.
 //   Xem, xuất file: xem_do_tho · Lưu mẫu / báo giá, ảnh ban thờ: do_tho · Sửa bảng giá: gia_do_tho · Thay toàn bộ dữ liệu: Quản lý sổ.
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import { ctx, fail, one, all, run, nowIso } from '../lib/context.js';
+import { ctx, fail, one, all, run, insert, uuid, nowIso } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
+import { productInUse } from './catalog.js';
 import { permLabel } from '../lib/labels.js';
 
 // Kho của giao diện → tên trường khóa của tài liệu trong kho đó
 const STORES = { kv: 'k', products: 'code', records: 'id', images: 'id' };
 // Tên dòng men cũ được đổi sang tên mới (khách dễ hiểu lầm chữ "thường"): áp dụng cho mọi lần ghi, kể cả nạp bản sao lưu cũ
 const GLAZE_RENAMES = [['Men lam thường', 'Men lam']].map(([a, b]) => [JSON.stringify(a), JSON.stringify(b)]);
-const PRICE_FILE = new URL('./altar-price-list.json', import.meta.url);
 const BACKUP_APP = 'gom-vu-gia-bao-gia';
 
 const draftKey = () => `draft:${ctx.uid}`;
@@ -35,15 +36,67 @@ function docPut(book, store, k, obj, now = nowIso()) {
   book, store, k, renameGlazes(JSON.stringify(obj)), ctx.uid, now);
 }
 
+// ---------- Bảng giá = Hàng hóa ----------
+const VIEW_KEYS = ['group', 'name', 'pattern', 'size', 'note', 'ord', 'image'];
+const pickView = (o) => Object.fromEntries(VIEW_KEYS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+// Tên hàng hóa kết thúc bằng cỡ (Ø30, H57, S1 (H35)…): tách ra để báo giá gom các cỡ của cùng một sản phẩm vào một thẻ
+const SIZE_TAIL = /^(.+?)\s+((?:Ø|D|H|S)\s?\d+(?:[.,]\d+)?(?:\s*\([^)]*\))?)$/i;
+function defaultView(p) {
+  const m = SIZE_TAIL.exec(p.name.trim());
+  return { group: p.category || '', name: m ? m[1] : p.name, pattern: p.pattern || '', size: m ? m[2] : p.size || '', note: p.note || '' };
+}
+const asAltar = (p, view) => ({
+  code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null,
+  active: !!p.active, ord: view?.ord ?? null, image: view?.image ?? null, createdAt: p.created_at, updatedAt: p.updated_at,
+});
+const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, active, note, created_at, updated_at`;
+function altarProducts(book) {
+  const views = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'products'`, book).map((r) => [r.k.toLowerCase(), JSON.parse(r.v)]));
+  return all(`select ${PRODUCT_COLS} from products where book_id = ? and product_type <> 'dich_vu' order by sku`, book)
+    .map((p) => asAltar(p, views.get(p.sku.toLowerCase())));
+}
+const productBySku = (book, code) => one(`select ${PRODUCT_COLS} from products where book_id = ? and lower(sku) = lower(?)`, book, code);
+function altarProduct(book, code) {
+  const p = productBySku(book, code);
+  return p ? asAltar(p, docGet(book, 'products', p.sku)) : null;
+}
+
+// Ghi một sản phẩm từ bảng giá đồ thờ: phần dùng chung vào Hàng hóa (thêm mới nếu chưa có mã), phần hiển thị vào altar_docs
+function putProduct(book, obj, now) {
+  const ex = productBySku(book, obj.code);
+  const price = obj.price == null || obj.price === '' ? 0 : Number(obj.price);
+  if (!Number.isFinite(price) || price < 0) fail(`Đơn giá của ${obj.code} không hợp lệ`);
+  const unit = String(obj.unit ?? '').trim() || ex?.unit || 'Cái';
+  const color = String(obj.glaze ?? '').trim() || null;
+  const active = obj.active === false ? 0 : 1;
+  let code = obj.code;
+  if (ex) {
+    code = ex.sku;
+    if (ex.price1 !== price || ex.unit !== unit || (ex.color || null) !== color || ex.active !== active) {
+      run(`update products set price1 = ?, unit = ?, color = ?, active = ?, updated_at = ? where id = ?`, price, unit, color, active, now, ex.id);
+    }
+  } else {
+    const name = [obj.name, obj.size].map((x) => String(x ?? '').trim()).filter(Boolean).join(' ');
+    if (!name) fail(`Thiếu tên sản phẩm ${obj.code}`);
+    insert('products', { id: uuid(), book_id: book, sku: code, name, category: obj.group || null, pattern: obj.pattern || null, size: obj.size || null,
+      color, unit, price1: price, active, note: obj.note || null, created_at: now, updated_at: now });
+  }
+  docPut(book, 'products', code, pickView(obj), now);
+}
+function deleteProduct(book, code) {
+  const ex = productBySku(book, code);
+  if (ex && productInUse(ex.id)) fail(`${ex.sku} đã có giao dịch bán hàng / kho trong Hàng hóa — không xóa được. Hãy dùng "Ngừng dùng".`);
+  if (ex) run(`delete from products where id = ?`, ex.id);
+  run(`delete from altar_docs where book_id = ? and store = 'products' and lower(k) = lower(?)`, book, code);
+}
+
 // ---------- Đọc ----------
 // Toàn bộ dữ liệu để mở ứng dụng (trừ ảnh, tải riêng từng ảnh) + quyền của người đang dùng. Bản nháp là của riêng người đó.
 export function altar_load(p) {
   const b = p.book_id;
   const can = rights(b);
-  // Sổ Vũ Gia tạo sau lần khởi động gần nhất: nạp bảng giá gốc ngay lần mở đầu tiên
-  if (!docGet(b, 'sys', 'price_file_sha') && one(`select 1 from books where id = ? and short_name = 'VG'`, b)) syncAltarPriceList();
-  const out = { can, user: userName(b), kv: [], products: [], records: [] };
-  for (const d of all(`select store, k, v from altar_docs where book_id = ? and store in ('kv', 'products', 'records') order by k`, b)) {
+  const out = { can, user: userName(b), kv: [], products: altarProducts(b), records: [] };
+  for (const d of all(`select store, k, v from altar_docs where book_id = ? and store in ('kv', 'records') order by k`, b)) {
     if (d.store === 'kv' && d.k.startsWith('draft:') && d.k !== draftKey()) continue;
     out[d.store].push(JSON.parse(d.v));
   }
@@ -77,7 +130,7 @@ function checkOp(r, book, store, key, obj) {
   if (store === 'kv') { if (key !== 'draft' && !r.edit) deny('do_tho'); return; }
   if (store === 'records' || store === 'images') { if (!r.edit) deny('do_tho'); return; }
   if (r.prices) return;
-  const cur = obj && docGet(book, 'products', key);
+  const cur = obj && altarProduct(book, key);
   if (!(r.edit && cur && sameExceptImage(cur, obj))) deny('gia_do_tho');
 }
 
@@ -129,7 +182,8 @@ export function altar_tx(p) {
     if (op === 'del') {
       if (typeof o.key !== 'string' || !o.key) fail('Thiếu khóa cần xóa');
       checkOp(r, b, store, o.key, null);
-      if (store === 'images') run(`delete from altar_images where book_id = ? and id = ?`, b, o.key);
+      if (store === 'products' && !restoring) deleteProduct(b, o.key);
+      else if (store === 'images') run(`delete from altar_images where book_id = ? and id = ?`, b, o.key);
       else run(`delete from altar_docs where book_id = ? and store = ? and k = ?`, b, store, store === 'kv' && o.key === 'draft' ? draftKey() : o.key);
       continue;
     }
@@ -140,6 +194,8 @@ export function altar_tx(p) {
     checkOp(r, b, store, key, obj);
     if (store === 'images') { putImage(b, obj); continue; }
     if (store === 'kv' && key === 'draft') { docPut(b, 'kv', draftKey(), obj, now); continue; }
+    // Khôi phục bản sao lưu chỉ thay phần hiển thị của bảng giá, không đổi giá hay thêm mã trong Hàng hóa
+    if (store === 'products') { if (restoring) docPut(b, 'products', key, pickView(obj), now); else putProduct(b, obj, now); continue; }
     let val = obj;
     if (store === 'records' && !restoring) {
       const prev = docGet(b, 'records', key);
@@ -149,35 +205,4 @@ export function altar_tx(p) {
     docPut(b, store, key, val, now);
   }
   return { ok: true, stamps };
-}
-
-// ---------- Bảng giá gốc đóng kèm bản phát hành ----------
-// Khi khởi động, nếu altar-price-list.json khác lần trước thì cập nhật bảng giá đồ thờ của sổ Vũ Gia theo mã sản phẩm:
-// kho trống thì nạp cả bảng; mã chưa có thì thêm; mã đã có chỉ đổi giá khi giá của mã đó trong file khác file đã áp dụng lần trước
-// (nên giá sửa trong ứng dụng không bị ghi đè khi file chỉ thêm sản phẩm; ô giá trống trong file thì giữ giá cũ). Không xóa gì.
-// Mỗi phiên bản file chỉ áp dụng một lần.
-export function syncAltarPriceList(file = PRICE_FILE) {
-  if (!fs.existsSync(file)) return [];
-  const raw = fs.readFileSync(file);
-  const sha = crypto.createHash('sha256').update(raw).digest('hex');
-  const variants = JSON.parse(raw.toString('utf8')).variants;
-  const msgs = [];
-  for (const { id: b, name } of all(`select id, name from books where short_name = 'VG' order by created_at`)) {
-    if (docGet(b, 'sys', 'price_file_sha') === sha) continue;
-    const empty = !one(`select 1 from altar_docs where book_id = ? and store = 'products' limit 1`, b);
-    const prev = docGet(b, 'sys', 'price_file_prices');
-    const now = nowIso();
-    let added = 0; let changed = 0;
-    for (const v of variants) {
-      const cur = docGet(b, 'products', v.code);
-      if (!cur) { docPut(b, 'products', v.code, { ...v, image: null, createdAt: now, updatedAt: now }, now); added++; }
-      else if (v.price != null && cur.price !== v.price && prev && (prev[v.code] ?? -1) !== v.price) {
-        docPut(b, 'products', v.code, { ...cur, price: v.price, updatedAt: now }, now); changed++;
-      }
-    }
-    docPut(b, 'sys', 'price_file_sha', sha, now);
-    docPut(b, 'sys', 'price_file_prices', Object.fromEntries(variants.map((v) => [v.code, v.price])), now);
-    msgs.push(empty ? `${name}: nạp bảng giá đồ thờ ${added} mã` : `${name}: cập nhật bảng giá đồ thờ, đổi giá ${changed} mã, thêm ${added} mã`);
-  }
-  return msgs;
 }

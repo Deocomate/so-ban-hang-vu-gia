@@ -1,6 +1,6 @@
 // Nạp bản sao lưu của web báo giá đồ thờ cũ (.json "gom-vu-gia-bao-gia", thường vài chục MB vì ảnh ban thờ) vào sổ ngay trên máy chủ.
-// Thay mẫu, báo giá, ảnh và thiết lập chung (mã báo giá đã dùng…) bằng nội dung file. Bảng giá gộp: mã có trong file ghi đè,
-// mã chỉ có trong sổ (bảng giá gốc mới hơn file) giữ nguyên. Chạy dưới quyền chủ sổ; máy chủ tự sao lưu CSDL trước khi thay.
+// Thay mẫu, báo giá, ảnh và thiết lập chung (mã báo giá đã dùng…) bằng nội dung file. Bảng giá đồ thờ là Hàng hóa của sổ:
+// file chỉ thay phần hiển thị (nhóm, tên gọn, cỡ, ảnh…) của mã đã có, không đổi giá hay thêm mã. Chạy dưới quyền chủ sổ; máy chủ tự sao lưu CSDL trước khi thay.
 // Chạy: npm run import-altar -- <tệp.json> [mã sổ, mặc định VG]
 import fs from 'node:fs';
 import { openDb } from '../src/db/index.js';

@@ -357,7 +357,8 @@ function flashRows(codes) {
 async function deleteProduct(p) {
   const used = [...S.records.values()].filter(r => r.items.some(l => l.code === p.code)).length;
   if (!(await confirmBox({ title: "Xóa sản phẩm?", danger: true, okText: "Xóa vĩnh viễn",
-    html: `<p>Xóa <b>${esc(pLabel(p))}</b> – ${esc(p.glaze || "không dòng men")} (mã ${esc(p.code)}) khỏi bảng giá?</p>
+    html: `<p>Xóa <b>${esc(pLabel(p))}</b> – ${esc(p.glaze || "không dòng men")} (mã ${esc(p.code)}) khỏi bảng giá và danh mục Hàng hóa?</p>
+      <p class="muted">Sản phẩm đã có đơn bán hoặc phiếu kho thì không xóa được.</p>
       ${used ? `<p>${used} mẫu/báo giá đã lưu có sản phẩm này – chúng vẫn giữ nguyên dòng và giá tại lúc lưu.</p>` : ""}
       <p class="muted">Nếu chỉ tạm ngừng bán, hãy dùng <b>Ngừng dùng</b> để giữ lại sản phẩm.</p>` }))) return false;
   try {
