@@ -4,7 +4,7 @@ import { useApp, useQ, useAction } from '../lib/store.jsx';
 import { money, dmy, dmyhm, todayVN } from '../lib/format.js';
 import { exportXlsx, saveFile } from '../lib/excel.js';
 import { useAllProducts } from '../lib/lookups.js';
-import { BankSettings, NotifySettings, CarrierSettings } from './SettingsExtra.jsx';
+import { BankSettings, NotifySettings, CarrierSettings, MessengerSettings } from './SettingsExtra.jsx';
 import { cats as expCats } from '../lib/expenseCats.js';
 import { SETTING_GROUPS, LEGACY_SECTION, canSee } from '../lib/settings-nav.js';
 import { SettingsLayout, Card, Row, EditModal, ListEditor, scrollToId, useSaveSettings, useToggle } from './SettingsShell.jsx';
@@ -334,6 +334,7 @@ const PrintPanel = () => <Card id="mau"><DocTemplateSettings /></Card>;
 const DeliveryPanel = () => <Card id="hang"><CarrierSettings /></Card>;
 const PaymentPanel = () => <Card id="chuyen-khoan"><BankSettings part="payment" /></Card>;
 const NotifyPanel = () => <Card id="dien-thoai"><NotifySettings /></Card>;
+const MessengerPanel = () => <Card id="fb"><MessengerSettings /></Card>;
 
 // ---------- Cửa hàng ----------
 function ShopPanel() {
@@ -407,7 +408,7 @@ const DataPanel = () => <><Card id="nhap"><ImportTools /></Card><Card id="sao-lu
 
 const PANELS = {
   'hang-hoa': ProductsPanel, 'mua-hang': PurchasePanel, 'don-hang': OrdersPanel, 'khach-hang': CustomersPanel, 'so-quy': CashPanel, thue: TaxPanel, 'mau-in': PrintPanel,
-  'giao-hang': DeliveryPanel, 'thanh-toan': PaymentPanel, 'thong-bao': NotifyPanel,
+  'giao-hang': DeliveryPanel, 'thanh-toan': PaymentPanel, messenger: MessengerPanel, 'thong-bao': NotifyPanel,
   'cua-hang': ShopPanel, 'nguoi-dung': UsersPanel, 'bao-mat': SecurityPanel, 'tai-khoan': AccountPanel,
   'khoa-so': LockPanel, 'lich-su': AuditPanel, 'du-lieu': DataPanel,
 };

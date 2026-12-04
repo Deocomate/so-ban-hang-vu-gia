@@ -731,6 +731,33 @@ create table if not exists carrier_webhook_log (
 );
 create index if not exists carrier_webhook_log_idx on carrier_webhook_log (received_at desc);
 
+-- Kết nối Facebook Messenger của sổ (mỗi sổ một Page). Mã truy cập Page và khóa bí mật ứng dụng chỉ chủ sổ ghi, không bao giờ gửi về trình duyệt.
+--   mode: 'tat' không trả lời gì (chỉ ghi nhật ký); 'thu' chỉ trả lời tin bắt đầu bằng từ khóa thử (khách thật không bị làm phiền)
+create table if not exists messenger_pages (
+  book_id text primary key references books(id) on delete cascade,
+  page_id text unique,
+  verify_token text not null,
+  page_token text,
+  app_secret text,
+  mode text not null default 'tat' check (mode in ('tat','thu')),
+  test_keyword text not null default '#thu',
+  updated_at text not null
+);
+-- Nhật ký tin Messenger nhận qua webhook (giữ 3.000 dòng gần nhất)
+create table if not exists messenger_events (
+  id integer primary key autoincrement,
+  book_id text references books(id) on delete cascade,
+  page_id text,
+  received_at text not null,
+  kind text not null check (kind in ('tin_khach','tin_page','khac')),
+  sender_id text,
+  text text,
+  result text not null check (result in ('da_ghi','dang_tra_loi','da_tra_loi','loi','khong_ro_page')),
+  note text,
+  payload text
+);
+create index if not exists messenger_events_idx on messenger_events (book_id, id desc);
+
 -- ---------- THÔNG TIN RIÊNG CỦA CHỨNG TỪ IN ----------
 create table if not exists doc_info (
   book_id text not null references books(id) on delete cascade,

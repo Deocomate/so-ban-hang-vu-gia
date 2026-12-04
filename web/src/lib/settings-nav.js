@@ -110,6 +110,11 @@ export const SETTING_GROUPS = [
         { id: 'sepay', title: 'Nhận tiền về tự động (SePay)', desc: 'Tự ghi phiếu thu và gạch nợ đúng đơn khi tiền về tài khoản.' },
       ] },
     ] },
+    { id: 'messenger', label: 'Messenger', icon: 'chat', access: 'owner', cards: [
+      { id: 'fb', title: 'Facebook Messenger', rows: [
+        row('messenger', 'Kết nối Facebook Messenger', 'Nhận tin nhắn của Page về sổ, nhật ký tin, chế độ thử trả lời tự động.'),
+      ] },
+    ] },
     { id: 'thong-bao', label: 'Thông báo', icon: 'bell', access: 'all', cards: [
       { id: 'dien-thoai', title: 'Thông báo điện thoại', rows: [{ id: 'push', title: 'Thông báo trên điện thoại này', desc: 'Nhận thông báo đơn, tiền về, công nợ ngay trên màn hình khóa.' }] },
     ] },
@@ -163,7 +168,7 @@ export const GEAR_MENU = [
   { to: 'don-hang', label: 'Đơn hàng', icon: 'order', sub: 'Đặt hàng, Bán hàng, Trả hàng, Kết ca' },
   { to: 'khach-hang', label: 'Khách hàng', icon: 'users', sub: 'Tích điểm, Khuyến mại, Voucher, Coupon' },
   { to: 'so-quy', label: 'Sổ quỹ', icon: 'wallet', sub: 'Quỹ tiền, Tài khoản ngân hàng, Chi phí' },
-  { to: 'giao-hang', label: 'Tiện ích', icon: 'truck', sub: 'Giao hàng, Thanh toán, Thông báo' },
+  { to: 'giao-hang', label: 'Tiện ích', icon: 'truck', sub: 'Giao hàng, Thanh toán, Messenger, Thông báo' },
   { to: 'cua-hang', label: 'Cửa hàng', icon: 'store', sub: 'Thông tin, Tiền tệ, Người dùng, Bảo mật' },
   { to: 'khoa-so', label: 'Dữ liệu và Lịch sử thao tác', icon: 'shield', sub: 'Khóa sổ, Lịch sử thao tác, Xóa dữ liệu' },
 ];

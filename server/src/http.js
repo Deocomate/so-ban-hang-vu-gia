@@ -3,6 +3,7 @@
 //   GET  /api/auth/me    POST /api/auth/password | profile | email | resend-verify | logout-all   (đã đăng nhập)
 //   POST /api/rpc/:fn   (Authorization: Bearer <token>, thân = tham số p)
 //   POST /api/hooks/sepay | /api/hooks/tracking                     GET /api/config | /api/health
+//   GET|POST /api/hooks/messenger   (Meta xác minh địa chỉ / gửi tin nhắn của Page)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import * as auth from './lib/auth.js';
 import { flushMailSoon } from './lib/mail.js';
 import { PERM_GROUPS } from './lib/labels.js';
 import { sepayWebhook, trackingWebhook } from './services/webhooks.js';
+import { messengerVerifyHook, messengerWebhook } from './services/messenger.js';
 import { flushPushSoon } from './services/push.js';
 import { backupNow } from './services/scheduler.js';
 
@@ -21,7 +23,7 @@ const MAX_BODY = 25 * 1024 * 1024;   // tệp 15 MB gửi dạng base64 (~20 MB)
 const READ_ONLY = new Set(['q', 'my_books', 'rpt_overview', 'rpt_drill', 'rpt_monthly', 'rpt_products', 'rpt_groups', 'rpt_stock', 'rpt_expenses',
   'my_notifications', 'get_doc_info', 'carrier_webhook_log', 'export_book',
   'customer_files', 'get_customer_file', 'vat_invoice_todo', 'detach_preview', 'data_archives', 'data_archive_get',
-  'altar_load', 'altar_image', 'altar_export']);
+  'altar_load', 'altar_image', 'altar_export', 'messenger_settings']);
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -150,6 +152,12 @@ async function route(req, res) {
 
   if (method === 'POST' && p === '/api/hooks/sepay') { const [s, body] = sepayWebhook(req.headers, await readBody(req)); return send(res, s, body); }
   if (method === 'POST' && p === '/api/hooks/tracking') { const [s, body] = trackingWebhook(req.headers, url, await readBody(req)); return send(res, s, body); }
+  if (method === 'GET' && p === '/api/hooks/messenger') {
+    const [s, text] = messengerVerifyHook(url);
+    res.writeHead(s, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(text);
+  }
+  if (method === 'POST' && p === '/api/hooks/messenger') { const [s, body] = messengerWebhook(req.headers, await readBody(req)); return send(res, s, body); }
 
   if (p.startsWith('/api/') || p === '/api') return send(res, 404, { error: 'Không tìm thấy' });
   if (method === 'GET' || method === 'HEAD') return serveStatic(req, res, p);

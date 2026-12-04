@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useApp, useQ, useRpcData } from '../lib/store.jsx';
+import { useApp, useQ, useRpcData, useAction } from '../lib/store.jsx';
 import { money, dmyhm } from '../lib/format.js';
 import { CARRIERS } from '../lib/carriers.js';
 import { BANKS, vietqrPayload, qrSvg, orderTransferContent } from '../lib/vietqr.js';
@@ -156,6 +156,61 @@ export function CarrierSettings() {
           { key: 'r', label: 'Hãng gửi', render: (x) => <span className="small">{x.raw_status || '—'}</span> },
           { key: 'm', label: 'Hiểu là', render: (x) => x.mapped_label || '—' },
           { key: 'k', label: 'Kết quả', render: (x) => { const [l, t] = LOG_RESULT[x.result] || [x.result, 'neutral']; return <><Pill tone={t}>{l}</Pill>{x.note && <div className="cell-sub">{x.note}</div>}</>; } },
+        ]} />
+      </Section>
+    </div>
+  );
+}
+
+// ---------- Facebook Messenger ----------
+const MSG_KIND = { tin_khach: 'Khách gửi', tin_page: 'Page gửi', khac: 'Khác' };
+const MSG_RESULT = { da_ghi: ['Đã ghi', 'neutral'], dang_tra_loi: ['Đang trả lời', 'info'], da_tra_loi: ['Đã trả lời', 'good'], loi: ['Lỗi', 'bad'], khong_ro_page: ['Page chưa nối', 'warn'] };
+
+export function MessengerSettings() {
+  const { toast, refresh } = useApp();
+  const st = useRpcData('messenger_settings', {});
+  const { run, busy } = useAction();
+  const d = st.data;
+  const [f, setF] = useState(null);
+  useEffect(() => { if (d) setF({ page_id: d.page_id || '', test_keyword: d.test_keyword, page_token: '', app_secret: '' }); }, [d?.updated_at]);
+  const hook = `${location.origin}/api/hooks/messenger`;
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Đã chép'); } catch (e) { toast('Chọn và chép bằng tay', 'err'); } };
+  if (!d || !f) return st.error ? <ErrorBox error={st.error} /> : <div className="muted">Đang tải…</div>;
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const save = (extra = {}) => run('messenger_save', { ...f, ...extra }, 'Đã lưu kết nối Messenger');
+  const secretHint = (has) => (has ? 'Đã lưu. Để trống để giữ mã cũ, dán mã mới để thay.' : 'Chưa có.');
+  return (
+    <div className="stack-l" style={{ maxWidth: 920 }}>
+      <Section title="Nối Page Facebook với sổ">
+        <ol className="small steps-list">
+          <li>Tạo ứng dụng ở developers.facebook.com (loại Business), thêm trường hợp sử dụng <b>Messenger</b> và kết nối Page.</li>
+          <li>Ở phần Webhook của ứng dụng: dán <b>Địa chỉ nhận</b> và <b>Mã xác minh</b> dưới đây, rồi đăng ký các mục <code>messages</code>, <code>message_echoes</code>, <code>messaging_postbacks</code>.</li>
+          <li>Tạo mã truy cập cho Page, chép <b>khóa bí mật ứng dụng</b> (Cài đặt ứng dụng → Thông tin cơ bản), dán cả hai vào các ô dưới đây rồi bấm Lưu.</li>
+          <li>Bật chế độ thử, rồi nhắn vào Page một tin bắt đầu bằng từ khóa thử. Nhật ký bên dưới hiện tin nhận được và kết quả trả lời.</li>
+        </ol>
+        <Field label="Địa chỉ nhận (Callback URL)"><div className="row gap"><code style={{ padding: '8px 10px', flex: '1 1 320px' }}>{hook}</code><Btn icon="copy" onClick={() => copy(hook)}>Chép</Btn></div></Field>
+        <Field label="Mã xác minh (Verify token)"><div className="row gap"><code style={{ padding: '8px 10px', flex: '1 1 320px' }}>{d.verify_token}</code><Btn icon="copy" onClick={() => copy(d.verify_token)}>Chép</Btn><Btn icon="refresh" busy={busy} onClick={() => save({ new_verify_token: true })}>Đổi mã</Btn></div></Field>
+        <Field label="Page ID" hint="Dãy số của Page, xem ở Giới thiệu → Minh bạch về Trang hoặc trong ứng dụng Meta."><Input value={f.page_id} onChange={set('page_id')} inputMode="numeric" placeholder="Ví dụ 331384057623901" /></Field>
+        <Field label="Mã truy cập Page (Page access token)" hint={secretHint(d.has_page_token)}><Input type="password" autoComplete="new-password" value={f.page_token} onChange={set('page_token')} /></Field>
+        <Field label="Khóa bí mật ứng dụng (App secret)" hint={secretHint(d.has_app_secret)}><Input type="password" autoComplete="new-password" value={f.app_secret} onChange={set('app_secret')} /></Field>
+        <div><Btn kind="primary" busy={busy} onClick={() => save()}>Lưu</Btn></div>
+      </Section>
+      <Section title="Chế độ trả lời">
+        <div className="seg">
+          <button className={d.mode === 'tat' ? 'on' : ''} disabled={busy} onClick={() => save({ mode: 'tat' })}>Tắt</button>
+          <button className={d.mode === 'thu' ? 'on' : ''} disabled={busy} onClick={() => save({ mode: 'thu' })}>Thử</button>
+        </div>
+        <div className="small">{d.mode === 'thu'
+          ? <>Chỉ trả lời tin bắt đầu bằng <b>{d.test_keyword}</b> (không phân biệt hoa thường). Tin của khách thật chỉ được ghi nhật ký, không ai bị làm phiền.</>
+          : 'Không trả lời tin nào, chỉ ghi nhật ký.'}</div>
+        <Field label="Từ khóa thử"><Input value={f.test_keyword} onChange={set('test_keyword')} style={{ maxWidth: 200 }} /></Field>
+      </Section>
+      <Section title="Nhật ký tin nhắn (50 tin gần nhất)" actions={<Btn small icon="refresh" onClick={refresh}>Tải lại</Btn>}>
+        <Table dense rows={d.events} empty="Chưa nhận được tin nào từ Page" columns={[
+          { key: 't', label: 'Lúc nhận', render: (x) => dmyhm(x.received_at) },
+          { key: 'k', label: 'Loại', render: (x) => <>{MSG_KIND[x.kind] || x.kind}{x.sender_id && <div className="cell-sub">{x.sender_id}</div>}</> },
+          { key: 'x', label: 'Nội dung', render: (x) => <span className="small">{x.text || '—'}</span> },
+          { key: 'r', label: 'Kết quả', render: (x) => { const [l, t] = MSG_RESULT[x.result] || [x.result, 'neutral']; return <><Pill tone={t}>{l}</Pill>{x.note && <div className="cell-sub">{x.note}</div>}</>; } },
         ]} />
       </Section>
     </div>

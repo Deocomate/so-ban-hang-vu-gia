@@ -41,6 +41,7 @@ import * as orderDocs from './order-docs.js';
 import * as invoiceToOrder from './invoice-to-order.js';
 import * as orderProgress from './order-progress.js';
 import * as altar from './altar.js';
+import * as messenger from './messenger.js';
 
 const pick = (mod, names) => Object.fromEntries(names.map((n) => {
   if (typeof mod[n] !== 'function') throw new Error(`Thiếu hàm ${n}`);
@@ -67,6 +68,7 @@ export const RPC = {
   ...pick(drivers, ['save_driver', 'save_trip', 'delete_trip', 'pay_driver']),
   ...pick(quotes, ['save_quote', 'set_quote_status']),
   ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx']),
+  ...pick(messenger, ['messenger_settings', 'messenger_save']),
   ...pick(contracts, ['save_contract', 'set_contract_reconciled', 'upload_attachment', 'get_attachment', 'delete_attachment']),
   ...pick(tax, ['save_tax_invoice', 'void_tax_invoice', 'rpt_tax']),
   ...pick(customerFiles, ['customer_files', 'create_customer_folder', 'upload_customer_file', 'add_customer_link', 'update_customer_item', 'move_customer_items',
