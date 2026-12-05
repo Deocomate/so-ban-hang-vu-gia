@@ -258,7 +258,7 @@ export function PaysheetDetail({ id, onClose }) {
 // ---------- THIẾT LẬP NHÂN VIÊN ----------
 // Mặc định trùng với máy chủ (staff.js: STAFF_DEFAULTS, COMM_DEFAULTS) khi sổ chưa lưu thiết lập
 const DEF = { std_days: 26, lunch_rate: 0, live_day_rate: 0, live_night_rate: 0 };
-const COMM_DEF = { t1: 100000000, t2: 150000000, r1: 2, r2: 2.5, r3: 3, cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
+const COMM_DEF = { cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
 export function StaffSettingsPage({ go }) {
   const { settings, loadBooks, can } = useApp();
   const { run, busy } = useAction();
@@ -283,18 +283,15 @@ export function StaffSettingsPage({ go }) {
       </Section>
       <Section title="Quỹ hoa hồng">
         <div className="grid">
-          <Field label="Ngưỡng bậc 1 (đ)"><NumInput min={0} value={c.t1} onChange={(v) => setC('t1', v)} /></Field>
-          <Field label="Ngưỡng bậc 2 (đ)"><NumInput min={0} value={c.t2} onChange={(v) => setC('t2', v)} /></Field>
-          {P('r1', 'Tỷ lệ bậc 1', 'Trên phần doanh thu đến ngưỡng bậc 1')}{P('r2', 'Tỷ lệ bậc 2', 'Phần từ ngưỡng 1 đến ngưỡng 2')}{P('r3', 'Tỷ lệ bậc 3', 'Phần trên ngưỡng 2')}
           {P('cap_pct', 'Trần (% lãi đóng góp)', 'Quỹ không vượt quá % này của lãi đóng góp')}
           {P('cogs_pct', 'Giá vốn (% doanh thu)')}{P('ads_pct', 'Quảng cáo (% doanh thu)')}{P('damage_pct', 'Hỏng/hủy (% doanh thu)')}{P('other_pct', 'Biến phí khác (% doanh thu)')}
         </div>
-        <div className="small muted">Lãi đóng góp = doanh thu chung × {fq(margin)}%. Quỹ tháng = bậc thang trên doanh thu chung, tối đa {fq(c.cap_pct)}% lãi đóng góp; mỗi nhân viên nhận tỷ trọng % của quỹ (đặt ở hồ sơ hoặc Bảng chấm công › Doanh thu & hoa hồng).</div>
+        <div className="small muted">Lãi đóng góp = doanh thu chung × {fq(margin)}%. Quỹ tháng = tổng theo các mốc doanh thu (sửa ở Bảng chấm công › Doanh thu & hoa hồng), tối đa {fq(c.cap_pct)}% lãi đóng góp; mỗi nhân viên nhận tỷ trọng % của quỹ (đặt ở hồ sơ hoặc Bảng chấm công › Doanh thu & hoa hồng).</div>
       </Section>
       <div><Btn kind="primary" busy={busy} onClick={async () => {
         const n = (v) => Number(v) || 0;
         if (await run('save_staff_settings', { settings: { std_days: n(f.std_days) || 26, lunch_rate: n(f.lunch_rate), live_day_rate: n(f.live_day_rate), live_night_rate: n(f.live_night_rate),
-          comm: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, n(v)])) } }, 'Đã lưu thiết lập')) loadBooks();
+          comm: Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'tiers').map(([k, v]) => [k, n(v)])) } }, 'Đã lưu thiết lập')) loadBooks();
       }}>Lưu thiết lập</Btn></div>
     </>
   );

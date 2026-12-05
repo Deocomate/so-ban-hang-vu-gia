@@ -68,6 +68,7 @@ export function att_month(p) {
     month, from, to, today: today(), me_id: me?.id || null, can_manage: manage, can_pay: owner,
     linked: !!me, employees: people, entries, locks, revenues, orders, team_revenue: parts?.total ?? null, revenue_parts: owner ? parts : null,
     commission: owner ? commissionOf(b, from, to) : null,
+    comm_settings: owner ? st.comm : null,
     payslips, settings: { lunch_rate: st.lunch_rate || 0, std_days: st.std_days },
   };
 }

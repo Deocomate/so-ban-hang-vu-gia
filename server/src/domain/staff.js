@@ -12,13 +12,22 @@ import { config } from '../config.js';
 
 // lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm T2–T6 (đủ công hoặc nửa ngày, có tick ăn trưa); 0 = không hỗ trợ.
 // live_day_rate / live_night_rate: đ/giờ live trưa / tối cho người lương theo giờ.
-// comm: quỹ hoa hồng = t1 đầu × r1% + phần t1→t2 × r2% + phần trên t2 × r3%; trần = cap_pct% × lãi đóng góp
-// (doanh thu × (100% − giá vốn − quảng cáo − hỏng/hủy − biến phí khác)).
-export const COMM_DEFAULTS = { t1: 100000000, t2: 150000000, r1: 2, r2: 2.5, r3: 3, cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
+// comm: quỹ hoa hồng = tổng từng mốc: phần doanh thu từ mốc này đến mốc kế × tỷ lệ của mốc (tiers: [{from, rate}], mốc đầu từ 0);
+// trần = cap_pct% × lãi đóng góp (doanh thu × (100% − giá vốn − quảng cáo − hỏng/hủy − biến phí khác)).
+export const COMM_TIERS_MAX = 10;
+export const COMM_DEFAULTS = { tiers: [{ from: 0, rate: 2 }, { from: 100000000, rate: 2.5 }, { from: 150000000, rate: 3 }], cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 };
+// Sổ đã lưu theo kiểu cũ (t1, t2, r1, r2, r3) vẫn đọc được: đổi sang danh sách mốc
+function commOf(raw = {}) {
+  const { t1, t2, r1, r2, r3, tiers, ...rest } = raw;
+  const legacy = [t1, t2, r1, r2, r3].some((v) => v != null);
+  const d = COMM_DEFAULTS.tiers;
+  const list = tiers || (legacy ? [{ from: 0, rate: r1 ?? d[0].rate }, { from: t1 ?? d[1].from, rate: r2 ?? d[1].rate }, { from: t2 ?? d[2].from, rate: r3 ?? d[2].rate }] : d);
+  return { ...COMM_DEFAULTS, ...rest, tiers: list };
+}
 const STAFF_DEFAULTS = { std_days: 26, lunch_rate: 0, live_day_rate: 0, live_night_rate: 0 };
 export const staffSettings = (b) => {
   const s = bookSettings(b).staff_settings || {};
-  return { ...STAFF_DEFAULTS, ...s, comm: { ...COMM_DEFAULTS, ...(s.comm || {}) } };
+  return { ...STAFF_DEFAULTS, ...s, comm: commOf(s.comm) };
 };
 
 const money0 = (v, label) => { const n = num(v) ?? 0; if (n < 0) fail(`${label} không được âm`); return rnd(n); };
@@ -105,6 +114,15 @@ function setPayrollAdmin(b, uid, on) {
   run(`update book_members set perms = ? where book_id = ? and user_id = ?`, JSON.stringify(next), b, uid);
 }
 
+// Các mốc hoa hồng: mốc đầu bắt đầu từ 0, các mốc sau lớn dần
+function cleanTiers(list) {
+  if (!Array.isArray(list) || !list.length) fail('Cần ít nhất một mốc hoa hồng');
+  if (list.length > COMM_TIERS_MAX) fail(`Tối đa ${COMM_TIERS_MAX} mốc hoa hồng`);
+  const out = list.map((t, i) => ({ from: i === 0 ? 0 : money0(t?.from, `Mốc ${i + 1}`), rate: pct0(t?.rate, `Tỷ lệ mốc ${i + 1}`) }));
+  out.forEach((t, i) => { if (i && t.from <= out[i - 1].from) fail(`Mốc ${i + 1} phải lớn hơn mốc ${i}`); });
+  return out;
+}
+
 // Thiết lập tính công và lương (ngày công chuẩn, ăn trưa, giá live, hoa hồng) — người quản lý lương.
 // Chỉ đổi các mục được gửi lên; mục không gửi giữ nguyên.
 export function save_staff_settings(p) {
@@ -119,10 +137,9 @@ export function save_staff_settings(p) {
   if ('live_night_rate' in s) out.live_night_rate = money0(s.live_night_rate, 'Giá live tối');
   if (s.comm) {
     const c = { ...cur.comm };
-    for (const k of ['t1', 't2']) if (k in s.comm) c[k] = money0(s.comm[k], k === 't1' ? 'Ngưỡng bậc 1' : 'Ngưỡng bậc 2');
-    const labels = { r1: 'Tỷ lệ bậc 1', r2: 'Tỷ lệ bậc 2', r3: 'Tỷ lệ bậc 3', cap_pct: 'Trần hoa hồng', cogs_pct: 'Giá vốn', ads_pct: 'Quảng cáo', damage_pct: 'Hỏng/hủy', other_pct: 'Biến phí khác' };
+    if ('tiers' in s.comm) c.tiers = cleanTiers(s.comm.tiers);
+    const labels = { cap_pct: 'Trần hoa hồng', cogs_pct: 'Giá vốn', ads_pct: 'Quảng cáo', damage_pct: 'Hỏng/hủy', other_pct: 'Biến phí khác' };
     for (const [k, l] of Object.entries(labels)) if (k in s.comm) c[k] = pct0(s.comm[k], l);
-    if (c.t2 < c.t1) fail('Ngưỡng bậc 2 phải lớn hơn hoặc bằng ngưỡng bậc 1');
     if (c.cogs_pct + c.ads_pct + c.damage_pct + c.other_pct > 100) fail('Tổng giá vốn, quảng cáo, hỏng/hủy và biến phí khác không quá 100%');
     out.comm = c;
   }
@@ -318,13 +335,15 @@ export function set_commission_share(p) {
 // Quỹ hoa hồng của kỳ trên doanh thu chung: bậc thang, giới hạn bởi trần % lãi đóng góp
 export function commissionFund(c, revenue) {
   const rev = Math.max(0, revenue || 0);
-  const b1 = Math.min(rev, c.t1) * c.r1 / 100;
-  const b2 = Math.max(0, Math.min(rev, c.t2) - c.t1) * c.r2 / 100;
-  const b3 = Math.max(0, rev - c.t2) * c.r3 / 100;
-  const fund = b1 + b2 + b3;
+  const parts = c.tiers.map((t, i) => {
+    const to = c.tiers[i + 1]?.from ?? null;
+    const base = Math.max(0, Math.min(rev, to ?? rev) - t.from);
+    return { from: t.from, to, rate: t.rate, base: rnd(base), amount: rnd(base * t.rate / 100) };
+  });
+  const fund = c.tiers.reduce((s, t, i) => s + parts[i].base * t.rate / 100, 0);
   const margin = Math.max(0, rev * (100 - c.cogs_pct - c.ads_pct - c.damage_pct - c.other_pct) / 100);
   const cap = c.cap_pct / 100 * margin;
-  return { revenue: rnd(rev), b1: rnd(b1), b2: rnd(b2), b3: rnd(b3), fund: rnd(fund), margin: rnd(margin), cap: rnd(cap), paid: Math.min(fund, cap), capped: fund > cap + 0.5 };
+  return { revenue: rnd(rev), parts, fund: rnd(fund), margin: rnd(margin), cap: rnd(cap), paid: Math.min(fund, cap), capped: fund > cap + 0.5 };
 }
 export const commissionOf = (b, from, to) => commissionFund(staffSettings(b).comm, teamRevenue(b, from, to));
 

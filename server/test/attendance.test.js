@@ -68,7 +68,7 @@ C('Bỏ chấm (về Chưa chấm) xoá dòng', (await api.call('att_month', { b
 
 G('Hoa hồng trong lương tạm tính');
 // Quỹ hoa hồng = 100% doanh thu chung, không trần → tỷ trọng 5% = 5% doanh thu chung
-await api.call('save_staff_settings', { book_id: TH, settings: { comm: { t1: 1e12, t2: 1e12, r1: 100, cap_pct: 100, cogs_pct: 0, ads_pct: 0, damage_pct: 0, other_pct: 0 } } });
+await api.call('save_staff_settings', { book_id: TH, settings: { comm: { tiers: [{ from: 0, rate: 100 }], cap_pct: 100, cogs_pct: 0, ads_pct: 0, damage_pct: 0, other_pct: 0 } } });
 await api.call('set_commission_share', { book_id: TH, employee_id: L.id, share: 5 });
 await api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 4000000, note: 'Doanh thu cửa hàng' });
 await api.call('save_team_revenue', { book_id: TH, rev_date: past, amount: 1000000 });

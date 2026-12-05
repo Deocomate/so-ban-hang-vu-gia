@@ -430,20 +430,65 @@ function BonusCell({ order }) {
   );
 }
 
+// Sửa các mốc hoa hồng: mỗi mốc = từ mức doanh thu nào, tính bao nhiêu % cho phần doanh thu thuộc mốc đó
+function TiersForm({ comm, revenue, onClose }) {
+  const { run, busy } = useAction();
+  const [tiers, setTiers] = useState(comm.tiers.map((t) => ({ ...t })));
+  const [cap, setCap] = useState(comm.cap_pct);
+  const setT = (i, k, v) => setTiers((l) => l.map((t, j) => (j === i ? { ...t, [k]: v } : t)));
+  const nums = tiers.map((t, i) => ({ from: i === 0 ? 0 : Number(t.from) || 0, rate: Number(t.rate) || 0 }));
+  const bad = nums.some((t, i) => i > 0 && t.from <= nums[i - 1].from);
+  const preview = commissionPreview(nums, revenue);
+  return (
+    <Modal title="Mốc quỹ hoa hồng" onClose={onClose} size="sm"
+      footer={<><span className="grow" /><Btn onClick={onClose}>Thôi</Btn>
+        <Btn kind="primary" busy={busy} disabled={bad} onClick={async () => { if (await run('save_staff_settings', { settings: { comm: { tiers: nums, cap_pct: Number(cap) || 0 } } }, 'Đã lưu mốc hoa hồng')) onClose(); }}>Lưu</Btn></>}>
+      <div className="stack">
+        {tiers.map((t, i) => (
+          <div key={i} className="row gap-s">
+            <div className="grow">{i === 0 ? <div className="muted small">Từ 0 đ</div> : <NumInput min={0} value={t.from} onChange={(v) => setT(i, 'from', v)} aria-label={`Mốc ${i + 1} từ doanh thu`} />}</div>
+            <NumInput money={false} suffix="%" min={0} max={100} value={t.rate} onChange={(v) => setT(i, 'rate', v)} style={{ width: 96 }} aria-label={`Tỷ lệ mốc ${i + 1}`} />
+            <Btn small icon="trash" disabled={tiers.length < 2} onClick={() => setTiers((l) => l.filter((_, j) => j !== i))} aria-label={`Xóa mốc ${i + 1}`} />
+          </div>
+        ))}
+        <div><Btn small icon="plus" disabled={tiers.length >= 10} onClick={() => setTiers((l) => [...l, { from: (Number(l[l.length - 1].from) || 0) + 50000000, rate: l[l.length - 1].rate }])}>Thêm mốc</Btn></div>
+        {bad && <div className="small bad">Mốc sau phải lớn hơn mốc trước.</div>}
+        <Field label="Trần quỹ (% lãi đóng góp)"><NumInput money={false} suffix="%" min={0} max={100} value={cap} onChange={setCap} /></Field>
+        {!bad && <div className="small muted">Với doanh thu tháng này {money(revenue)} đ: quỹ theo mốc {money(preview)} đ.</div>}
+      </div>
+    </Modal>
+  );
+}
+const commissionPreview = (tiers, revenue) => tiers.reduce((s, t, i) => s + Math.max(0, Math.min(revenue, tiers[i + 1]?.from ?? revenue) - t.from) * t.rate / 100, 0);
+
 function RevenueBoard({ data, onEdit }) {
   const emps = data.employees.filter((e) => e.active);
   const pct = sharePct(data);
   const cm = data.commission || {};
   const parts = data.revenue_parts || { sales: 0, manual: 0 };
   const skipped = data.orders.filter((o) => o.no_bonus);
+  const [tierEdit, setTierEdit] = useState(false);
   return (
     <div className="stack">
       <div className="kpis kpis-3">
         <div className="kpi key"><span className="kpi-label">Doanh thu chung tháng {Number(data.month.slice(5))}</span><span className="kpi-value">{money(data.team_revenue)}</span><span className="kpi-sub">đơn bán {money(parts.sales)} + nhập tay {money(parts.manual)}</span></div>
         <div className="kpi"><span className="kpi-label">Quỹ hoa hồng</span><span className="kpi-value">{money(cm.paid)}</span>
-          <span className="kpi-sub">bậc thang {money(cm.fund)} · trần {money(cm.cap)}{cm.capped ? ' (chạm trần)' : ''}</span></div>
+          <span className="kpi-sub">theo mốc {money(cm.fund)} · trần {money(cm.cap)}{cm.capped ? ' (chạm trần)' : ''}</span></div>
         <div className="kpi"><span className="kpi-label">Tổng tỷ trọng</span><span className={`kpi-value${pct > 100 ? ' bad' : ''}`}>{pctText(pct)}</span><span className="kpi-sub">{pct > 100 ? 'vượt quá 100%' : 'cộng tỷ trọng của từng người'}</span></div>
       </div>
+      {data.comm_settings && (
+        <section className="card stack-s">
+          <div className="row"><b className="grow">Mốc quỹ hoa hồng</b><Btn small icon="edit" onClick={() => setTierEdit(true)}>Sửa mốc</Btn></div>
+          <Table rows={cm.parts || []} empty="Chưa có mốc" columns={[
+            { key: 'f', label: 'Doanh thu từ', render: (t) => `${money(t.from)} đ` },
+            { key: 't', label: 'Đến', render: (t) => (t.to == null ? 'trở lên' : `${money(t.to)} đ`) },
+            { key: 'r', label: 'Tỷ lệ', align: 'right', render: (t) => pctText(t.rate) },
+            { key: 'b', label: 'Doanh thu trong mốc', align: 'right', render: (t) => (t.base ? money(t.base) : <span className="muted">—</span>) },
+            { key: 'a', label: 'Quỹ', align: 'right', render: (t) => (t.amount ? <b>{money(t.amount)}</b> : <span className="muted">—</span>) },
+          ]} />
+        </section>
+      )}
+      {tierEdit && <TiersForm comm={data.comm_settings} revenue={data.team_revenue || 0} onClose={() => setTierEdit(false)} />}
       <section className="card stack-s">
         <div className="row"><b className="grow">Đơn bán có doanh thu trong tháng</b>
           {skipped.length ? <Pill tone="warn">{skipped.length} đơn không tính thưởng · {money(skipped.reduce((s, o) => s + o.revenue, 0))}</Pill> : null}</div>
@@ -473,7 +518,7 @@ function RevenueBoard({ data, onEdit }) {
             { key: 'p', label: 'Tỷ trọng', render: (e) => <PctCell emp={e} /> },
             { key: 's', label: 'Hoa hồng', align: 'right', render: (e) => <b>{money(e.pay?.commission)}</b> },
           ]} />
-          <div className="small muted">Quỹ = bậc thang trên doanh thu chung, không vượt trần % lãi đóng góp (đặt ở Nhân viên › Thiết lập nhân viên); mỗi người nhận tỷ trọng % của quỹ.</div>
+          <div className="small muted">Quỹ = tổng theo các mốc trên doanh thu chung, không vượt trần % lãi đóng góp; mỗi người nhận tỷ trọng % của quỹ.</div>
         </section>
       </div>
     </div>

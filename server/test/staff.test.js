@@ -1,6 +1,7 @@
 // Kiểm thử: nhân viên, chấm công theo ngày, lương tháng chia theo công, hoa hồng theo tỷ trọng, ăn trưa, bảng lương, báo cáo,
 // lương theo giờ + live + phụ cấp fanpage và hoa hồng bậc thang có trần (dựng lại bảng lương tháng 11/2026 của sổ lương cũ)
 import { freshDb, makeApi, suite, finish, rid, TODAY, daysAgo } from './harness.js';
+import { commissionFund, COMM_DEFAULTS } from '../src/domain/staff.js';
 
 const { G, C, E } = suite();
 freshDb();
@@ -15,7 +16,7 @@ const line = async (ps, code) => (await api.q('paysheet_lines', TH, [['paysheet_
 
 G('Thiết lập');
 // Hoa hồng dạng đơn giản để dễ kiểm: quỹ = 100% doanh thu chung, không trần → mỗi người nhận tỷ trọng % × doanh thu chung
-await api.call('save_staff_settings', { book_id: TH, settings: { std_days: 26, lunch_rate: 30000, comm: { t1: 1e12, t2: 1e12, r1: 100, cap_pct: 100, cogs_pct: 0, ads_pct: 0, damage_pct: 0, other_pct: 0 } } });
+await api.call('save_staff_settings', { book_id: TH, settings: { std_days: 26, lunch_rate: 30000, comm: { tiers: [{ from: 0, rate: 100 }], cap_pct: 100, cogs_pct: 0, ads_pct: 0, damage_pct: 0, other_pct: 0 } } });
 
 G('Hồ sơ và cách tính lương');
 const P = (await api.call('save_product', { book_id: TH, name: 'Bình hút lộc', price1: 150000 })).id;
@@ -121,10 +122,14 @@ C('Cuối ngày: hàng bán theo mặt hàng', eod.products.map((x) => [x.name, 
 G('Lương theo giờ, live, fanpage, hoa hồng bậc thang (bảng lương 11/2026 của sổ lương cũ)');
 const VG = books.find((b) => b.short_name === 'VG').id;
 await api.call('save_staff_settings', { book_id: VG, settings: { std_days: 24, lunch_rate: 25000, live_day_rate: 80000, live_night_rate: 120000,
-  comm: { t1: 100000000, t2: 150000000, r1: 2, r2: 2.5, r3: 3, cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 } } });
+  comm: { tiers: [{ from: 0, rate: 2 }, { from: 100000000, rate: 2.5 }, { from: 150000000, rate: 3 }], cap_pct: 15, cogs_pct: 50, ads_pct: 15, damage_pct: 10, other_pct: 15 } } });
 await api.call('save_staff_settings', { book_id: VG, settings: { lunch_rate: 25000 } });
-C('Lưu một phần thiết lập giữ nguyên hoa hồng và giá live', (await api.call('save_staff_settings', { book_id: VG, settings: { std_days: 24 } })).staff_settings.comm.r2, 2.5);
-await E('Ngưỡng bậc 2 nhỏ hơn bậc 1 bị chặn', () => api.call('save_staff_settings', { book_id: VG, settings: { comm: { t2: 1 } } }), 'Ngưỡng bậc 2');
+C('Lưu một phần thiết lập giữ nguyên hoa hồng và giá live', (await api.call('save_staff_settings', { book_id: VG, settings: { std_days: 24 } })).staff_settings.comm.tiers[1].rate, 2.5);
+await E('Mốc sau không lớn hơn mốc trước bị chặn', () => api.call('save_staff_settings', { book_id: VG, settings: { comm: { tiers: [{ from: 0, rate: 2 }, { from: 5e7, rate: 3 }, { from: 5e7, rate: 4 }] } } }), 'Mốc 3 phải lớn hơn mốc 2');
+await E('Không có mốc nào bị chặn', () => api.call('save_staff_settings', { book_id: VG, settings: { comm: { tiers: [] } } }), 'ít nhất một mốc');
+C('Mốc hoa hồng tùy chỉnh: 4 mốc, doanh thu 200 triệu', (await api.call('save_staff_settings', { book_id: VG, settings: { comm: { tiers: [{ from: 0, rate: 1 }, { from: 5e7, rate: 2 }, { from: 1e8, rate: 3 }, { from: 15e7, rate: 4 }] } } })).staff_settings.comm.tiers.length, 4);
+C('Quỹ theo 4 mốc', commissionFund({ ...COMM_DEFAULTS, tiers: [{ from: 0, rate: 1 }, { from: 5e7, rate: 2 }, { from: 1e8, rate: 3 }, { from: 15e7, rate: 4 }] }, 2e8).fund, 500000 + 1000000 + 1500000 + 2000000);
+await api.call('save_staff_settings', { book_id: VG, settings: { comm: { tiers: COMM_DEFAULTS.tiers } } });
 const TG = await api.call('save_employee', { book_id: VG, name: 'NV theo giờ', email: 'gio@nv.vn',
   pay: { type: 'gio', hourly: 60000, live: true, page: 2000000, share: 40, lunch: false } });
 const TM = await api.call('save_employee', { book_id: VG, name: 'NV theo tháng', email: 'thang@nv.vn', pay: { type: 'ngay_cong', rate: 12000000, share: 30 } });
