@@ -125,29 +125,26 @@ function renderQuotes() {
   el.onclick = onListClick;
 }
 /* ===================== BẢNG GIÁ ĐỒ THỜ (chỉ xem) =====================
-   Đọc thẳng từ Hàng hóa của sổ, chia theo dòng men như ba file bảng giá PDF; cùng tên + kích thước ở hai dòng men xếp chung một hàng hai cột giá.
-   Gõ tìm thì tìm trong cả ba dòng men. */
+   Đọc thẳng từ Hàng hóa của sổ, mỗi dòng men một bảng: giá lẻ (mức giá 1) và giá sỉ (mức giá 2). Tên gọi kèm kích thước.
+   Gõ tìm thì tìm trong cả năm dòng men. PDF: bảng giá lẻ (lam / hoàng thổ in chung hai dòng men) và bảng giá sỉ riêng từng dòng. */
 const PRICE_LINES = [
-  { k: "lam", label: "Men lam & Lam vẽ vàng", pdf: "men-lam-lam-ve-vang.pdf", cols: [["Men lam", "Men lam"], ["Lam vàng kim", "Lam vẽ vàng"]] },
-  { k: "ht", label: "Hoàng thổ & Hoàng thổ vẽ vàng", pdf: "hoang-tho-ve-vang.pdf", cols: [["Hoàng thổ", "Hoàng thổ"], ["Hoàng thổ vẽ vàng", "Hoàng thổ vẽ vàng"]] },
-  { k: "ran", label: "Men rạn", pdf: "men-ran.pdf", cols: [["Men rạn", "Men rạn"]] }
+  { k: "lam", label: "Men lam", glaze: "Men lam", pdf: "men-lam-lam-ve-vang.pdf", pdfSi: "si-men-lam.pdf" },
+  { k: "lam-vang", label: "Lam vẽ vàng", glaze: "Lam vàng kim", pdf: "men-lam-lam-ve-vang.pdf", pdfSi: "si-lam-ve-vang.pdf" },
+  { k: "ht", label: "Hoàng thổ", glaze: "Hoàng thổ", pdf: "hoang-tho-ve-vang.pdf", pdfSi: "si-hoang-tho.pdf" },
+  { k: "ht-vang", label: "Hoàng thổ vẽ vàng", glaze: "Hoàng thổ vẽ vàng", pdf: "hoang-tho-ve-vang.pdf", pdfSi: "si-hoang-tho-ve-vang.pdf" },
+  { k: "ran", label: "Men rạn", glaze: "Men rạn", pdf: "men-ran.pdf", pdfSi: "si-men-ran.pdf" }
 ];
+const plName = p => [p.name, p.size && !norm(p.name).includes(norm(p.size)) ? p.size : ""].filter(Boolean).join(" ");
 function priceLineRows(line, q) {
-  const glazes = line.cols.map(c => norm(c[0])), rows = new Map();
-  for (const p of S.products.values()) {
-    const gi = glazes.indexOf(norm(p.glaze || "")); if (gi < 0 || p.active === false) continue;
-    const key = norm([p.group, p.name, p.size, p.unit].join("|"));
-    const r = rows.get(key) || { group: p.group || "Khác", name: p.name, size: p.size || "", unit: p.unit || "", codes: [], prices: [], ord: Infinity, first: p.code };
-    r.codes[gi] = p.code; r.prices[gi] = p.price; r.ord = Math.min(r.ord, p.ord ?? Infinity); if (p.code < r.first) r.first = p.code;
-    rows.set(key, r);
-  }
-  return [...rows.values()].filter(r => !q || norm([r.group, r.name, r.size, ...r.codes].join(" ")).includes(q))
-    .sort((a, b) => (a.ord - b.ord) || a.first.localeCompare(b.first, "vi", { numeric: true }));
+  const g = norm(line.glaze);
+  return [...S.products.values()].filter(p => p.active !== false && norm(p.glaze || "") === g && (!q || norm([p.group, plName(p), p.code].join(" ")).includes(q)))
+    .sort((a, b) => ((a.ord ?? Infinity) - (b.ord ?? Infinity)) || a.code.localeCompare(b.code, "vi", { numeric: true }));
 }
 function priceLineTable(line, rows) {
-  const groups = new Map(); rows.forEach(r => { if (!groups.has(r.group)) groups.set(r.group, []); groups.get(r.group).push(r); });
-  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:130px">Mã SP</th><th>Tên sản phẩm</th><th>Kích thước</th><th>ĐVT</th>${line.cols.map(c => `<th class="r">${c[1]}</th>`).join("")}</tr></thead><tbody>
-    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="${4 + line.cols.length}">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num">${r.codes.filter(Boolean).map(esc).join(" / ")}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.size)}</td><td>${esc(r.unit)}</td>${line.cols.map((c, i) => `<td class="r"><b>${r.prices[i] == null ? '<span class="muted">—</span>' : money(r.prices[i])}</b></td>`).join("")}</tr>`).join("")}`).join("")}
+  const groups = new Map(); rows.forEach(r => { const k = r.group || "Khác"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  const pr = v => v == null ? '<span class="muted">—</span>' : money(v);
+  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:150px">Giá lẻ</th><th class="r" style="width:150px">Giá sỉ</th></tr></thead><tbody>
+    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="5">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num">${esc(r.code)}</td><td><b>${esc(plName(r))}</b></td><td>${esc(r.unit || "")}</td><td class="r"><b>${pr(r.price)}</b></td><td class="r">${pr(r.wholesale)}</td></tr>`).join("")}`).join("")}
   </tbody></table></div>`;
 }
 function renderPriceList() {
@@ -157,8 +154,8 @@ function renderPriceList() {
   const parts = lines.map(l => ({ l, rows: priceLineRows(l, q) })).filter(x => !q || x.rows.length);
   el.innerHTML = `<div class="cat-tabs">${PRICE_LINES.map(l => `<button type="button" class="chip-btn${!q && S.plLine === l.k ? " on" : ""}" data-pl="${l.k}">${l.label}</button>`).join("")}</div>
     <div class="panel sel-bar"><input class="inp sel-q pl-q" type="search" id="pl-q" placeholder="Tìm tên sản phẩm, kích thước, mã…" value="${esc(S.plQ || "")}">
-      <span class="muted grow">${q ? `Tìm trong cả ba dòng men: ${parts.reduce((s, x) => s + x.rows.length, 0)} sản phẩm` : "Giá lấy từ Hàng hóa của sổ, sửa giá ở Hàng hóa."}</span>
-      ${PRICE_LINES.map(l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF ${l.label}</a>`).join("")}</div>
+      <span class="muted grow">${q ? `Tìm trong cả năm dòng men: ${parts.reduce((s, x) => s + x.rows.length, 0)} sản phẩm` : "Giá lấy từ Hàng hóa của sổ, sửa giá ở Hàng hóa."}</span>
+      ${q ? "" : (l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF giá lẻ</a><a class="btn sm" href="./bang-gia-do-tho/${l.pdfSi}" target="_blank" rel="noopener">PDF giá sỉ ${l.label}</a>`)(PRICE_LINES.find(l => l.k === S.plLine))}</div>
     ${parts.length ? parts.map(x => `${q ? `<h3 class="pl-line">${x.l.label}</h3>` : ""}${x.rows.length ? priceLineTable(x.l, x.rows) : '<div class="panel empty">Chưa có sản phẩm của dòng men này trong Hàng hóa.</div>'}`).join("") : '<div class="panel empty">Không có sản phẩm khớp tìm kiếm.</div>'}`;
   $("#pl-q").oninput = debounce(e => { S.plQ = e.target.value; renderPriceList(); const i = $("#pl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200);
   el.onclick = e => { const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };

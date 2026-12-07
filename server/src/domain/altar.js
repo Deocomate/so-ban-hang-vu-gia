@@ -46,10 +46,10 @@ function defaultView(p) {
   return { group: p.category || '', name: m ? m[1] : p.name, pattern: p.pattern || '', size: m ? m[2] : p.size || '', note: p.note || '' };
 }
 const asAltar = (p, view) => ({
-  code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null,
+  code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null, wholesale: p.price2 > 0 ? p.price2 : null,
   active: !!p.active, ord: view?.ord ?? null, image: view?.image ?? null, createdAt: p.created_at, updatedAt: p.updated_at,
 });
-const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, active, note, created_at, updated_at`;
+const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, price2, active, note, created_at, updated_at`;
 function altarProducts(book) {
   const views = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'products'`, book).map((r) => [r.k.toLowerCase(), JSON.parse(r.v)]));
   return all(`select ${PRODUCT_COLS} from products where book_id = ? and product_type <> 'dich_vu' order by sku`, book)
