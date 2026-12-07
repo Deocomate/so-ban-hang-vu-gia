@@ -18,8 +18,9 @@ import { SignatureLibrary, SignLayers, SIGN_DRAG } from '../components/Signature
 
 // Thẻ xếp theo trình tự công việc: bán hàng → đóng & giao hàng → đối chiếu sau giao
 const TYPES_FOR = { quote: ['bao_gia'], contract: ['de_nghi_tam_ung', 'doi_chieu_sl', 'doi_chieu_tt', 'de_nghi_tt'],
-  order: ['hoa_don', 'don_dat_hang', 'yeu_cau_vat', 'phieu_dong_hang', 'bien_ban', 'phieu_xuat_kho', 'hd_van_chuyen', 'cn_xuat_xuong', 'doi_chieu_tt', 'doi_chieu_sl'],
-  delivery: ['hoa_don', 'yeu_cau_vat', 'phieu_dong_hang', 'bien_ban', 'phieu_xuat_kho', 'hd_van_chuyen', 'cn_xuat_xuong'], payment: ['phieu_thu'],
+  // Sổ Vũ Gia chỉ dùng hóa đơn bán hàng, đơn đặt hàng và phiếu đóng hàng
+  order: ['hoa_don', 'don_dat_hang', 'phieu_dong_hang'],
+  delivery: ['hoa_don', 'phieu_dong_hang'], payment: ['phieu_thu'],
   invoices: ['doi_chieu_tt', 'doi_chieu_sl'] };
 // Giai đoạn của từng loại chứng từ: thẻ khác giai đoạn được tách bằng một vạch ngăn
 const TAB_STAGE = { hoa_don: 'ban', don_dat_hang: 'ban', yeu_cau_vat: 'ban', bao_gia: 'ban', phieu_thu: 'thu', phieu_dong_hang: 'giao', bien_ban: 'giao', phieu_xuat_kho: 'giao', hd_van_chuyen: 'giao',
@@ -590,7 +591,7 @@ export function DocDialog({ kind, id, keys, type: type0, pay, page, onClose }) {
       {types.length > 1 && <Tabs value={type} onChange={setType} tabs={tabTypes.map((t, i) => ({ value: t, label: DOC_TYPES[t].label, gap: i > 0 && TAB_STAGE[t] !== TAB_STAGE[tabTypes[i - 1]], title: STAGE_LABEL[TAB_STAGE[t]] }))} />}
       <div className="doc-alerts">
         <ErrorBox error={err || doc?.error} />
-        {company && <VatReminder orderId={data.o.id} onShowRequest={type === 'yeu_cau_vat' ? null : () => setType('yeu_cau_vat')} />}
+        {company && <VatReminder orderId={data.o.id} onShowRequest={type === 'yeu_cau_vat' || !types.includes('yeu_cau_vat') ? null : () => setType('yeu_cau_vat')} />}
       </div>
       {remindVat && <VatReminderPopup orderId={data?.o?.id} onShowRequest={() => setType('yeu_cau_vat')} onClose={() => setRemindVat(false)} />}
       {!data ? !err && <Loading /> : (

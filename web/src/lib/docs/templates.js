@@ -206,7 +206,7 @@ const BUILDERS = {
       + P(`Khách hàng: ${B('{Ben_Nhan_Hang}')}`, s) + P(`Ngày đóng hàng: ${B('{Ngay_Chung_Tu}')}`, `${s}; margin-bottom:10pt`)
       + table([36, '*', 60, 64], [
         [th('STT'), th('TÊN SẢN PHẨM VÀ QUY CÁCH', 'text-align:left'), th('ĐVT'), th('SỐ LƯỢNG')],
-        [C('{STT}'), L(P(`<span style="font-size:13pt">${B('{Ten_Hang}')}</span>`) + P(muted('{Mau_Sac}')) + P(muted(I('{Ghi_Chu_Hang}')))), C('{Don_Vi_Tinh_Thuong}'), C(B('{So_Luong}'))],
+        [C('{STT}'), L(P(B('{Ten_Hang}')) + P(muted('{Mau_Sac}'), 'font-size:11pt') + P(muted(I('{Ghi_Chu_Hang}')), 'font-size:10.5pt')), C('{Don_Vi_Tinh_Thuong}'), C(B('{So_Luong}'))],
       ], { size: 12 })
       + table(['*', 150, 110], [['', { h: `${B('TỔNG SỐ LƯỢNG')}<br>${muted('{So_Dong_Hang} dòng sản phẩm')}`, st: 'vertical-align:middle' },
         { h: `<span style="font-size:20pt; color:#92431E">${B('{Tong_So_Luong} SP')}</span>`, pst: right, st: 'vertical-align:middle' }]], { border: false, size: 12, mt: 10 });
@@ -532,7 +532,12 @@ export function renderTemplate(html, vals) {
 }
 // Trong một dòng hàng: chỉ ẩn các đoạn (ghi chú dòng trống), không ẩn cả dòng
 function hideEmptyIn(row, get) {
-  for (const el of row.querySelectorAll(BLOCKS)) { const ks = tokensIn(el); if (ks.length && ks.every((k) => isEmptyVal(get(k)))) el.innerHTML = ''; }
+  for (const el of row.querySelectorAll(BLOCKS)) {
+    const ks = tokensIn(el); if (!ks.length || !ks.every((k) => isEmptyVal(get(k)))) continue;
+    el.innerHTML = '';
+    // Ô còn chữ khác (tên hàng…): bỏ hẳn đoạn trống để dòng không cao thêm một hàng trắng
+    if (el.closest('td,th')?.textContent.trim()) el.remove();
+  }
 }
 
 // Kiểm tra tên biến lạ trong mẫu (gõ sai tên) — trả về danh sách tên không có trong danh mục

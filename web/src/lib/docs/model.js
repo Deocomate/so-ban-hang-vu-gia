@@ -68,9 +68,11 @@ export function docSettings(book, settings) {
   const d = settings?.docs || {};
   const profiles = Array.isArray(d.profiles) && d.profiles.length ? d.profiles : [profileFromBook(book, settings)];
   const types = {};
+  // Sổ Vũ Gia: chứng từ mặc định đứng tên hộ kinh doanh Mai Hiếu (vẫn chọn lại được trên từng chứng từ)
+  const fallback = (profiles.find((p) => p.id === 'mai_hieu') || profiles[0]).id;
   for (const [k, t] of Object.entries(DOC_TYPES)) {
     const u = (d.types || {})[k] || {};
-    types[k] = { profile: profiles.some((p) => p.id === u.profile) ? u.profile : profiles[0].id, sep: u.sep || t.sep, show_price: u.show_price !== false,
+    types[k] = { profile: profiles.some((p) => p.id === u.profile) ? u.profile : fallback, sep: u.sep || t.sep, show_price: u.show_price !== false,
       show_form: u.show_form !== false, text: u.text ?? null };
   }
   // Một phông chữ cho mọi chứng từ: mặc định Times New Roman (Tinos). Arial chỉ khi đã chọn lại ở cài đặt mới (font_set).
@@ -89,7 +91,7 @@ export const HEADER_FIELDS = [['name', 'Tên in đầu trang'], ['legal_name', '
 export const headerKey = (type, k) => `hdr_${type}_${k}`;
 // Đơn vị đứng tên: chọn riêng trên chứng từ (info) nếu có, không thì theo cài đặt của loại chứng từ; kèm phần đầu trang đã sửa
 export function profileFor(ds, type, info) {
-  const p = ds.profiles.find((x) => x.id === (info?.[`profile_${type}`] || ds.types[type].profile)) || ds.profiles[0];
+  const p = ds.profiles.find((x) => x.id === (info?.[`profile_${type}`] || ds.types[type].profile)) || ds.profiles.find((x) => x.id === 'mai_hieu') || ds.profiles[0];
   if (!info) return p;
   const o = {};
   for (const [k] of [...HEADER_FIELDS, ['logo']]) { const v = info[headerKey(type, k)]; if (v) o[k] = String(v).trim() === '-' ? '' : v; }
