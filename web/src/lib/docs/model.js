@@ -19,7 +19,7 @@ export const DOC_TYPES = {
   bao_gia: { label: 'Báo giá', from: ['quote'], font: 'Arimo', sep: '.' },
   yeu_cau_vat: { label: 'Yêu cầu xuất hóa đơn VAT', from: ['order', 'delivery'], font: 'Tinos', sep: '.' },
   cn_xuat_xuong: { label: 'Giấy chứng nhận xuất xưởng', from: ['order', 'delivery'], font: 'Tinos', sep: '.' },
-  phieu_dong_hang: { label: 'Phiếu đóng hàng', from: ['order', 'delivery'], font: 'Tinos', sep: '.' },
+  phieu_dong_hang: { label: 'Phiếu đóng hàng', from: ['order', 'delivery'], font: 'Arimo', sep: '.' },
 };
 
 export const DEFAULT_TEXTS = {

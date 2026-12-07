@@ -52,14 +52,14 @@ export const TOKEN_GROUPS = [
     T('Dieu_Khoan_Cuoi_Van_Chuyen', 'Điều IV (hợp đồng vận chuyển)', 'Cam kết của hai bên, số bản hợp đồng'),
   ] },
   { id: 'hang_hoa', label: 'Hàng hóa (từng dòng)', icon: 'box', item: true, tokens: [
-    T('STT', 'STT', 'Số thứ tự dòng hàng'), T('Ma_Hang', 'Mã hàng'), T('Ten_Hang', 'Tên hàng'), T('Ghi_Chu_Hang', 'Ghi chú dòng hàng'),
+    T('STT', 'STT', 'Số thứ tự dòng hàng'), T('Ma_Hang', 'Mã hàng'), T('Ten_Hang', 'Tên hàng'), T('Ghi_Chu_Hang', 'Ghi chú dòng hàng'), T('Mau_Sac', 'Màu sắc / men', '"Men lam" — theo Hàng hóa'),
     T('Quy_Cach', 'Quy cách đóng gói', '"4 hộp x 140 viên + 40 viên"'), T('Quy_Cach_Ghi_Chu', 'Quy cách + ghi chú', 'Quy cách và ghi chú dòng hàng, mỗi ý một dòng'),
     T('So_Luong', 'Số lượng'), T('Don_Vi_Tinh', 'Đơn vị tính'), T('Don_Vi_Tinh_Thuong', 'Đơn vị tính (chữ thường)'),
     T('Don_Gia', 'Đơn giá', 'Đơn giá sau chiết khấu dòng'), T('Thanh_Tien', 'Thành tiền'), T('So_Hop', 'Số hộp của dòng'),
     T('Kg_Moi_Hop', 'Kg mỗi hộp'), T('Trong_Luong', 'Trọng lượng dòng (kg)'),
   ] },
   { id: 'tong', label: 'Tổng & thanh toán', icon: 'cash', tokens: [
-    T('Tong_So_Luong', 'Tổng số lượng'), T('Tong_So_Hop', 'Tổng số hộp'), T('Don_Vi_Dong_Goi', 'Đơn vị đóng gói', '"hộp", "thùng" hoặc "kiện"'),
+    T('Tong_So_Luong', 'Tổng số lượng'), T('So_Dong_Hang', 'Số dòng hàng'), T('Tong_So_Hop', 'Tổng số hộp'), T('Don_Vi_Dong_Goi', 'Đơn vị đóng gói', '"hộp", "thùng" hoặc "kiện"'),
     T('Tong_Trong_Luong', 'Tổng trọng lượng', '"1,234.5 kg" (trống nếu chưa khai)'), T('Tong_Trong_Luong_So', 'Tổng trọng lượng (số)'),
     T('Ghi_Chu_Trong_Luong', 'Ghi chú trọng lượng', '"(chưa gồm 2 mặt hàng chưa khai trọng lượng)"'),
     T('Tong_Trong_Luong_Kem', 'Kèm tổng trọng lượng', '" · Tổng trọng lượng: … kg" — dùng nối sau dòng tổng'),
@@ -224,7 +224,7 @@ export function tokenValues(type, data, ds, info, sep = ',') {
   const g = goodsLines(type, data);
   g.forEach((l, i) => {
     const p = data.prods[l.product_id] || {}; const per = weightPerUnit(p) * (Number(p.units_per_pack) || 0);
-    items.push({ STT: String(i + 1), Ma_Hang: l.sku || '', Ten_Hang: l.name || '', Ghi_Chu_Hang: l.note || '', Quy_Cach: l.pack || '', Quy_Cach_Ghi_Chu: l.sub || '',
+    items.push({ STT: String(i + 1), Ma_Hang: l.sku || '', Ten_Hang: l.name || '', Ghi_Chu_Hang: l.note || '', Mau_Sac: p.color || '', Quy_Cach: l.pack || '', Quy_Cach_Ghi_Chu: l.sub || '',
       So_Luong: N(l.qty), Don_Vi_Tinh: l.unit || '', Don_Vi_Tinh_Thuong: String(l.unit || '').toLowerCase(), Don_Gia: N(l.price), Thanh_Tien: N(l.total),
       So_Hop: l.boxes ? N(l.boxes) : '', Kg_Moi_Hop: per ? N(Math.round(per * 10) / 10) : '', Trong_Luong: l.kg ? N(Math.round(l.kg * 10) / 10) : '' });
   });
@@ -242,7 +242,7 @@ export function tokenValues(type, data, ds, info, sep = ',') {
     ...transportValues(info, dt),
     Don_Vi_Mua_Hang: info.cert_buyer || '', Dia_Chi_Don_Vi_Mua: info.cert_address || '', Du_An: info.cert_project || '', Dia_Diem_Du_An: info.cert_site || '', Ket_Luan_Xuat_Xuong: info.cert_result || '',
     Ly_Do_Xuat: `Xuất bán theo đơn hàng ${o.code}${data.d ? `, phiếu giao ${data.d.code}` : ''}`,
-    Tong_So_Luong: N(g.reduce((s, l) => s + l.qty, 0)), Tong_So_Hop: info.box_total || '0',
+    Tong_So_Luong: N(g.reduce((s, l) => s + l.qty, 0)), So_Dong_Hang: N(g.length), Tong_So_Hop: info.box_total || '0',
     Don_Vi_Dong_Goi: type === 'hd_van_chuyen' ? (g.find((l) => l.packUnit)?.packUnit || 'hộp') : packLabel(g),
     Tong_Trong_Luong: tk.kg > 0 ? fmtKg(tk.kg, sep) : '', Tong_Trong_Luong_So: N(Math.round(tk.kg * 10) / 10),
     Ghi_Chu_Trong_Luong: tk.kg > 0 && tk.missing ? ` (chưa gồm ${tk.missing} mặt hàng chưa khai trọng lượng)` : '',

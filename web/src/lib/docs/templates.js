@@ -196,17 +196,20 @@ const BUILDERS = {
       + lines(String(textOf(ds, 'bien_ban', 'handover_closing') || '').split('\n').filter(Boolean).join('\n'), 'font-size:11pt; margin-top:4pt; line-height:1.35')
       + sign([{ title: 'ĐẠI DIỆN BÊN GIAO', name: '{Dai_Dien_Ben_Giao}' }, { title: 'LÁI XE', name: '{Lai_Xe}' }, { title: 'ĐẠI DIỆN BÊN NHẬN' }], { size: 11, space: 4, mt: 24 });
   },
-  // Phiếu đóng hàng (cho kho): tiêu đề, khách hàng, ngày đóng hàng và bảng hàng kèm quy cách đóng gói, tổng số hộp
+  // Phiếu đóng hàng (cho kho, không giá) theo kiểu phiếu chuẩn bị hàng đồ thờ: đầu bảng nâu, tên hàng đậm, dưới là màu men và ghi chú;
+  // cuối phiếu tổng số lượng sản phẩm và số dòng
   phieu_dong_hang() {
     const s = 'font-size:12pt; margin-top:3pt';
-    return P(`<span style="font-size:18pt">${B('PHIẾU ĐÓNG HÀNG')}</span>`, `${center}; margin-bottom:12pt`)
+    const th = (l, al = center) => ({ h: B(l), pst: al, st: 'vertical-align:middle; background:#92431E; color:#FFFFFF' });
+    const muted = (t) => `<span style="color:#6E5D52">${t}</span>`;
+    return P(`<span style="font-size:18pt; color:#92431E">${B('PHIẾU ĐÓNG HÀNG')}</span>`, `${center}; margin-bottom:12pt`)
       + P(`Khách hàng: ${B('{Ben_Nhan_Hang}')}`, s) + P(`Ngày đóng hàng: ${B('{Ngay_Chung_Tu}')}`, `${s}; margin-bottom:10pt`)
-      + table([36, '*', 70, 46, 150], [
-        head(['STT', 'Tên hàng hoá', 'Số lượng', 'ĐVT', 'Quy cách đóng gói']),
-        // Quy cách đã có cột riêng: dưới tên hàng chỉ ghi chú của dòng hàng (không lặp quy cách)
-        [C('{STT}'), L(`{Ten_Hang}<br>${I('{Ghi_Chu_Hang}')}`), C('{So_Luong}'), C('{Don_Vi_Tinh_Thuong}'), C('{Quy_Cach}')],
-        ['', { h: '', span: 3 }, C(B('Tổng cộng: {Tong_So_Hop} {Don_Vi_Dong_Goi}'))],
-      ], { size: 11.5 });
+      + table([36, '*', 60, 64], [
+        [th('STT'), th('TÊN SẢN PHẨM VÀ QUY CÁCH', 'text-align:left'), th('ĐVT'), th('SỐ LƯỢNG')],
+        [C('{STT}'), L(P(`<span style="font-size:13pt">${B('{Ten_Hang}')}</span>`) + P(muted('{Mau_Sac}')) + P(muted(I('{Ghi_Chu_Hang}')))), C('{Don_Vi_Tinh_Thuong}'), C(B('{So_Luong}'))],
+      ], { size: 12 })
+      + table(['*', 150, 110], [['', { h: `${B('TỔNG SỐ LƯỢNG')}<br>${muted('{So_Dong_Hang} dòng sản phẩm')}`, st: 'vertical-align:middle' },
+        { h: `<span style="font-size:20pt; color:#92431E">${B('{Tong_So_Luong} SP')}</span>`, pst: right, st: 'vertical-align:middle' }]], { border: false, size: 12, mt: 10 });
   },
   // Phiếu yêu cầu xuất hóa đơn GTGT: đủ các mục như trên hóa đơn VAT để kế toán gõ lại vào phần mềm hóa đơn điện tử
   yeu_cau_vat() {
