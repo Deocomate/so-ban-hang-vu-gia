@@ -123,7 +123,8 @@ async function refreshShared() {
   if (!S.dbOK || Date.now() - (S.loadedAt || 0) < 20000 || (S.pe && S.pe.dirty.size)) return false;
   try { await loadAll(true); return true; } catch { return false; }
 }
-const VIEW_KEYS = ["builder", "quotes", "templates", "prices", "data"];
+/* Chỉ còn Tạo bộ và Mẫu; báo giá ban thờ xem ở Đơn hàng → Báo giá của sổ, giá sửa ở Hàng hóa */
+const VIEW_KEYS = ["builder", "templates"];
 async function boot() {
   try {
     await loadAll();
@@ -135,9 +136,10 @@ async function boot() {
   renderBnav();
   bindGlobal();
   let v = location.hash.slice(1);
+  const openQ = /^open=/.test(v) ? decodeURIComponent(v.slice(5)) : "";
   if (!VIEW_KEYS.includes(v)) { try { v = localStorage.getItem("gvg_view") || "builder"; } catch { v = "builder"; } }
-  if (!S.products.size && CAN.prices) v = "prices";
   show(v, true);
+  if (openQ) openRecord(openQ);
   updateStoreChip();
 }
 /* Nhãn góc phải: nơi lưu + nhắc sao lưu khi đã lâu chưa sao lưu */
@@ -148,6 +150,7 @@ function backupAge() {
 function backupDue() { const a = backupAge(); return (S.products.size || S.records.size) && (a == null || a >= 7); }
 function updateStoreChip() {
   const chip = $("#store-chip"), a = backupAge();
+  if (!chip) return;
   chip.classList.toggle("bad", !S.dbOK);
   chip.classList.toggle("warn", S.dbOK && !!backupDue());
   $("#store-chip-text").textContent = !S.dbOK ? "Mất kết nối máy chủ" : a == null ? "Chưa sao lưu" : a === 0 ? "Đã sao lưu hôm nay" : `Sao lưu ${a} ngày trước`;
@@ -159,12 +162,11 @@ const VIEW_TITLES = { builder: "Tạo bộ ban thờ", quotes: "Báo giá khách
 /* Thanh mục dưới đáy màn hình điện thoại (CSS ẩn trên máy tính) */
 function renderBnav() {
   const it = (v, icon, text) => `<button type="button" class="bn" data-view="${v}" aria-selected="false">${icon}<span>${text}</span></button>`;
-  $("#bnav").innerHTML = it("builder", ICON.set, "Tạo bộ") + it("quotes", ICON.doc, "Báo giá") + it("templates", ICON.grid, "Mẫu") + it("prices", ICON.tag, "Bảng giá")
+  $("#bnav").innerHTML = it("builder", ICON.set, "Tạo bộ") + it("templates", ICON.grid, "Mẫu")
     + `<button type="button" class="bn" id="bnav-more" aria-selected="false">${ICON.more}<span>Thêm</span></button>`;
 }
 function openMoreSheet() {
   actionSheet("Thêm", [
-    CAN.owner && { text: "Sao lưu & dữ liệu", sub: $("#store-chip-text").textContent, icon: ICON.save, run: () => show("data") },
     EMBEDDED && { text: "Chức năng khác của sổ", sub: "Đơn hàng, khách hàng, kho, sổ quỹ…", icon: ICON.grid, run: () => toShell({ type: "altar-menu" }) }
   ]);
 }
@@ -181,7 +183,7 @@ async function leaveGuard(target) {
   return true;
 }
 async function show(v, force) {
-  if (!VIEWS[v] || (v === "data" && !CAN.owner)) v = "builder";
+  if (!VIEW_KEYS.includes(v)) v = "builder";
   if (!force && v === S.view) { VIEWS[v](); return; }
   if (!force && !(await leaveGuard(v))) return;
   S.view = v;
@@ -204,7 +206,7 @@ function bindGlobal() {
     $$("details.menu[open]").forEach(m => { if (!m.contains(e.target)) m.open = false; });
   });
   // Trang sổ bán hàng bao ngoài chọn mục trên menu của sổ (Đồ thờ → Báo giá đồ thờ…)
-  window.addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "altar-show") show(e.data.view); });
+  window.addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "altar-show") show(e.data.view); else if (e.origin === location.origin && e.data?.type === "altar-open") openRecord(e.data.id); });
   // Quay lại tab sau khi làm việc khác: lấy dữ liệu mới nhất người khác vừa lưu
   document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.view !== "builder" && (await refreshShared())) VIEWS[S.view](); });
   window.addEventListener("beforeunload", e => {

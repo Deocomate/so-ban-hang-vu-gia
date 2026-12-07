@@ -96,7 +96,7 @@ function cardState(b) {
 }
 function renderCatList() {
   const box = $("#cat-list"); if (!box) return;
-  if (!S.products.size) { box.innerHTML = `<div class="empty">Chưa có bảng giá.<br><button class="btn sm" data-view="prices" data-go="1" style="margin-top:8px">Nhập bảng giá Excel</button></div>`; return; }
+  if (!S.products.size) { box.innerHTML = `<div class="empty">Chưa có sản phẩm đồ thờ.<br>Thêm sản phẩm ở <b>Hàng hóa</b> của sổ.</div>`; return; }
   const q = norm(S.cat.q);
   const all = catalogBases();
   S.catBases = new Map(all.map(b => [b.key, b]));

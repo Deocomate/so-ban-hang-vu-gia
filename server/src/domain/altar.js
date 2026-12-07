@@ -206,3 +206,28 @@ export function altar_tx(p) {
   }
   return { ok: true, stamps };
 }
+
+// Danh sách báo giá đồ thờ cho trang Đơn hàng → Báo giá (nằm chung với báo giá ngói / gốm). Tổng tiền tính như giao diện đồ thờ:
+// đơn giá theo Hàng hóa hiện tại, trừ dòng đã sửa giá tay; giảm giá theo % hoặc số tiền, cộng phí vận chuyển / lắp đặt / khác.
+export function altar_quotes(p) {
+  const b = p.book_id;
+  requirePerm(b, 'xem_do_tho');
+  const price = new Map(altarProducts(b).map((x) => [x.code, x.price]));
+  return all(`select v from altar_docs where book_id = ? and store = 'records'`, b).map((d) => JSON.parse(d.v)).filter((r) => r.kind === 'quote').map((r) => {
+    let subtotal = 0, missing = 0, count = 0;
+    for (const l of r.items || []) {
+      const q = Number.isInteger(l.qty) && l.qty > 0 ? l.qty : 0;
+      const v = !l.manual && price.has(l.code) ? price.get(l.code) : l.price;
+      count += q;
+      if (v == null) missing++; else subtotal += v * q;
+    }
+    const disc = r.discount || {};
+    let discount = disc.mode === 'percent' ? Math.round(subtotal * Math.min(Math.max(Number(disc.value) || 0, 0), 100) / 100)
+      : disc.mode === 'amount' ? Math.max(0, Math.round(Number(disc.value) || 0)) : 0;
+    discount = Math.min(discount, subtotal);
+    const total = subtotal - discount + (r.shipping || 0) + (r.install || 0) + (r.otherFee || 0);
+    return { id: r.id, code: r.quoteCode || '', quote_date: r.quoteDate || (r.createdAt || '').slice(0, 10), customer_name: r.customer?.name || '',
+      phone: r.customer?.phone || '', address: r.customer?.address || '', name: r.name || '', lines: (r.items || []).length, count, total, missing,
+      valid_until: r.validUntil || '', created_at: r.createdAt || '' };
+  });
+}

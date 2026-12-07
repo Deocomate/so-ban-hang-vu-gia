@@ -107,4 +107,7 @@ C('Khôi phục giữ người lập trong file', data.records[0].createdBy.name
 C('Khôi phục không xóa nháp của người khác', (await load(sale)).kv.find((x) => x.k === 'draft').v.draft.name, 'nháp của bán hàng');
 C('Khôi phục xóa ảnh cũ', await api.as(owner).call('altar_image', { book_id: VG, id: 'img_1' }), null);
 
+const aq = await api.as(sale).call('altar_quotes', { book_id: VG });
+C('Danh sách báo giá đồ thờ cho trang Báo giá: tính tổng theo giá Hàng hóa', aq.map((x) => [x.id, x.code, x.total, x.count]), [['q_9', 'BG261201-001', 25000000, 1]]);
+
 finish('Báo giá đồ thờ');

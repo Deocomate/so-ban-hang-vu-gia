@@ -1,7 +1,7 @@
 // Báo giá: phân hệ độc lập. Chỉ khi bấm "Chuyển sang đơn" mới sao chép khách và dòng hàng sang màn tạo đơn.
 // Màn lập báo giá toàn màn hình giống màn tạo hóa đơn: ô tìm hàng ở trên, dòng hàng theo nhóm bên trái, khách và tổng tiền bên phải.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp, useQ, useAction } from '../lib/store.jsx';
+import { useApp, useQ, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, match, norm, todayVN, searchRank, specText } from '../lib/format.js';
 import { ProductSearch } from './OrderPos.jsx';
 import { useProducts, useCustomers, priceOf, usePriceBooks, booksFor, autoBookFor, priceSourceOptions, parsePriceSource, priceSourceValue, levelTier, priceChoices } from '../lib/lookups.js';
@@ -22,28 +22,42 @@ const specOf = (p) => specText([p.size, p.weight_per_unit ? `${fq(p.weight_per_u
 // Số lượng = khối lượng × định mức − phần diềm trừ đi
 const autoQty = (l) => (l.measure && l.norm ? Math.round(Number(l.measure) * Number(l.norm) - (Number(l.deduct) || 0)) : l.qty);
 
-export function QuotesPage() {
+export function QuotesPage({ go }) {
   const { open, can } = useApp();
   const q = useQ('quotes', [], 'created_at desc', 2000);
+  // Báo giá ban thờ (soạn ở Đồ thờ) nằm chung danh sách; bấm Mở để sửa / in ở trang Đồ thờ
+  const aq = useRpcData('altar_quotes', {}, can('xem_do_tho'));
   const [search, setSearch] = useState(''); const [st, setSt] = useState('');
   const time = useTimeFilter('month');
-  const all = useMemo(() => (q.data || []).filter((x) => time.inRange(x.quote_date)), [q.data, time.time]);
-  const rows = useMemo(() => all.filter((x) => (!st || x.status === st) && match(`${x.code} ${x.customer_name} ${x.site || ''}`, search)), [all, st, search]);
+  const all = useMemo(() => [...(q.data || []), ...(aq.data || []).map((x) => ({ ...x, id: 'altar:' + x.id, altar_id: x.id, template: 'altar', site: x.address }))]
+    .filter((x) => time.inRange(x.quote_date)).sort((a, b) => String(b.quote_date || '').localeCompare(String(a.quote_date || '')) || String(b.created_at || '').localeCompare(String(a.created_at || ''))), [q.data, aq.data, time.time]);
+  const rows = useMemo(() => all.filter((x) => (!st || (st === 'altar' ? !!x.altar_id : x.status === st)) && match(`${x.code} ${x.customer_name} ${x.site || ''} ${x.phone || ''} ${x.name || ''}`, search)), [all, st, search]);
   return (
     <ListPage title="Báo giá"
-      filters={<><TimeFilter filter={time} /><FilterBox title="Trạng thái"><RadioList value={st} onChange={setSt} options={[{ value: '', label: 'Tất cả', count: all.length }, ...Object.entries(STATUS).map(([value, [label]]) => ({ value, label, count: all.filter((x) => x.status === value).length }))]} /></FilterBox></>}
+      filters={<><TimeFilter filter={time} /><FilterBox title="Trạng thái"><RadioList value={st} onChange={setSt} options={[{ value: '', label: 'Tất cả', count: all.length }, ...(aq.data?.length ? [{ value: 'altar', label: 'Báo giá ban thờ', count: all.filter((x) => x.altar_id).length }] : []), ...Object.entries(STATUS).map(([value, [label]]) => ({ value, label, count: all.filter((x) => x.status === value).length }))]} /></FilterBox></>}
       search={<Search value={search} onChange={setSearch} placeholder="Tìm mã, khách, công trình…" />}
       actions={can('ban_hang') && <Btn kind="primary" icon="plus" onClick={() => open('quote-form', {})}>Tạo báo giá</Btn>}>
-      <ErrorBox error={q.error} />
-      <Table rows={q.data ? rows : null} empty="Chưa có báo giá" expand={(x, close) => <QuoteDetail id={x.id} onClose={close} />} columns={[
+      <ErrorBox error={q.error || aq.error} />
+      <Table rows={q.data ? rows : null} empty="Chưa có báo giá" expand={(x, close) => (x.altar_id ? <AltarQuoteDetail x={x} go={go} /> : <QuoteDetail id={x.id} onClose={close} />)} columns={[
         { key: 'c', label: 'Báo giá', render: (x) => <><b>{x.code}</b><div className="cell-sub">{dmy(x.quote_date)}</div></> },
         { key: 'k', label: 'Khách hàng', render: (x) => <><div>{x.customer_name}</div><div className="cell-sub">{x.site || ''}</div></> },
-        { key: 't', label: 'Mẫu', render: (x) => (x.template === 'mosaic' ? 'Tranh mosaic' : 'Ngói / gốm') },
-        { key: 'v', label: 'Tổng thanh toán', align: 'right', render: (x) => money(x.total) },
-        { key: 's', label: 'Trạng thái', render: (x) => <div className="row gap-s"><QStatus v={x.status} />{x.status === 'da_gui' && x.age_days > 3 && <Pill tone="warn">cần chăm sóc</Pill>}</div> },
+        { key: 't', label: 'Mẫu', render: (x) => (x.altar_id ? <>Ban thờ<div className="cell-sub">{x.name}</div></> : x.template === 'mosaic' ? 'Tranh mosaic' : 'Ngói / gốm') },
+        { key: 'v', label: 'Tổng thanh toán', align: 'right', render: (x) => <>{money(x.total)}{x.missing > 0 && <div><Pill tone="warn">Tạm tính</Pill></div>}</> },
+        { key: 's', label: 'Trạng thái', render: (x) => x.altar_id ? <span className="cell-sub">{x.valid_until ? `Hiệu lực đến ${dmy(x.valid_until)}` : '—'}</span> : <div className="row gap-s"><QStatus v={x.status} />{x.status === 'da_gui' && x.age_days > 3 && <Pill tone="warn">cần chăm sóc</Pill>}</div> },
         { key: 'o', label: 'Đơn', render: (x) => x.order_code || '—' },
       ]} />
     </ListPage>
+  );
+}
+
+// Báo giá ban thờ trong danh sách chung: tóm tắt + mở ở trang Đồ thờ (sửa, in PDF, gửi khách)
+function AltarQuoteDetail({ x, go }) {
+  return (
+    <div className="stack gap-s">
+      <KV items={[['Bộ ban thờ', x.name || '—'], ['Khách hàng', [x.customer_name, x.phone].filter(Boolean).join(' · ') || '—'], ['Địa chỉ', x.address || '—'],
+        ['Số lượng', `${x.lines} dòng · ${x.count} sản phẩm`], ['Tổng thanh toán', money(x.total)]]} />
+      <div className="row gap-s"><Btn kind="primary" icon="vase" onClick={() => go('do-tho', 'q-' + x.altar_id)}>Mở báo giá ban thờ</Btn></div>
+    </div>
   );
 }
 

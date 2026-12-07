@@ -93,8 +93,7 @@ const MENU = [
     { title: 'Giao hàng', items: ['van-chuyen', 'lai-xe'] },
     { title: 'Sau bán hàng', items: ['bao-hanh'] },
   ] },
-  { label: 'Đồ thờ', icon: 'vase', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }, { id: 'do-tho', sub: 'quotes', label: 'Báo giá đồ thờ' },
-    { id: 'do-tho', sub: 'templates', label: 'Mẫu ban thờ' }, { id: 'do-tho', sub: 'prices', label: 'Bảng giá đồ thờ' }, { id: 'do-tho', sub: 'data', label: 'Sao lưu đồ thờ', perm: 'owner' }] },
+  { label: 'Đồ thờ', icon: 'vase', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }, { id: 'do-tho', sub: 'templates', label: 'Mẫu ban thờ' }] },
   { label: 'Khách hàng', icon: 'users', groups: [{ title: 'Khách hàng', items: ['khach-hang', 'nhom-khach', 'khuyen-mai'] }] },
   { label: 'Mua hàng', icon: 'truck', groups: [
     { title: 'Nhà cung cấp', items: ['nha-cung-cap', 'hoa-don-vao'] },
