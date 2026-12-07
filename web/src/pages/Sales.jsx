@@ -493,7 +493,7 @@ export function OrderDetail({ id, onClose }) {
       )}
       <Tabs value={tab} onChange={setTab} tabs={[
         { value: 'info', label: 'Thông tin' },
-        { value: 'pay', label: `Sổ công nợ${payRows?.length ? ` (${payRows.length})` : ''}` },
+        { value: 'pay', label: `Lịch sử thanh toán${payRows?.length ? ` (${payRows.length})` : ''}` },
         { value: 'ship', label: `Lịch sử bán / trả hàng${(dels.data?.length || 0) + (rets.data?.length || 0) ? ` (${(dels.data?.length || 0) + (rets.data?.length || 0)})` : ''}` },
         ...(d.kind === 'dat_hang' && can('nhap_hang') && d.status !== 'huy' ? [{ value: 'prod', label: 'Sản xuất' }] : []),
         ...(d.status !== 'huy' ? [{ value: 'docs', label: 'Giấy tờ' }] : []),
