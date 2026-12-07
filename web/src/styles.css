@@ -1665,7 +1665,9 @@ body { font-size: 13px; line-height: 1.45; }
 .kv-detail-body .tabs { margin: 0 0 2px; }
 .kv-detail-body .section { box-shadow: none; padding: 0; border: 0; background: none; }
 .kv-detail-body .table-wrap { border-radius: 4px; }
-.kv-detail-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.kv-detail-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+/* Nút ở chân chi tiết gọn hơn để cả hàng (kể cả "Giấy tờ") nằm trên một dòng */
+.kv-detail-foot .btn { padding: 5px 9px; }
 .kv-detail .od-info { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 24px; margin: 4px 0 2px; }
 .kv-detail .od-info label { grid-template-columns: 84px minmax(0, 1fr); }
 .kv-detail .od-info label > span { font-size: 12.5px; }
