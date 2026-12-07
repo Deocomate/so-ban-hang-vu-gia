@@ -25,16 +25,19 @@ const row = (sku, name, color, price1, extra = {}) => ({ sku, name, category: 'B
 await api.as(owner).call('import_products', { book_id: VG, rows: [row('TYC027', 'Bát hương rồng kĩ Ø18', 'Men lam', 550000), row('TYC028', 'Bát hương rồng kĩ Ø18', 'Lam vàng kim', 1850000),
   row('TYC029', 'Bát hương rồng kĩ Ø16', 'Men lam', 500000), row('DV1', 'Phí lắp đặt', '', 100000, { product_type: 'dich_vu' })] });
 let data = await load(owner);
+C('Giá sỉ (mức giá 2) chỉ gửi cho người có quyền xem giá sỉ', [data.wholesale?.TYC027, (await load(sale)).wholesale], [275000, undefined]);
+await E('Nhân viên không tải được PDF giá sỉ', () => api.as(sale).call('altar_wholesale_pdf', { book_id: VG, name: 'si-men-lam.pdf' }), 'giá sỉ');
+C('Chủ sổ tải được PDF giá sỉ', (await api.as(owner).call('altar_wholesale_pdf', { book_id: VG, name: 'si-men-lam.pdf' })).data.length > 1000, true);
 C('Bảng giá là hàng hóa của sổ, trừ dịch vụ', data.products.map((p) => p.code), ['TYC027', 'TYC028', 'TYC029']);
 C('Tên có cỡ ở cuối được tách thành tên gọn + cỡ, giá là mức giá 1, dòng men là màu sắc / men',
   (({ group, name, size, glaze, unit, price, active }) => ({ group, name, size, glaze, unit, price, active }))(data.products[0]),
   { group: 'Bát hương rồng', name: 'Bát hương rồng kĩ', size: 'Ø18', glaze: 'Men lam', unit: 'chiếc', price: 550000, active: true });
 C('Sổ khác không thấy hàng của sổ Vũ Gia', (await api.as(owner).call('altar_load', { book_id: TH })).products.length, 0);
-C('Quản lý sổ có mọi quyền', data.can, { edit: true, prices: true, owner: true });
+C('Quản lý sổ có mọi quyền', data.can, { edit: true, prices: true, owner: true, wholesale: true });
 
 G('Quyền');
-C('Nhân viên bán hàng: lập báo giá, không sửa bảng giá', (await load(sale)).can, { edit: true, prices: false, owner: false });
-C('Chỉ xem: chỉ xem', (await load(viewer)).can, { edit: false, prices: false, owner: false });
+C('Nhân viên bán hàng: lập báo giá, không sửa bảng giá', (await load(sale)).can, { edit: true, prices: false, owner: false, wholesale: false });
+C('Chỉ xem: chỉ xem', (await load(viewer)).can, { edit: false, prices: false, owner: false, wholesale: false });
 await E('Người ngoài sổ không mở được', () => api.as(sale).call('altar_load', { book_id: TH }), 'không có quyền');
 const p0 = data.products.find((p) => p.code === 'TYC027');
 const hh = async (sku) => (await api.as(owner).q('products', VG, [['sku', 'eq', sku]]))[0];

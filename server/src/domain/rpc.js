@@ -67,7 +67,7 @@ export const RPC = {
   ...pick(documents, ['get_doc_info', 'save_doc_info']),
   ...pick(drivers, ['save_driver', 'save_trip', 'delete_trip', 'pay_driver']),
   ...pick(quotes, ['save_quote', 'set_quote_status']),
-  ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx', 'altar_quotes']),
+  ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx', 'altar_quotes', 'altar_wholesale_pdf']),
   ...pick(messenger, ['messenger_settings', 'messenger_save']),
   ...pick(contracts, ['save_contract', 'set_contract_reconciled', 'upload_attachment', 'get_attachment', 'delete_attachment']),
   ...pick(tax, ['save_tax_invoice', 'void_tax_invoice', 'rpt_tax']),

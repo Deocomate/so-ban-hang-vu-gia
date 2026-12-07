@@ -116,7 +116,8 @@ function nextQuoteCode() {
 /* ===================== Khởi động ===================== */
 /* Dữ liệu dùng chung của sổ (bảng giá, mẫu, báo giá) + quyền; keepDraft: giữ bộ đang soạn khi tải lại vì người khác vừa sửa */
 async function loadAll(keepDraft = false) {
-  const { can, user, kv, products: prods, records: recs } = await DB.rpc("altar_load");
+  const { can, user, kv, products: prods, records: recs, wholesale } = await DB.rpc("altar_load");
+  S.wholesale = new Map(Object.entries(wholesale || {}));
   setRights(can); S.user = user;
   S.products.clear(); S.records.clear();
   if (!keepDraft) { S.imgURL.forEach(u => URL.revokeObjectURL(u)); S.imgURL.clear(); S.imgMeta.clear(); }

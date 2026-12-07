@@ -77,18 +77,18 @@ const S = {
   draft: null, draftBase: "", view: "prices", imgURL: new Map(), imgMeta: new Map(),
   pe: null, peFilter: { q: "", group: "", glaze: "", size: "", status: "active" }, peFiltersOpen: false,
   cat: { q: "", group: "", glaze: "" }, cardSel: new Map(), catOpen: false, catHidden: false,
-  tplQ: "", tplCat: "", plQ: "", plLine: "lam", tplSel: new Set(), quoteQ: "", user: ""
+  tplQ: "", tplCat: "", plQ: "", plLine: "lam", wholesale: new Map(), tplSel: new Set(), quoteQ: "", user: ""
 };
 /* Quyền của người đang dùng trong sổ này (máy chủ kiểm lại từng thao tác):
    edit – lưu mẫu / báo giá, ảnh ban thờ · prices – sửa bảng giá · owner – Quản lý sổ: sao lưu, khôi phục */
-const CAN = { edit: false, prices: false, owner: false };
+const CAN = { edit: false, prices: false, owner: false, wholesale: false };
 const NEED_MSG = {
   edit: "Bạn chưa được cấp quyền tạo / sửa mẫu và báo giá đồ thờ. Nhờ Quản lý sổ cấp quyền trong Thiết lập → Người dùng.",
   prices: "Bạn chưa được cấp quyền sửa bảng giá đồ thờ. Nhờ Quản lý sổ cấp quyền trong Thiết lập → Người dùng.",
   owner: "Chỉ Quản lý sổ được sao lưu và khôi phục dữ liệu đồ thờ."
 };
 function setRights(c) {
-  Object.assign(CAN, { edit: !!c?.edit, prices: !!c?.prices, owner: !!c?.owner });
+  Object.assign(CAN, { edit: !!c?.edit, prices: !!c?.prices, owner: !!c?.owner, wholesale: !!c?.wholesale });
   for (const k of Object.keys(CAN)) document.documentElement.classList.toggle("no-" + k, !CAN[k]);
 }
 /* Kiểm quyền trước một thao tác; thiếu quyền thì báo, không làm gì */

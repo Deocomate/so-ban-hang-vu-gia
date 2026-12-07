@@ -126,7 +126,8 @@ function renderQuotes() {
 }
 /* ===================== BẢNG GIÁ ĐỒ THỜ (chỉ xem) =====================
    Đọc thẳng từ Hàng hóa của sổ, mỗi dòng men một bảng: giá lẻ (mức giá 1) và giá sỉ (mức giá 2). Tên gọi kèm kích thước.
-   Gõ tìm thì tìm trong cả năm dòng men. PDF: bảng giá lẻ (lam / hoàng thổ in chung hai dòng men) và bảng giá sỉ riêng từng dòng. */
+   Gõ tìm thì tìm trong cả năm dòng men. PDF: bảng giá lẻ (lam / hoàng thổ in chung hai dòng men) và bảng giá sỉ riêng từng dòng.
+   Giá sỉ và PDF giá sỉ chỉ hiện với người có quyền xem giá sỉ đồ thờ (PDF tải qua máy chủ, không để công khai). */
 const PRICE_LINES = [
   { k: "lam", label: "Men lam", glaze: "Men lam", pdf: "men-lam-lam-ve-vang.pdf", pdfSi: "si-men-lam.pdf" },
   { k: "lam-vang", label: "Lam vẽ vàng", glaze: "Lam vàng kim", pdf: "men-lam-lam-ve-vang.pdf", pdfSi: "si-lam-ve-vang.pdf" },
@@ -143,9 +144,18 @@ function priceLineRows(line, q) {
 function priceLineTable(line, rows) {
   const groups = new Map(); rows.forEach(r => { const k = r.group || "Khác"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
   const pr = v => v == null ? '<span class="muted">—</span>' : money(v);
-  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:150px">Giá lẻ</th><th class="r" style="width:150px">Giá sỉ</th></tr></thead><tbody>
-    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="5">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num">${esc(r.code)}</td><td><b>${esc(plName(r))}</b></td><td>${esc(r.unit || "")}</td><td class="r"><b>${pr(r.price)}</b></td><td class="r">${pr(r.wholesale)}</td></tr>`).join("")}`).join("")}
+  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:150px">Giá lẻ</th>${CAN.wholesale ? '<th class="r" style="width:150px">Giá sỉ</th>' : ""}</tr></thead><tbody>
+    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="${CAN.wholesale ? 5 : 4}">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num">${esc(r.code)}</td><td><b>${esc(plName(r))}</b></td><td>${esc(r.unit || "")}</td><td class="r"><b>${pr(r.price)}</b></td>${CAN.wholesale ? `<td class="r">${pr(S.wholesale.get(r.code) ?? null)}</td>` : ""}</tr>`).join("")}`).join("")}
   </tbody></table></div>`;
+}
+/* Mở PDF giá sỉ: mở thẻ mới ngay khi bấm (tránh bị chặn cửa sổ bật lên), tải file qua máy chủ rồi đưa vào thẻ đó */
+async function openWholesalePDF(name) {
+  const w = window.open("", "_blank");
+  try {
+    const { data } = await DB.rpc("altar_wholesale_pdf", { name });
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: "application/pdf" }));
+    if (w) w.location = url; else location.href = url;
+  } catch (e) { if (w) w.close(); toast("Chưa mở được bảng giá sỉ: " + errMsg(e), "bad"); }
 }
 function renderPriceList() {
   const el = $("#view-pricelist"), q = norm(S.plQ || "");
@@ -155,10 +165,10 @@ function renderPriceList() {
   el.innerHTML = `<div class="cat-tabs">${PRICE_LINES.map(l => `<button type="button" class="chip-btn${!q && S.plLine === l.k ? " on" : ""}" data-pl="${l.k}">${l.label}</button>`).join("")}</div>
     <div class="panel sel-bar"><input class="inp sel-q pl-q" type="search" id="pl-q" placeholder="Tìm tên sản phẩm, kích thước, mã…" value="${esc(S.plQ || "")}">
       <span class="muted grow">${q ? `Tìm trong cả năm dòng men: ${parts.reduce((s, x) => s + x.rows.length, 0)} sản phẩm` : "Giá lấy từ Hàng hóa của sổ, sửa giá ở Hàng hóa."}</span>
-      ${q ? "" : (l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF giá lẻ</a><a class="btn sm" href="./bang-gia-do-tho/${l.pdfSi}" target="_blank" rel="noopener">PDF giá sỉ ${l.label}</a>`)(PRICE_LINES.find(l => l.k === S.plLine))}</div>
+      ${q ? "" : (l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF giá lẻ</a>${CAN.wholesale ? `<button type="button" class="btn sm" data-pdfsi="${l.pdfSi}">PDF giá sỉ ${l.label}</button>` : ""}`)(PRICE_LINES.find(l => l.k === S.plLine))}</div>
     ${parts.length ? parts.map(x => `${q ? `<h3 class="pl-line">${x.l.label}</h3>` : ""}${x.rows.length ? priceLineTable(x.l, x.rows) : '<div class="panel empty">Chưa có sản phẩm của dòng men này trong Hàng hóa.</div>'}`).join("") : '<div class="panel empty">Không có sản phẩm khớp tìm kiếm.</div>'}`;
   $("#pl-q").oninput = debounce(e => { S.plQ = e.target.value; renderPriceList(); const i = $("#pl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200);
-  el.onclick = e => { const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };
+  el.onclick = e => { const f = e.target.closest("[data-pdfsi]"); if (f) return openWholesalePDF(f.dataset.pdfsi); const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };
 }
 /* ===================== SAO LƯU & DỮ LIỆU (Quản lý sổ) ===================== */
 async function renderData() {

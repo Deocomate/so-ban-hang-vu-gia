@@ -4,6 +4,7 @@
 // giữ phần hiển thị riêng của báo giá theo mã: nhóm, tên gọn, họa tiết, kích thước, ghi chú, thứ tự, ảnh (thiếu thì lấy từ Hàng hóa).
 // Giao diện ở web/src/altar gửi các thao tác ghi theo nhóm (altar_tx); máy chủ kiểm quyền từng thao tác và ghi trong một giao dịch.
 //   Xem, xuất file: xem_do_tho · Lưu mẫu / báo giá, ảnh ban thờ: do_tho · Sửa bảng giá: gia_do_tho · Thay toàn bộ dữ liệu: Quản lý sổ.
+import fs from 'node:fs';
 import { ctx, fail, one, all, run, insert, uuid, nowIso } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
 import { productInUse } from './catalog.js';
@@ -21,7 +22,7 @@ const renameGlazes = (text) => GLAZE_RENAMES.reduce((t, [a, b]) => t.split(a).jo
 
 function rights(book) {
   requirePerm(book, 'xem_do_tho');
-  return { edit: can(book, 'do_tho'), prices: can(book, 'gia_do_tho'), owner: can(book, 'owner') };
+  return { edit: can(book, 'do_tho'), prices: can(book, 'gia_do_tho'), owner: can(book, 'owner'), wholesale: can(book, 'xem_gia_si_do_tho') };
 }
 const userName = (book) => one(`select coalesce(u.name, m.display_name, u.email) as n from users u
   left join book_members m on m.user_id = u.id and m.book_id = ? where u.id = ?`, book, ctx.uid)?.n || '';
@@ -46,10 +47,10 @@ function defaultView(p) {
   return { group: p.category || '', name: m ? m[1] : p.name, pattern: p.pattern || '', size: m ? m[2] : p.size || '', note: p.note || '' };
 }
 const asAltar = (p, view) => ({
-  code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null, wholesale: p.price2 > 0 ? p.price2 : null,
+  code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null,
   active: !!p.active, ord: view?.ord ?? null, image: view?.image ?? null, createdAt: p.created_at, updatedAt: p.updated_at,
 });
-const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, price2, active, note, created_at, updated_at`;
+const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, active, note, created_at, updated_at`;
 function altarProducts(book) {
   const views = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'products'`, book).map((r) => [r.k.toLowerCase(), JSON.parse(r.v)]));
   return all(`select ${PRODUCT_COLS} from products where book_id = ? and product_type <> 'dich_vu' order by sku`, book)
@@ -96,6 +97,8 @@ export function altar_load(p) {
   const b = p.book_id;
   const can = rights(b);
   const out = { can, user: userName(b), kv: [], products: altarProducts(b), records: [] };
+  // Giá sỉ (mức giá 2 trong Hàng hóa): chỉ gửi cho người có quyền xem giá sỉ đồ thờ
+  if (can.wholesale) out.wholesale = Object.fromEntries(all(`select sku, price2 from products where book_id = ? and price2 > 0`, b).map((r) => [r.sku, r.price2]));
   for (const d of all(`select store, k, v from altar_docs where book_id = ? and store in ('kv', 'records') order by k`, b)) {
     if (d.store === 'kv' && d.k.startsWith('draft:') && d.k !== draftKey()) continue;
     out[d.store].push(JSON.parse(d.v));
@@ -108,6 +111,15 @@ export function altar_image(p) {
   rights(p.book_id);
   const r = one(`select id, meta, data from altar_images where book_id = ? and id = ?`, p.book_id, String(p.id ?? ''));
   return r ? imageOut(r) : null;
+}
+
+// File PDF bảng giá sỉ (server/src/assets/bang-gia-si): không để công khai, chỉ người có quyền xem giá sỉ tải được
+const WHOLESALE_PDFS = ['si-men-lam.pdf', 'si-lam-ve-vang.pdf', 'si-hoang-tho.pdf', 'si-hoang-tho-ve-vang.pdf', 'si-men-ran.pdf'];
+export function altar_wholesale_pdf(p) {
+  if (!rights(p.book_id).wholesale) deny('xem_gia_si_do_tho');
+  const name = String(p.name || '');
+  if (!WHOLESALE_PDFS.includes(name)) fail('Không có file bảng giá này', 404);
+  return { name, data: fs.readFileSync(new URL(`../assets/bang-gia-si/${name}`, import.meta.url)).toString('base64') };
 }
 
 // Bản sao lưu đầy đủ (cùng định dạng file .json của ứng dụng cũ, nạp lại được bằng Khôi phục)
