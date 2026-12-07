@@ -189,7 +189,7 @@ export const lockedDay = (employeeId, d) => !!one(`select 1 from paysheet_lines 
 
 export function save_timesheet(p) {
   const b = p.book_id;
-  requirePerm(b, 'cham_cong');
+  requirePerm(b, 'quan_ly_luong');
   return writeTimesheet(b, p);
 }
 
@@ -243,7 +243,7 @@ export function writeTimesheet(b, p) {
 export function delete_timesheet(p) {
   const t = one(`select * from timesheets where id = ?`, p.id);
   if (!t) fail('Không tìm thấy dòng chấm công');
-  requirePerm(t.book_id, 'cham_cong');
+  requirePerm(t.book_id, 'quan_ly_luong');
   return removeTimesheet(t);
 }
 

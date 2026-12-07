@@ -5,7 +5,7 @@ import { requirePerm, isOwner, bookSettings, hasBusiness, can } from './access.j
 // view → quyền cần có ('' = thành viên có quyền nghiệp vụ; 'nv' = như '' hoặc có quyền chấm công)
 const VIEWS = {
   products: '', price_books: '', price_book_items: '', customers: '', suppliers: '', sales_orders: 'xem_ban_hang', sales_order_lines: 'xem_ban_hang', deliveries: 'xem_ban_hang', order_invoices: 'xem_ban_hang', delivery_lines: 'xem_ban_hang', sales_returns: 'xem_ban_hang',
-  stock_moves: '', adjustments: '', productions: '', bom_items: '', employees: 'nv', shifts: 'nv', work_schedules: 'nv', timesheets: 'cham_cong', commission_tables: 'quan_ly_luong', paysheets: 'quan_ly_luong', paysheet_lines: 'quan_ly_luong', opening_debts: '', doc_payments: '', order_adjustments: 'xem_ban_hang', purchase_orders: 'xem_nhap_hang', purchase_order_lines: 'xem_nhap_hang', receipts: 'xem_nhap_hang',
+  stock_moves: '', adjustments: '', productions: '', bom_items: '', employees: 'nv', shifts: 'nv', work_schedules: 'nv', timesheets: 'quan_ly_luong', commission_tables: 'quan_ly_luong', paysheets: 'quan_ly_luong', paysheet_lines: 'quan_ly_luong', opening_debts: '', doc_payments: '', order_adjustments: 'xem_ban_hang', purchase_orders: 'xem_nhap_hang', purchase_order_lines: 'xem_nhap_hang', receipts: 'xem_nhap_hang',
   supplier_returns: 'xem_nhap_hang', funds: '', drivers: '', driver_trips: 'xem_ban_hang', quotes: 'xem_ban_hang', contracts: 'xem_ban_hang', attachments: '', tax_invoices: 'xem_bao_cao', payments: 'xem_thu_chi', open_docs: '', expenses: 'xem_chi_phi', expense_recurring: 'xem_chi_phi', members: 'nv', audit: 'owner', order_events: 'xem_ban_hang', shipments: 'xem_ban_hang', bank_txns: 'xem_thu_chi',
 };
 const BOOL_COLS = new Set(['is_kit', 'active', 'is_low', 'voided', 'restock', 'is_late', 'is_final', 'has_problem', 'assigned', 'order_cancelled', 'sell_direct', 'in_effect']);
@@ -42,7 +42,7 @@ export function q(p) {
   if (need === '' || need === 'nv') {
     requirePerm(p.book_id, null);
     // Tài khoản chỉ chấm công / lương không xem hàng hóa, khách hàng, nhà cung cấp, kho…
-    if (!hasBusiness(p.book_id) && !(need === 'nv' && can(p.book_id, 'cham_cong'))) fail('Tài khoản của bạn chưa được cấp quyền xem mục này', 403);
+    if (!hasBusiness(p.book_id) && !(need === 'nv' && can(p.book_id, 'quan_ly_luong'))) fail('Tài khoản của bạn chưa được cấp quyền xem mục này', 403);
     if (v === 'members' && !can(p.book_id, 'quan_ly_luong')) fail('Chỉ người quản lý lương xem được danh sách tài khoản', 403);
   } else requirePerm(p.book_id, need);
   const where = ['book_id = ?']; const args = [p.book_id];

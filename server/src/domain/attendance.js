@@ -12,10 +12,11 @@ import { calcPay, writeTimesheet, removeTimesheet, staffSettings, revenueParts, 
 export const myEmployee = (b) => one(`select * from employees where book_id = ? and user_id = ? and active = 1 order by created_at limit 1`, b, ctx.uid);
 const NOT_LINKED = 'Tài khoản của bạn chưa gắn với hồ sơ nhân viên — nhờ chủ cửa hàng gắn ở Nhân viên › Danh sách nhân viên (ô "Tài khoản đăng nhập")';
 
-// Được ghi chấm công cho nhân viên này không: người có quyền chấm công, hoặc chính người đó
+// Được ghi chấm công cho nhân viên này không: người quản lý lương (chấm cho mọi người), hoặc chính người đó khi có quyền chấm công của mình
 function writer(b, employeeId) {
   requirePerm(b, null);
-  if (can(b, 'cham_cong')) return { self: false };
+  if (can(b, 'quan_ly_luong')) return { self: false };
+  if (!can(b, 'cham_cong')) fail('Bạn chưa được cấp quyền chấm công — nhờ chủ cửa hàng tick "Chấm công và xem bảng lương của mình"', 403);
   const me = myEmployee(b);
   if (me && me.id === employeeId) return { self: true };
   fail(me ? 'Bạn chỉ chấm công được cho chính mình' : NOT_LINKED, 403);
@@ -28,7 +29,8 @@ export function att_month(p) {
   const from = `${month}-01`;
   const to = addDays(addMonths(from, 1), -1);
   const me = myEmployee(b);
-  const manage = can(b, 'cham_cong'); const owner = can(b, 'quan_ly_luong');
+  const owner = can(b, 'quan_ly_luong'); const manage = owner;
+  if (!owner && !can(b, 'cham_cong')) fail('Bạn chưa được cấp quyền chấm công', 403);
   // Người quản lý thấy nhân viên đang làm + người đã nghỉ nhưng còn chấm công trong tháng
   const emps = manage
     ? all(`select * from employees e where book_id = ? and (active = 1 or exists (select 1 from timesheets t where t.employee_id = e.id and t.work_date between ? and ?))

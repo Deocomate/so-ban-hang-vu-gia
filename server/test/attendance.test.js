@@ -30,6 +30,11 @@ C('Nhân sự chưa gắn hồ sơ', (await api.call('my_books')).find((b) => b.
 
 G('Nhân viên tự chấm hôm nay');
 api.as(lan);
+await E('Chưa được tick quyền chấm công thì không tự chấm được', () => api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: today, status: 'di_lam' }), 'chưa được cấp quyền chấm công');
+await E('Chưa được tick quyền chấm công thì không xem bảng công', () => api.call('att_month', { book_id: TH, month }), 'chưa được cấp quyền chấm công');
+api.as(owner);
+for (const e of ['lan@gomsu.vn', 'hoa@gomsu.vn']) await api.call('upsert_member', { book_id: TH, email: e, role: 'staff', perms: { cham_cong: true } });
+api.as(lan);
 await api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: today, status: 'di_lam', check_in: '08:00' });
 const m1 = await api.call('att_month', { book_id: TH, month });
 const t1 = m1.entries.find((t) => t.work_date === today);
@@ -43,16 +48,18 @@ const half = (await api.call('att_month', { book_id: TH, month })).entries.find(
 C('Nửa ngày, giữ ghi chú', [half.status, half.note], ['nua_ngay', 'Chiều đi khám']);
 await E('Không chấm cho người khác', () => api.call('att_save_day', { book_id: TH, employee_id: H.id, work_date: past, status: 'di_lam' }), 'chính mình');
 await E('Không chấm ngày tương lai', () => api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: '2099-01-01', status: 'di_lam' }), 'chưa tới');
-await E('Nhân viên không xem bảng công qua truy vấn chung', () => api.q('timesheets', TH), 'Chấm công');
+await E('Nhân viên không xem bảng công qua truy vấn chung', () => api.q('timesheets', TH), 'Quản lý lương');
 
-G('Người có quyền chấm công xem cả nhóm, không thấy lương');
+G('Quyền chấm công chỉ cho chính mình: không xem, không chấm cho cả nhóm');
 api.as(hr);
 const m2 = await api.call('att_month', { book_id: TH, month });
-C('Thấy Lan và Hoa, không có lương', [m2.employees.map((e) => e.name).sort(), m2.employees.every((e) => e.pay === null), m2.can_manage], [['Hoa', 'Lan'], true, true]);
+C('Chưa gắn hồ sơ: không thấy ai, không quản lý', [m2.employees.length, m2.can_manage], [0, false]);
+await E('Không chấm cho người khác', () => api.call('att_save_day', { book_id: TH, employee_id: H.id, work_date: past, status: 'di_lam' }), 'chưa gắn');
+api.as(owner);
 await api.call('att_save_day', { book_id: TH, employee_id: H.id, work_date: past, status: 'di_lam' });
 const hRow = (await api.call('att_month', { book_id: TH, month })).entries.filter((t) => t.employee_id === H.id).find((t) => t.work_date === past);
 C('Quản lý chấm: không đánh dấu tự chấm', [hRow.self_marked, hRow.status], [0, 'di_lam']);
-C('Người chỉ có quyền chấm công không thấy doanh thu', [m2.revenues.length, m2.employees[0].summary.revenue], [0, null]);
+C('Người chỉ có quyền chấm công không thấy doanh thu', m2.revenues.length, 0);
 
 G('Chủ cửa hàng xem công và lương cả nhóm');
 api.as(owner);
@@ -121,8 +128,7 @@ await E('Nhân viên chấm công không xem khách hàng', () => api.q('custome
 await E('Nhân viên chấm công không xem nhà cung cấp', () => api.q('suppliers', TH), 'chưa được cấp quyền xem');
 api.as(hr);
 await E('Người chỉ có quyền chấm công không xem hàng hóa', () => api.q('products', TH), 'chưa được cấp quyền xem');
-C('Người có quyền chấm công vẫn xem được danh sách nhân viên', (await api.q('employees', TH)).length > 0, true);
-await E('Người có quyền chấm công không xem lương trong hồ sơ', async () => { if ((await api.q('employees', TH)).some((e) => e.pay)) throw new Error('lộ lương'); throw new Error('ok-chặn'); }, 'ok-chặn');
+await E('Người chỉ chấm công của mình không xem danh sách nhân viên', () => api.q('employees', TH), 'chưa được cấp quyền xem');
 
 G('Cấp nhanh quyền quản lý lương');
 api.as(owner);

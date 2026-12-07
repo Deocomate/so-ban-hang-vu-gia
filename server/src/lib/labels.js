@@ -9,8 +9,8 @@ export const PERM_GROUPS = [
   { group: 'Báo giá đồ thờ', perms: [['xem_do_tho', 'Xem bảng giá, mẫu và báo giá đồ thờ; xuất PDF / ảnh'], ['do_tho', 'Tạo / sửa mẫu ban thờ và báo giá đồ thờ'],
     ['gia_do_tho', 'Sửa bảng giá đồ thờ (giá, sản phẩm, nhập Excel)'], ['xem_gia_si_do_tho', 'Xem giá sỉ đồ thờ (cột giá sỉ, PDF giá sỉ)']] },
   { group: 'Hàng hóa & kho', perms: [['danh_muc', 'Sửa hàng hóa, khách hàng, nhà cung cấp'], ['kho', 'Điều chỉnh kho (vỡ, kiểm kê, xuất hủy)']] },
-  { group: 'Nhân sự', perms: [['cham_cong', 'Chấm công và lịch làm việc của mọi người'],
-    ['quan_ly_luong', 'Quản lý lương: hồ sơ & thiết lập lương, chấm công, bảng lương, doanh thu chung; xem lương mọi người']] },
+  { group: 'Nhân sự', perms: [['cham_cong', 'Chấm công và xem bảng lương của mình (chỉ cho chính mình)'],
+    ['quan_ly_luong', 'Quản lý lương: hồ sơ & thiết lập lương, chấm công và lịch làm việc của mọi người, bảng lương, doanh thu chung; xem lương mọi người']] },
   { group: 'Báo cáo', perms: [['xem_bao_cao', 'Xem tổng quan, báo cáo, thuế'], ['xem_gia_von', 'Xem giá vốn, lợi nhuận, giá trị tồn kho']] },
 ];
 export const PERM_KEYS = PERM_GROUPS.flatMap((g) => g.perms.map(([k]) => k));
@@ -29,7 +29,7 @@ export const DEFAULT_ROLES = [
   { name: 'Nhân viên bán hàng', description: 'Lên đơn, giao hàng, thu tiền khách', perms: ['ban_hang', 'thu_chi', 'do_tho'] },
   { name: 'Thủ kho', description: 'Nhập hàng, nhận hàng, kiểm kho; xem đơn bán để soạn hàng', perms: ['xem_ban_hang', 'nhap_hang', 'kho', 'xem_do_tho'] },
   { name: 'Kế toán', description: 'Thu chi, chi phí, báo cáo, giá vốn; xem đơn bán và đơn nhập', perms: ['xem_ban_hang', 'xem_nhap_hang', 'thu_chi', 'chi_phi', 'xem_bao_cao', 'xem_gia_von'] },
-  { name: 'Nhân sự', description: 'Chấm công, lịch làm việc', perms: ['cham_cong'] },
+  { name: 'Nhân sự', description: 'Chấm công và xem bảng lương của mình', perms: ['cham_cong'] },
   { name: 'Chỉ xem', description: 'Xem đơn, phiếu, báo cáo; không sửa được gì', perms: ['xem_ban_hang', 'xem_nhap_hang', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao', 'xem_do_tho'] },
 ];
 export const permLabel = (p) => PERM_LABELS[p] || p;
