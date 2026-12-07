@@ -52,6 +52,16 @@ function calc(d) {
   const total = subtotal - discount + fees;
   return { subtotal, discount, discErr, fees, total, missing, qtyBad, count, lines: d.items.length };
 }
+/* Loại ban thờ của mẫu (menu Đồ thờ → Mẫu ban thờ). Mẫu chưa chọn loại thì đoán theo dòng men chiếm nhiều sản phẩm nhất trong bộ. */
+const ALTAR_CATS = [["lam-vang", "Ban thờ lam vẽ vàng"], ["lam", "Ban thờ lam"], ["hoang-tho", "Ban thờ hoàng thổ"], ["hoang-tho-vang", "Ban thờ hoàng thổ vẽ vàng"], ["ran", "Ban thờ rạn"], ["ran-vang", "Ban thờ rạn vẽ vàng"]];
+const catLabel = k => (ALTAR_CATS.find(c => c[0] === k) || [])[1] || "";
+function guessCat(d) {
+  const n = new Map();
+  for (const l of d.items || []) { const g = l.glaze || S.products.get(l.code)?.glaze || ""; if (g) n.set(g, (n.get(g) || 0) + (l.qty || 0)); }
+  const g = norm([...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ""), gold = /vang/.test(g);
+  return /ran/.test(g) ? (gold ? "ran-vang" : "ran") : /hoang tho/.test(g) ? (gold ? "hoang-tho-vang" : "hoang-tho") : /lam/.test(g) ? (gold ? "lam-vang" : "lam") : "";
+}
+const recCat = r => r.category || guessCat(r);
 function priceDiffs(d) {
   const out = [];
   for (const l of d.items) {
@@ -136,6 +146,7 @@ async function boot() {
   renderBnav();
   bindGlobal();
   let v = location.hash.slice(1);
+  if (/^tpl-/.test(v)) { S.tplCat = v.slice(4); v = "templates"; }
   const openQ = /^open=/.test(v) ? decodeURIComponent(v.slice(5)) : "";
   if (!VIEW_KEYS.includes(v)) { try { v = localStorage.getItem("gvg_view") || "builder"; } catch { v = "builder"; } }
   show(v, true);
@@ -189,7 +200,7 @@ async function show(v, force) {
   S.view = v;
   try { localStorage.setItem("gvg_view", v); } catch { }
   try { history.replaceState(null, "", "#" + v); } catch { }
-  toShell({ type: "altar-view", view: v });
+  toShell({ type: "altar-view", view: v === "templates" && S.tplCat ? "tpl-" + S.tplCat : v });
   $$(".tab,.bn[data-view]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.view === v)));
   $("#bnav-more")?.setAttribute("aria-selected", String(v === "data"));
   $("#appbar-title").textContent = VIEW_TITLES[v];
@@ -206,7 +217,7 @@ function bindGlobal() {
     $$("details.menu[open]").forEach(m => { if (!m.contains(e.target)) m.open = false; });
   });
   // Trang sổ bán hàng bao ngoài chọn mục trên menu của sổ (Đồ thờ → Báo giá đồ thờ…)
-  window.addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "altar-show") show(e.data.view); else if (e.origin === location.origin && e.data?.type === "altar-open") openRecord(e.data.id); });
+  window.addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "altar-show") { if (e.data.cat !== undefined) S.tplCat = e.data.cat; show(e.data.view, e.data.cat !== undefined); } else if (e.origin === location.origin && e.data?.type === "altar-open") openRecord(e.data.id); });
   // Quay lại tab sau khi làm việc khác: lấy dữ liệu mới nhất người khác vừa lưu
   document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.view !== "builder" && (await refreshShared())) VIEWS[S.view](); });
   window.addEventListener("beforeunload", e => {

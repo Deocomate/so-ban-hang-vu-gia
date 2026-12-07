@@ -235,7 +235,7 @@ button.chip{cursor:pointer;font:inherit;font-size:12px}
 .title-inp{font-family:var(--f-display);font-size:19px;font-weight:600;border:1px dashed transparent;border-radius:6px;padding:2px 6px;width:100%;background:none}
 .title-inp:hover{border-color:var(--line-strong)}
 .title-inp:focus{border-color:var(--lam);outline:none;background:var(--surface)}
-.head-fields{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:6px}
+.head-fields{display:grid;grid-template-columns:2fr 1fr 1.2fr;gap:8px;margin-top:6px}
 .cust{padding:12px 20px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;background:var(--lam-soft)}
 .cust .field.w2{grid-column:span 2}
 .sheet-body{display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);gap:16px;padding:18px 20px}
@@ -308,6 +308,11 @@ table.items .cell-inp{border-color:var(--line)}
 .tcard.sel{border-color:var(--lam);box-shadow:0 0 0 2px var(--lam)}
 .tcard .tc-sel{position:absolute;top:8px;left:8px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--surface);border:1px solid var(--line-strong);cursor:pointer}
 .tcard .tc-sel input{width:20px;height:20px;margin:0;accent-color:var(--lam);cursor:pointer}
+.cat-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chip-btn{border:1px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:5px 12px;cursor:pointer;font-weight:500}
+.chip-btn span{color:var(--muted);font-weight:400;margin-left:2px}
+.chip-btn.on{background:var(--lam);border-color:var(--lam);color:var(--on-lam)}
+.chip-btn.on span{color:inherit;opacity:.8}
 .sel-bar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px}
 .sel-bar .check{display:inline-flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
 .sel-bar .grow{flex:1 1 220px;font-size:13px}

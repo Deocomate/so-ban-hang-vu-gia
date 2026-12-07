@@ -7,16 +7,18 @@ function recThumb(r, cls) {
 function renderTemplates() {
   const el = $("#view-templates");
   const q = norm(S.tplQ);
-  const list = [...S.records.values()].filter(r => r.kind === "template" && (!q || norm(r.name + " " + r.desc).includes(q))).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  const list = [...S.records.values()].filter(r => r.kind === "template" && (!S.tplCat || recCat(r) === S.tplCat || (S.tplCat === "none" && !recCat(r))) && (!q || norm(r.name + " " + r.desc).includes(q))).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   const n = selectedTemplates().length, allOn = list.length && list.every(r => S.tplSel.has(r.id)), someOn = list.some(r => S.tplSel.has(r.id));
-  el.innerHTML = `<div class="panel sel-bar${n ? " on" : ""}">${list.length ? `<label class="check"><input type="checkbox" id="tpl-all" ${allOn ? "checked" : ""}> Chọn tất cả${q ? " mẫu đang lọc" : ""}</label>
+  const nCat = k => [...S.records.values()].filter(r => r.kind === "template" && (k === "none" ? !recCat(r) : !k || recCat(r) === k)).length;
+  el.innerHTML = `<div class="cat-tabs">${[["", "Tất cả mẫu"], ...ALTAR_CATS, ...(nCat("none") ? [["none", "Chưa xếp loại"]] : [])].map(([k, t]) => `<button type="button" class="chip-btn${S.tplCat === k ? " on" : ""}" data-act="tpl-cat" data-cat="${k}">${t} <span>${nCat(k)}</span></button>`).join("")}</div>
+  <div class="panel sel-bar${n ? " on" : ""}">${list.length ? `<label class="check"><input type="checkbox" id="tpl-all" ${allOn ? "checked" : ""}> Chọn tất cả${q ? " mẫu đang lọc" : ""}</label>
       <button class="btn sm primary" data-act="pdf-sel" ${n ? "" : "disabled"}><span class="d-only">Xuất PDF gộp</span><span class="m-only">${ICON.share} Gửi PDF gộp</span>${n ? ` (${n})` : ""}</button>${n ? `<button class="btn sm ghost" data-act="sel-clear">Bỏ chọn</button>` : ""}` : ""}
       <span class="muted grow">${n ? `Đã chọn <b>${n}</b> mẫu. Trong file PDF, các mẫu xếp theo thứ tự bạn tích chọn.` : list.length ? "Tích chọn nhiều mẫu để xuất chung một file PDF báo giá." : ""}</span>
       <input class="inp sel-q" type="search" id="tpl-q" placeholder="Tìm mẫu…" value="${esc(S.tplQ)}"><button class="btn sm primary sel-new" data-act="new">${ICON.plus} Tạo bộ mới</button></div>
     ${list.length ? `<div class="tgrid">${list.map(r => { const c = calc(r), pd = priceDiffs(r).length, on = S.tplSel.has(r.id); return `<article class="card tcard${on ? " sel" : ""}">
       <label class="tc-sel" title="Chọn để xuất PDF gộp"><input type="checkbox" data-sel="${r.id}" ${on ? "checked" : ""} aria-label="Chọn mẫu ${esc(r.name || "")}"></label>
       ${recThumb(r, "tc-img")}
-      <div class="tc-body"><h3>${esc(r.name || "Chưa đặt tên")}</h3>${r.desc ? `<div class="muted" style="font-size:13px">${esc(r.desc)}</div>` : ""}
+      <div class="tc-body"><h3>${esc(r.name || "Chưa đặt tên")}</h3>${recCat(r) ? `<div><span class="chip lam">${catLabel(recCat(r))}</span></div>` : ""}${r.desc ? `<div class="muted" style="font-size:13px">${esc(r.desc)}</div>` : ""}
         <div class="muted" style="font-size:12.5px">${r.items.length} dòng sản phẩm · ${c.count} SP · cập nhật ${fmtDate(r.updatedAt)}${r.updatedBy?.name ? " · " + esc(r.updatedBy.name) : ""}</div>
         <div class="tc-total">${money(c.total)} ${c.missing ? '<span class="chip bad">Tạm tính</span>' : ""}</div>
         ${pd ? `<div><span class="chip gold">Giá sửa tay (${pd} dòng)</span></div>` : ""}</div>
@@ -41,6 +43,7 @@ async function onListClick(e) {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const id = b.dataset.id, a = b.dataset.act;
   if (a === "new") { if (await confirmDiscard()) { S.draft = newDraft(); S.draftBase = ""; persistDraft(); show("builder", true); } }
+  else if (a === "tpl-cat") { S.tplCat = b.dataset.cat; toShell({ type: "altar-view", view: S.tplCat ? "tpl-" + S.tplCat : "templates" }); renderTemplates(); }
   else if (a === "open") openRecord(id);
   else if (a === "quote") quoteFromTemplate(id);
   else if (a === "dup") duplicateRecord(id);

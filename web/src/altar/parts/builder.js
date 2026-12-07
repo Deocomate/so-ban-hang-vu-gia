@@ -151,7 +151,7 @@ function renderSheet() {
     <div class="sheet-brand"><img class="logo lt" src="${LOGO_BROWN}" alt="Gốm Vũ Gia"><img class="logo dk" src="${LOGO_CREAM}" alt="Gốm Vũ Gia"><small>${isQ ? "Báo giá đồ thờ" : "Bộ ban thờ"}</small></div>
     <div style="min-width:0">
       <input class="title-inp" id="d-name" placeholder="Nhập tên bộ ban thờ…" value="${esc(d.name)}" aria-label="Tên bộ ban thờ">
-      <div class="head-fields"><input class="inp" id="d-desc" placeholder="Mô tả ngắn (không bắt buộc)" value="${esc(d.desc)}" aria-label="Mô tả"><input class="inp" id="d-altar" placeholder="Kích thước ban thờ, ví dụ 1m53" value="${esc(d.altarSize)}" aria-label="Kích thước ban thờ"></div>
+      <div class="head-fields"><input class="inp" id="d-desc" placeholder="Mô tả ngắn (không bắt buộc)" value="${esc(d.desc)}" aria-label="Mô tả"><input class="inp" id="d-altar" placeholder="Kích thước ban thờ, ví dụ 1m53" value="${esc(d.altarSize)}" aria-label="Kích thước ban thờ"><select class="inp" id="d-cat" aria-label="Loại ban thờ"><option value="">Loại ban thờ: chưa chọn</option>${ALTAR_CATS.map(([k, t]) => `<option value="${k}" ${recCat(d) === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       ${isQ ? "" : `<button class="btn sm ghost" data-act="to-quote" style="margin-top:6px">${ICON.plus} Thêm thông tin khách hàng (lập báo giá)</button>`}
     </div>
   </div>
@@ -289,7 +289,7 @@ function onBuilderInput(e) {
   }
   if (t.matches("[data-cqty]")) { const s = S.cardSel.get(t.dataset.cqty); const v = t.value.trim(); if (s) { if (/^\d+$/.test(v) && +v > 0) { s.qty = +v; t.classList.remove("err"); } else t.classList.add("err"); } return; }
   if (t.matches("[data-fee]")) { d[t.dataset.fee] = parseMoneyInput(t.value); renderTotals(); touched(); return; }
-  const map = { "d-name": v => d.name = v, "d-desc": v => d.desc = v, "d-altar": v => d.altarSize = v, "d-note": v => d.note = v, "d-vat": v => d.vatNote = v, "d-olabel": v => d.otherFeeLabel = v,
+  const map = { "d-name": v => d.name = v, "d-desc": v => d.desc = v, "d-altar": v => d.altarSize = v, "d-cat": v => d.category = v, "d-note": v => d.note = v, "d-vat": v => d.vatNote = v, "d-olabel": v => d.otherFeeLabel = v,
     "c-name": v => d.customer.name = v, "c-phone": v => d.customer.phone = v, "c-addr": v => d.customer.address = v, "c-code": v => d.quoteCode = v.trim(), "c-date": v => d.quoteDate = v, "c-valid": v => d.validUntil = v };
   if (map[t.id]) { map[t.id](t.value); touched(); return; }
   if (t.id === "d-dval") {
@@ -523,6 +523,7 @@ function askName(title, current) {
 function recordFromDraft(d, kind) {
   const r = clone(d);
   r.kind = kind;
+  if (kind === "template" && !r.category) r.category = guessCat(r);
   delete r._tmp;
   return r;
 }

@@ -93,7 +93,12 @@ const MENU = [
     { title: 'Giao hàng', items: ['van-chuyen', 'lai-xe'] },
     { title: 'Sau bán hàng', items: ['bao-hanh'] },
   ] },
-  { label: 'Đồ thờ', icon: 'vase', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }, { id: 'do-tho', sub: 'templates', label: 'Mẫu ban thờ' }] },
+  { label: 'Đồ thờ', icon: 'vase', groups: [
+    { title: 'Đồ thờ', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }] },
+    { title: 'Mẫu ban thờ', items: [{ id: 'do-tho', sub: 'templates', label: 'Tất cả mẫu' }, { id: 'do-tho', sub: 'tpl-lam-vang', label: 'Ban thờ lam vẽ vàng' },
+      { id: 'do-tho', sub: 'tpl-lam', label: 'Ban thờ lam' }, { id: 'do-tho', sub: 'tpl-hoang-tho', label: 'Ban thờ hoàng thổ' }, { id: 'do-tho', sub: 'tpl-hoang-tho-vang', label: 'Ban thờ hoàng thổ vẽ vàng' },
+      { id: 'do-tho', sub: 'tpl-ran', label: 'Ban thờ rạn' }, { id: 'do-tho', sub: 'tpl-ran-vang', label: 'Ban thờ rạn vẽ vàng' }] },
+  ] },
   { label: 'Khách hàng', icon: 'users', groups: [{ title: 'Khách hàng', items: ['khach-hang', 'nhom-khach', 'khuyen-mai'] }] },
   { label: 'Mua hàng', icon: 'truck', groups: [
     { title: 'Nhà cung cấp', items: ['nha-cung-cap', 'hoa-don-vao'] },

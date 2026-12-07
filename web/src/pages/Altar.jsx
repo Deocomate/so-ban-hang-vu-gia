@@ -6,6 +6,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../lib/store.jsx';
 
 export const ALTAR_VIEWS = ['builder', 'templates'];
+// Mẫu ban thờ lọc theo loại: mục 'tpl-<loại>' (lam, lam-vang, hoang-tho…)
+const isView = (v) => ALTAR_VIEWS.includes(v) || /^tpl-/.test(v || '');
 const openId = (sub) => (/^q-/.test(sub || '') ? sub.slice(2) : '');
 
 export function AltarPage({ sub, onSub }) {
@@ -13,12 +15,12 @@ export function AltarPage({ sub, onSub }) {
   const frame = useRef(null);
   const shown = useRef(sub || 'builder');
   // Chỉ nạp khung một lần cho mỗi sổ; đổi mục sau đó gửi tin nhắn, không tải lại
-  const [src] = useState(() => `./do-tho.html?book=${encodeURIComponent(book.id)}#${openId(sub) ? 'open=' + encodeURIComponent(openId(sub)) : ALTAR_VIEWS.includes(sub) ? sub : 'builder'}`);
+  const [src] = useState(() => `./do-tho.html?book=${encodeURIComponent(book.id)}#${openId(sub) ? 'open=' + encodeURIComponent(openId(sub)) : isView(sub) ? sub : 'builder'}`);
 
   useEffect(() => {
     const onMsg = (e) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === 'altar-view' && ALTAR_VIEWS.includes(e.data.view)) { shown.current = e.data.view; onSub(e.data.view); }
+      if (e.data?.type === 'altar-view' && isView(e.data.view)) { shown.current = e.data.view; onSub(e.data.view); }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
@@ -28,9 +30,10 @@ export function AltarPage({ sub, onSub }) {
     if (openId(sub)) {
       shown.current = 'builder';
       frame.current?.contentWindow?.postMessage({ type: 'altar-open', id: openId(sub) }, location.origin);
-    } else if (sub && sub !== shown.current && ALTAR_VIEWS.includes(sub)) {
+    } else if (sub && sub !== shown.current && isView(sub)) {
       shown.current = sub;
-      frame.current?.contentWindow?.postMessage({ type: 'altar-show', view: sub }, location.origin);
+      const tpl = sub === 'templates' || sub.startsWith('tpl-');
+      frame.current?.contentWindow?.postMessage({ type: 'altar-show', view: tpl ? 'templates' : sub, ...(tpl && { cat: sub.startsWith('tpl-') ? sub.slice(4) : '' }) }, location.origin);
     }
   }, [sub]);
 
