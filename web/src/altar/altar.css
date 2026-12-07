@@ -572,8 +572,8 @@ a.tel{color:var(--lam-ink);font-weight:600;text-decoration:none}
 .xp-brand b{font-size:34px;font-weight:700;display:block;letter-spacing:.01em}
 .xp-brand small{font-family:var(--p-body);font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--x-muted)}
 .xp-doc{text-align:right}
-.xp-doc .k{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--x-lam);font-weight:700}
-.xp-doc .m{font-size:12px;color:var(--x-muted);margin-top:3px}
+.xp-doc .k{font-size:33px;line-height:1.1;letter-spacing:.08em;text-transform:uppercase;color:var(--x-lam);font-weight:700}
+.xp-doc .m{font-size:12px;color:var(--x-muted);margin-top:6px}
 .xp-doc .m b{color:var(--x-ink)}
 .xp-title{display:flex;justify-content:space-between;align-items:baseline;gap:20px}
 .xp-title h1{font-family:var(--p-display);font-size:26px;font-weight:700;margin:0;line-height:1.15}
