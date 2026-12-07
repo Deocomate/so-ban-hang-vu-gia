@@ -179,7 +179,7 @@ function PayBox({ label, amount, onAmount, full, fundId, onFund, method, onMetho
 }
 
 // ===================== PHIẾU NHẬP HÀNG / ĐẶT HÀNG NHẬP =====================
-export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order_id, supplier_id: sup0, lines: lines0, product_id, onClose }) {
+export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order_id, supplier_id: sup0, lines: lines0, product_id, cost_basis, onClose }) {
   const { settings, open, can, rpc, toast } = useApp();
   const products = useProducts();
   const suppliers = useSuppliers();
@@ -213,11 +213,12 @@ export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order
     })().catch((e) => toast(e.message, 'err'));
   }, [src]);
   useEffect(() => { if (!f.pay.fund_id && funds.data?.length) setPay('fund_id', funds.data[0].id); }, [funds.data]);
-  // Giá gợi ý cho dòng chưa có giá (mở từ đơn bán, từ một mặt hàng); mở từ một mặt hàng thì có sẵn dòng đó
+  // Giá gợi ý cho dòng chưa có giá (mở từ đơn bán, từ một mặt hàng); mở từ một mặt hàng thì có sẵn dòng đó.
+  // Lập phiếu nhập từ hóa đơn bán (cost_basis 'avg'): đơn giá = giá vốn của hàng hóa
   useEffect(() => {
     if (!products.data) return;
     setF((s) => {
-      let lines = s.lines.map((l) => (l.unit_price == null && pmap[l.product_id] ? { ...l, unit_price: costOf(pmap[l.product_id]) } : l));
+      let lines = s.lines.map((l) => (l.unit_price == null && pmap[l.product_id] ? { ...l, unit_price: cost_basis === 'avg' && pmap[l.product_id].avg_cost != null ? Math.round(pmap[l.product_id].avg_cost) : costOf(pmap[l.product_id]) } : l));
       if (product_id && !lines.length && pmap[product_id]) lines = [newLine(pmap[product_id])];
       return { ...s, lines };
     });
