@@ -9,12 +9,11 @@ function renderTemplates() {
   const q = norm(S.tplQ);
   const list = [...S.records.values()].filter(r => r.kind === "template" && (!q || norm(r.name + " " + r.desc).includes(q))).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   const n = selectedTemplates().length, allOn = list.length && list.every(r => S.tplSel.has(r.id)), someOn = list.some(r => S.tplSel.has(r.id));
-  el.innerHTML = `<div class="view-head"><div><h1>Mẫu ban thờ</h1><p>Cấu hình lưu sẵn để dùng lại. Nhân bản để thêm/bớt mà không đổi mẫu gốc; tạo báo giá cho khách từ một mẫu.</p></div>
-    <div class="btn-row"><input class="inp" type="search" id="tpl-q" placeholder="Tìm mẫu…" value="${esc(S.tplQ)}" style="width:220px"><button class="btn primary" data-act="new">${ICON.plus} Tạo bộ mới</button></div></div>
-    ${list.length ? `<div class="panel sel-bar${n ? " on" : ""}"><label class="check"><input type="checkbox" id="tpl-all" ${allOn ? "checked" : ""}> Chọn tất cả${q ? " mẫu đang lọc" : ""}</label>
-      <span class="muted grow">${n ? `Đã chọn <b>${n}</b> mẫu. Trong file PDF, các mẫu xếp theo thứ tự bạn tích chọn.` : "Tích chọn nhiều mẫu để xuất chung một file PDF báo giá."}</span>
-      ${n ? `<button class="btn sm ghost" data-act="sel-clear">Bỏ chọn</button>` : ""}<button class="btn sm primary" data-act="pdf-sel" ${n ? "" : "disabled"}><span class="d-only">Xuất PDF gộp</span><span class="m-only">${ICON.share} Gửi PDF gộp</span>${n ? ` (${n})` : ""}</button></div>
-    <div class="tgrid">${list.map(r => { const c = calc(r), pd = priceDiffs(r).length, on = S.tplSel.has(r.id); return `<article class="card tcard${on ? " sel" : ""}">
+  el.innerHTML = `<div class="panel sel-bar${n ? " on" : ""}">${list.length ? `<label class="check"><input type="checkbox" id="tpl-all" ${allOn ? "checked" : ""}> Chọn tất cả${q ? " mẫu đang lọc" : ""}</label>
+      <button class="btn sm primary" data-act="pdf-sel" ${n ? "" : "disabled"}><span class="d-only">Xuất PDF gộp</span><span class="m-only">${ICON.share} Gửi PDF gộp</span>${n ? ` (${n})` : ""}</button>${n ? `<button class="btn sm ghost" data-act="sel-clear">Bỏ chọn</button>` : ""}` : ""}
+      <span class="muted grow">${n ? `Đã chọn <b>${n}</b> mẫu. Trong file PDF, các mẫu xếp theo thứ tự bạn tích chọn.` : list.length ? "Tích chọn nhiều mẫu để xuất chung một file PDF báo giá." : ""}</span>
+      <input class="inp sel-q" type="search" id="tpl-q" placeholder="Tìm mẫu…" value="${esc(S.tplQ)}"><button class="btn sm primary sel-new" data-act="new">${ICON.plus} Tạo bộ mới</button></div>
+    ${list.length ? `<div class="tgrid">${list.map(r => { const c = calc(r), pd = priceDiffs(r).length, on = S.tplSel.has(r.id); return `<article class="card tcard${on ? " sel" : ""}">
       <label class="tc-sel" title="Chọn để xuất PDF gộp"><input type="checkbox" data-sel="${r.id}" ${on ? "checked" : ""} aria-label="Chọn mẫu ${esc(r.name || "")}"></label>
       ${recThumb(r, "tc-img")}
       <div class="tc-body"><h3>${esc(r.name || "Chưa đặt tên")}</h3>${r.desc ? `<div class="muted" style="font-size:13px">${esc(r.desc)}</div>` : ""}
