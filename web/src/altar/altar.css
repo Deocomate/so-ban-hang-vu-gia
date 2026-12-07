@@ -403,6 +403,7 @@ table.prev .rn{color:var(--muted);text-align:right}
 }
 /* Phần chỉ dùng trên điện thoại, ẩn trên máy tính */
 .appbar-title,.bnav,.row-more,.cat-foot{display:none}
+@media (min-width:821px){.embedded .appbar{display:none}.embedded .catalog{top:16px;max-height:calc(100vh - 36px)}}
 .m-only{display:none!important}
 
 /* Bảng thao tác (actionSheet) */

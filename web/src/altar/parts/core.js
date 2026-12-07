@@ -101,6 +101,8 @@ function blobToDataURL(b) { return new Promise((res, rej) => { const r = new Fil
 function dataURLToBlob(u) { const [h, d] = u.split(","); const type = (h.match(/data:([^;]+)/) || [])[1] || "application/octet-stream"; const bin = atob(d); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type }); }
 const BOOK = new URLSearchParams(location.search).get("book") || "";
 const EMBEDDED = window.parent !== window;
+/* Trong sổ: menu Đồ thờ của sổ đã có các mục, nên ẩn thanh mục riêng (máy tính) */
+if (EMBEDDED) document.documentElement.classList.add("embedded");
 const authToken = () => { try { return sessionStorage.getItem("gomsu.token") ?? localStorage.getItem("gomsu.token"); } catch { return null; } };
 /* Báo cho trang sổ bán hàng bao ngoài (cùng tên miền) */
 const toShell = msg => { if (EMBEDDED) window.parent.postMessage(msg, location.origin); };
