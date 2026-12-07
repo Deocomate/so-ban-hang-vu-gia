@@ -94,7 +94,7 @@ const MENU = [
     { title: 'Sau bán hàng', items: ['bao-hanh'] },
   ] },
   { label: 'Đồ thờ', icon: 'vase', groups: [
-    { title: 'Đồ thờ', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }] },
+    { title: 'Đồ thờ', items: [{ id: 'do-tho', sub: 'builder', label: 'Tạo bộ ban thờ' }, { id: 'do-tho', sub: 'pricelist', label: 'Bảng giá đồ thờ' }] },
     { title: 'Mẫu ban thờ', items: [{ id: 'do-tho', sub: 'templates', label: 'Tất cả mẫu' }, { id: 'do-tho', sub: 'tpl-lam-vang', label: 'Ban thờ lam vẽ vàng' },
       { id: 'do-tho', sub: 'tpl-lam', label: 'Ban thờ lam' }, { id: 'do-tho', sub: 'tpl-hoang-tho', label: 'Ban thờ hoàng thổ' }, { id: 'do-tho', sub: 'tpl-hoang-tho-vang', label: 'Ban thờ hoàng thổ vẽ vàng' },
       { id: 'do-tho', sub: 'tpl-ran', label: 'Ban thờ rạn' }, { id: 'do-tho', sub: 'tpl-ran-vang', label: 'Ban thờ rạn vẽ vàng' }] },

@@ -134,7 +134,7 @@ async function refreshShared() {
   try { await loadAll(true); return true; } catch { return false; }
 }
 /* Chỉ còn Tạo bộ và Mẫu; báo giá ban thờ xem ở Đơn hàng → Báo giá của sổ, giá sửa ở Hàng hóa */
-const VIEW_KEYS = ["builder", "templates"];
+const VIEW_KEYS = ["builder", "templates", "pricelist"];
 async function boot() {
   try {
     await loadAll();
@@ -168,12 +168,12 @@ function updateStoreChip() {
 }
 
 /* ===================== Điều hướng ===================== */
-const VIEWS = { builder: () => renderBuilder(), quotes: () => renderQuotes(), templates: () => renderTemplates(), prices: () => renderPrices(), data: () => renderData() };
-const VIEW_TITLES = { builder: "Tạo bộ ban thờ", quotes: "Báo giá khách hàng", templates: "Mẫu ban thờ", prices: "Bảng giá", data: "Sao lưu & dữ liệu" };
+const VIEWS = { pricelist: () => renderPriceList(), builder: () => renderBuilder(), quotes: () => renderQuotes(), templates: () => renderTemplates(), prices: () => renderPrices(), data: () => renderData() };
+const VIEW_TITLES = { pricelist: "Bảng giá đồ thờ", builder: "Tạo bộ ban thờ", quotes: "Báo giá khách hàng", templates: "Mẫu ban thờ", prices: "Bảng giá", data: "Sao lưu & dữ liệu" };
 /* Thanh mục dưới đáy màn hình điện thoại (CSS ẩn trên máy tính) */
 function renderBnav() {
   const it = (v, icon, text) => `<button type="button" class="bn" data-view="${v}" aria-selected="false">${icon}<span>${text}</span></button>`;
-  $("#bnav").innerHTML = it("builder", ICON.set, "Tạo bộ") + it("templates", ICON.grid, "Mẫu")
+  $("#bnav").innerHTML = it("builder", ICON.set, "Tạo bộ") + it("templates", ICON.grid, "Mẫu") + it("pricelist", ICON.tag, "Bảng giá")
     + `<button type="button" class="bn" id="bnav-more" aria-selected="false">${ICON.more}<span>Thêm</span></button>`;
 }
 function openMoreSheet() {

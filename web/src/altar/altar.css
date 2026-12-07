@@ -308,6 +308,10 @@ table.items .cell-inp{border-color:var(--line)}
 .tcard.sel{border-color:var(--lam);box-shadow:0 0 0 2px var(--lam)}
 .tcard .tc-sel{position:absolute;top:8px;left:8px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--surface);border:1px solid var(--line-strong);cursor:pointer}
 .tcard .tc-sel input{width:20px;height:20px;margin:0;accent-color:var(--lam);cursor:pointer}
+table.plist{min-width:640px}
+table.plist tr.pl-group td{background:var(--lam-soft);color:var(--lam-ink);font-weight:700;padding:7px 10px}
+.pl-line{margin:16px 0 8px;font-size:16px}
+.sel-bar .pl-q{width:300px}
 .cat-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .chip-btn{border:1px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:5px 12px;cursor:pointer;font-weight:500}
 .chip-btn span{color:var(--muted);font-weight:400;margin-left:2px}

@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../lib/store.jsx';
 
-export const ALTAR_VIEWS = ['builder', 'templates'];
+export const ALTAR_VIEWS = ['builder', 'templates', 'pricelist'];
 // Mẫu ban thờ lọc theo loại: mục 'tpl-<loại>' (lam, lam-vang, hoang-tho…)
 const isView = (v) => ALTAR_VIEWS.includes(v) || /^tpl-/.test(v || '');
 const openId = (sub) => (/^q-/.test(sub || '') ? sub.slice(2) : '');

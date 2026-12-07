@@ -77,7 +77,7 @@ const S = {
   draft: null, draftBase: "", view: "prices", imgURL: new Map(), imgMeta: new Map(),
   pe: null, peFilter: { q: "", group: "", glaze: "", size: "", status: "active" }, peFiltersOpen: false,
   cat: { q: "", group: "", glaze: "" }, cardSel: new Map(), catOpen: false, catHidden: false,
-  tplQ: "", tplCat: "", tplSel: new Set(), quoteQ: "", user: ""
+  tplQ: "", tplCat: "", plQ: "", plLine: "lam", tplSel: new Set(), quoteQ: "", user: ""
 };
 /* Quyền của người đang dùng trong sổ này (máy chủ kiểm lại từng thao tác):
    edit – lưu mẫu / báo giá, ảnh ban thờ · prices – sửa bảng giá · owner – Quản lý sổ: sao lưu, khôi phục */
