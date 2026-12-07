@@ -10,7 +10,7 @@ export const ALTAR_VIEWS = ['builder', 'templates'];
 const isView = (v) => ALTAR_VIEWS.includes(v) || /^tpl-/.test(v || '');
 const openId = (sub) => (/^q-/.test(sub || '') ? sub.slice(2) : '');
 
-export function AltarPage({ sub, onSub }) {
+export function AltarPage({ sub, onSub, go }) {
   const { book } = useApp();
   const frame = useRef(null);
   const shown = useRef(sub || 'builder');
@@ -21,10 +21,11 @@ export function AltarPage({ sub, onSub }) {
     const onMsg = (e) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === 'altar-view' && isView(e.data.view)) { shown.current = e.data.view; onSub(e.data.view); }
+      if (e.data?.type === 'altar-go' && e.data.page === 'bao-gia') go('bao-gia');
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [onSub]);
+  }, [onSub, go]);
 
   useEffect(() => {
     if (openId(sub)) {

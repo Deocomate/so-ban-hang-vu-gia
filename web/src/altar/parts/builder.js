@@ -537,7 +537,10 @@ async function commitRecord(rec, msg, extraKV) {
     S.draft = clone(rec); S.draftBase = contentSig(rec);
     // Mã báo giá tự sinh vừa có người khác dùng: máy chủ đã lấy số kế tiếp
     if (code0 && rec.quoteCode !== code0) { persistDraft(); msg = msg.split(code0).join(rec.quoteCode) + ` (mã ${code0} vừa có người khác dùng)`; }
-    busy(); renderBuilder(); toast(msg);
+    busy(); renderBuilder();
+    // Báo giá ban thờ nằm chung danh sách Đơn hàng → Báo giá của sổ: cho nút chuyển sang đó
+    if (rec.kind === "quote" && EMBEDDED) toast(msg + ". Báo giá đã có trong Đơn hàng → Báo giá.", "ok", 8000, { text: "Xem danh sách báo giá", run: () => toShell({ type: "altar-go", page: "bao-gia" }) });
+    else toast(msg);
     return true;
   } catch (e) { busy(); toast("CHƯA LƯU được: " + errMsg(e), "bad"); return false; }
 }
