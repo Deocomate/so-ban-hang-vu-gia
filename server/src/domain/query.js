@@ -80,5 +80,9 @@ export function q(p) {
   const rows = outRows(all(`select * from v_${v} where ${where.join(' and ')}${order} limit ${lim}`, ...args));
   // Ảnh đầy đủ (vài chục KB mỗi ảnh) chỉ trả khi xem một hàng hóa theo id; danh sách dùng ảnh đại diện thu nhỏ image_url
   if (v === 'products' && !(p.filters || []).some(([col, op]) => col === 'id' && (op || 'eq') === 'eq')) for (const r of rows) delete r.images;
+  // Chỉ xem giá lẻ: người không bán / nhập hàng / sửa danh mục / xem báo cáo / xem giá sỉ không nhận các mức giá 2–5
+  if (v === 'products' && !['ban_hang', 'danh_muc', 'nhap_hang', 'xem_bao_cao', 'xem_gia_si_do_tho'].some((k) => can(p.book_id, k))) {
+    for (const r of rows) { r.price2 = r.price3 = r.price4 = r.price5 = null; if (Array.isArray(r.units)) r.units = r.units.map((u) => ({ ...u, prices: (u.prices || []).slice(0, 1) })); }
+  }
   return rows;
 }

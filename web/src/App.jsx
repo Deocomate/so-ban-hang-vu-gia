@@ -38,14 +38,16 @@ import { OrderDocsPage } from './pages/OrderDocs.jsx';
 import { LoyaltyPage } from './pages/Loyalty.jsx';
 import { ShiftsPage } from './pages/Shifts.jsx';
 
+// perm: một quyền, hoặc danh sách quyền (có một trong số đó là thấy mục)
+const STOCK_WORK = ['kho', 'nhap_hang', 'xem_nhap_hang', 'xem_bao_cao'];
 const PAGES = [
   { id: 'tong-quan', label: 'Tổng quan', icon: 'home', perm: 'xem_bao_cao', comp: Overview },
   { id: 'san-pham', label: 'Danh sách hàng hóa', icon: 'vase', comp: ProductsPage },
-  { id: 'bang-gia', label: 'Bảng giá', icon: 'tag', comp: PriceBookPage },
-  { id: 'kho', label: 'Tồn kho & kiểm kho', icon: 'box', comp: InventoryPage },
-  { id: 'san-xuat', label: 'Sản xuất', icon: 'hammer', comp: ProductionPage },
-  { id: 'xuat-huy', label: 'Xuất hủy', icon: 'trash', comp: DamagePage },
-  { id: 'xuat-noi-bo', label: 'Xuất dùng nội bộ', icon: 'gift', comp: InternalUsePage },
+  { id: 'bang-gia', label: 'Bảng giá', icon: 'tag', perm: ['danh_muc', 'ban_hang', 'nhap_hang', 'xem_bao_cao'], comp: PriceBookPage },
+  { id: 'kho', label: 'Tồn kho & kiểm kho', icon: 'box', perm: [...STOCK_WORK, 'ban_hang', 'xem_ban_hang'], comp: InventoryPage },
+  { id: 'san-xuat', label: 'Sản xuất', icon: 'hammer', perm: STOCK_WORK, comp: ProductionPage },
+  { id: 'xuat-huy', label: 'Xuất hủy', icon: 'trash', perm: STOCK_WORK, comp: DamagePage },
+  { id: 'xuat-noi-bo', label: 'Xuất dùng nội bộ', icon: 'gift', perm: STOCK_WORK, comp: InternalUsePage },
   { id: 'bao-gia', label: 'Báo giá', icon: 'quote', perm: 'xem_ban_hang', comp: QuotesPage },
   { id: 'do-tho', label: 'Báo giá đồ thờ', icon: 'vase', perm: 'xem_do_tho', bleed: true, comp: AltarPage },
   { id: 'hop-dong', label: 'Hợp đồng', icon: 'contract', perm: 'xem_ban_hang', comp: ContractsPage },
@@ -61,7 +63,7 @@ const PAGES = [
   { id: 'tra-nhap', label: 'Trả hàng nhập', icon: 'return', perm: 'xem_nhap_hang', comp: SupplierReturnsPage },
   { id: 'mua-dich-vu', label: 'Mua dịch vụ', icon: 'wrench', perm: 'xem_chi_phi', comp: ServicePurchasesPage },
   { id: 'khach-hang', label: 'Khách hàng', icon: 'users', comp: (p) => <PartiesPage type="kh" {...p} /> },
-  { id: 'nha-cung-cap', label: 'Nhà cung cấp', icon: 'kiln', comp: (p) => <PartiesPage type="ncc" {...p} /> },
+  { id: 'nha-cung-cap', label: 'Nhà cung cấp', icon: 'kiln', perm: ['xem_nhap_hang', 'danh_muc', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao'], comp: (p) => <PartiesPage type="ncc" {...p} /> },
   { id: 'nhom-khach', label: 'Nhóm khách hàng', icon: 'group', comp: CustomerGroupsPage },
   { id: 'thu-chi', label: 'Sổ quỹ', icon: 'cash', perm: 'xem_thu_chi', comp: CashPage },
   { id: 'tien-ve', label: 'Tiền về tài khoản', icon: 'bank', perm: 'xem_thu_chi', comp: BankPage },
@@ -306,7 +308,7 @@ function Shell() {
   useEffect(() => { const h = () => { const r = readHash(); if (r) setRoute(r); }; window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
   // Tài khoản chỉ có quyền nhân sự (chấm công / quản lý lương) hoặc không quyền nào: không thấy các mục không ghi quyền (hàng hóa, khách hàng, mua hàng…)
   const business = book?.role === 'owner' || Object.entries(book?.perms || {}).some(([k, v]) => v && !['cham_cong', 'quan_ly_luong'].includes(k));
-  const visible = PAGES.filter((p) => (!p.perm || can(p.perm)) && (!p.on || p.on.some((k) => settings?.[k])) && (!p.self || book?.employee_id)
+  const visible = PAGES.filter((p) => (!p.perm || [].concat(p.perm).some((k) => can(k))) && (!p.on || p.on.some((k) => settings?.[k])) && (!p.self || book?.employee_id)
     && (business || p.perm || p.self || p.id === 'cai-dat'));
   const byId = Object.fromEntries(visible.map((p) => [p.id, p]));
   const cur = byId[page] || (!byId['tong-quan'] && byId['cham-cong-cua-toi']) || byId['ban-hang'] || visible[0];

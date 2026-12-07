@@ -23,6 +23,9 @@ const COLS = [
 // Mặc định gọn như KiotViet: giá vốn, một giá bán, tồn kho, khách đặt, có thể bán; các mức giá khác bật thêm khi cần
 const DEF_COLS = ['cost', 'prices', 'on_hand', 'reserved', 'available'];
 
+// Người không bán / nhập hàng / sửa danh mục / xem báo cáo và không có quyền xem giá sỉ: chỉ thấy giá lẻ (mức giá 1); máy chủ cũng bỏ các mức giá khác
+const pricesShown = (names, can) => (['ban_hang', 'danh_muc', 'nhap_hang', 'xem_bao_cao', 'xem_gia_si_do_tho'].some((k) => can(k)) ? names : names.slice(0, 1));
+
 export function ProductsPage() {
   const { open, can, settings } = useApp();
   const [search, setSearch] = useState(''); const [cat, setCat] = useState(''); const [state, setState] = useState('active');
@@ -31,7 +34,7 @@ export function ProductsPage() {
   const [cols, setCols0] = useState(() => lsGet('gomsu.product_cols') || DEF_COLS);
   const setCols = (c) => { setCols0(c); lsSet('gomsu.product_cols', c); };
   const q = useQ('products', [], 'sku', 5000);
-  const pn = settings.price_names || ['Giá 1', 'Giá 2', 'Giá 3'];
+  const pn = pricesShown(settings.price_names || ['Giá 1', 'Giá 2', 'Giá 3'], can);
   const prof = bookProfile(settings);
   const cost = can('xem_gia_von');
   const all = q.data || [];
@@ -116,7 +119,7 @@ export function ProductDetail({ id, onClose }) {
   const [img, setImg] = useState(0);
   const [labels, setLabels] = useState(null);
   const p = q.data?.[0];
-  const pn = settings.price_names || [];
+  const pn = pricesShown(settings.price_names || [], can);
   const prof = bookProfile(settings);
   const cost = can('xem_gia_von');
   if (!p) return <Modal title="Hàng hóa" onClose={onClose}>{q.error ? <ErrorBox error={q.error} /> : q.data ? <Note>Không tìm thấy hàng hóa</Note> : <Loading />}</Modal>;
