@@ -263,7 +263,7 @@ function Analytics() {
           <Kpi label="Tỉ lệ được trả lời" value={pct(k.reply_rate)} sub="Khách có nhắn được Page trả lời" />
           <Kpi label="Thời gian trả lời (trung vị)" value={rtText(k.median_rt)} sub={`${pct(k.within_15)} trả lời trong 15 phút · ${k.responses} lượt`} />
           <Kpi label="Tin nhắn" value={(k.msgs_in + k.msgs_out).toLocaleString('vi-VN')} sub={`${k.msgs_in.toLocaleString('vi-VN')} của khách · ${k.msgs_out.toLocaleString('vi-VN')} của Page`} />
-          <Kpi label="Đã chốt đơn" value={k.chot_don} sub={k.new_leads ? `${pct(k.chot_don / k.new_leads)} khách mới` : 'Đánh dấu ở hộp thư'} good />
+          <Kpi label="Đã chốt đơn" value={k.chot_don} sub={k.new_leads ? `${pct(k.chot_don / k.new_leads)} khách mới · đánh dấu ở hộp thư` : 'Đánh dấu ở hộp thư'} />
         </div>
         <div className="card stack-s">
           <div className="row gap"><b className="grow">Tin nhắn theo ngày</b>
@@ -293,7 +293,7 @@ function Kpi({ label, value, sub, alert, good }) {
 }
 
 function DailyChart({ series }) {
-  const W = 720; const H = 190; const P = 22;
+  const W = 1100; const H = 200; const P = 24;
   const top = Math.max(4, ...series.map((x) => Math.max(x.in, x.out)));
   const topNew = Math.max(2, ...series.map((x) => x.new));
   const bw = (W - P) / series.length;
