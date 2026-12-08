@@ -1,7 +1,7 @@
 // Thu chi tiền (phiếu thu/chi, phân bổ vào chứng từ, phí sàn), hủy phiếu, chi phí phân nhóm + phân bổ dần.
 import { ctx, fail, one, all, run, insert, uuid, nowIso, num, int, bool, nz, trimNz, rnd, asDate, today, json, vnd } from '../lib/context.js';
 import { checkTxnDate } from './order-rules.js';
-import { requirePerm, checkDate, nextCode, once, bookSettings, setting } from './access.js';
+import { requirePerm, can, checkDate, nextCode, once, bookSettings, setting } from './access.js';
 import { DEFAULT_EXPENSE_CATS } from './books.js';
 import { logOrder } from './order-log.js';
 
@@ -217,7 +217,8 @@ export function logPayEdit(pay, before, reason) {
 export function void_payment(p) {
   const pay = one(`select * from payments where id = ?`, p.id);
   if (!pay) fail('Không tìm thấy phiếu');
-  requirePerm(pay.book_id, 'owner');
+  // Nhân viên thu tiền khách được hủy phiếu thu do chính mình lập (bấm nhầm); phiếu khác chỉ chủ cửa hàng hủy
+  if (!(pay.kind === 'thu_khach' && pay.created_by && pay.created_by === ctx.uid && can(pay.book_id, 'thu_tien_khach'))) requirePerm(pay.book_id, 'owner');
   if (pay.voided) return { ok: true };
   checkDate(pay.book_id, pay.pay_date);
   run(`update payments set voided = 1, void_reason = ?, voided_at = ? where id = ?`, trimNz(p.reason), nowIso(), pay.id);

@@ -12,7 +12,9 @@ import { QUICK_FUND_KEY, readFund } from './Sales.jsx';
 const PURPOSES = [{ value: 'coc', label: 'Tiền đặt cọc' }, { value: 'thanh_toan', label: 'Khách trả thêm (thanh toán)' }];
 
 export function OrderLedger({ order: d, pays }) {
-  const { open, can } = useApp();
+  const { open, can, session } = useApp();
+  // Hủy phiếu thu: chủ cửa hàng hủy mọi phiếu; nhân viên chỉ hủy phiếu thu do chính mình lập (bấm nhầm)
+  const canVoid = (r) => r.kind === 'thu_khach' && (can('owner') || (can('thu_tien_khach') && r.created_by === session?.user?.id));
   const progress = isProgress(d);
   const invs = useQ('order_invoices', [['order_id', 'eq', d.id]], 'delivery_date', 500, d.kind === 'dat_hang');
   const adjs = useQ('order_adjustments', [['order_id', 'eq', d.id]], 'adj_date', 500, progress);
@@ -85,12 +87,14 @@ export function OrderLedger({ order: d, pays }) {
             {!single && d.kind === 'dat_hang' && d.delivery_count > 1 && <span className="muted small" style={{ gridColumn: '1 / -1' }}>Đơn đã giao nhiều chuyến: mỗi hóa đơn chỉ trừ tiền trả cho đúng hóa đơn đó; tiền cọc ghi riêng, trừ vào tổng công nợ của khách.</span>}
           </div>
         )}
-        <Table dense rows={rows} rowKey="key" empty="Chưa có khoản thu" onRow={(r) => open('pay-detail', { id: r.payment_id })} columns={[
+        <Table dense rows={rows} rowKey="key" empty="Chưa có khoản thu" onRow={can('xem_thu_chi') ? (r) => open('pay-detail', { id: r.payment_id }) : undefined} columns={[
           { key: 'c', label: 'Phiếu thu', render: (r) => <><b>{r.code}</b><div className="cell-sub">{dmy(r.date)} · {r.fund_name}</div></> },
           { key: 'k', label: 'Loại', render: (r) => (r.amount < 0 ? <Pill tone="warn">Hoàn tiền</Pill> : r.purpose === 'coc' ? <Pill tone="accent">Đặt cọc</Pill> : 'Thanh toán') },
           { key: 'g', label: 'Mã giao dịch / ghi chú', render: (r) => <>{r.ref_no || '—'}{r.note && <div className="cell-sub">{r.note}</div>}</> },
           { key: 'i', label: 'Chuyến', render: (r) => r.invoice_code || '' },
           { key: 'a', label: 'Số tiền', align: 'right', render: (r) => <span className={r.amount < 0 ? 'bad' : ''}>{money(r.amount)}</span> },
+          ...(rows.some(canVoid) ? [{ key: 'v', label: '', render: (r) => canVoid(r) && <span onClick={(e) => e.stopPropagation()}><ConfirmBtn small busy={busy} confirmText="Bấm lần nữa để hủy"
+            onConfirm={() => run('void_payment', { id: r.payment_id, reason: 'Thu nhầm' }, `Đã hủy phiếu ${r.code} – đơn trở lại chưa thu khoản này`)}>Hủy thu</ConfirmBtn></span> }] : []),
         ]} />
       </Section>
     </>

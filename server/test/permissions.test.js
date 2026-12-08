@@ -84,9 +84,16 @@ const thu = await api.user('thu@gomsu.vn');
 await api.call('admin_save_user', { id: thu, books: { [TH]: { access: 'staff', perms: { ban_hang: true, thu_tien_khach: true } } } });
 const quy = (await api.q('funds', TH))[0].id;
 api.as(thu);
-C('Lập được phiếu thu khách', !!(await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 50000 })).id, true);
+const ptMine = await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 50000 });
+C('Lập được phiếu thu khách', !!ptMine.id, true);
 await E('Không lập được phiếu chi', () => api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'hoan_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 1000 }), 'thu chi');
 await E('Không xem được sổ quỹ', () => api.q('payments', TH), 'thu chi');
+await api.call('void_payment', { id: ptMine.id, reason: 'Thu nhầm' });
+C('Hủy được phiếu thu mình lập', (await api.sql(`select voided from payments where id = ?`, [ptMine.id]))[0].voided, 1);
+api.as(admin);
+const ptOwner = await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 20000 });
+api.as(thu);
+await E('Không hủy được phiếu người khác lập', () => api.call('void_payment', { id: ptOwner.id }), 'chủ cửa hàng');
 api.as(admin);
 
 finish('Phân quyền');

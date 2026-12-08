@@ -651,7 +651,7 @@ left join (select a.payment_id, sum(a.amount) as allocated, json_group_array(jso
 -- purpose: tiền của đơn là đặt cọc ('coc') hay khách chuyển thêm ('thanh_toan'). Khoản ghi trước khi có phân loại:
 -- gắn hóa đơn HD hoặc thu từ ngày giao đầu tiên trở đi là thanh toán, thu trước đó là đặt cọc.
 create view v_doc_payments as
-select a.book_id, a.doc_id, a.doc_type, a.payment_id, p.code, p.pay_date, p.kind, a.amount, a.signed_amount, f.name as fund_name, p.method, p.note, p.ref_no,
+select a.book_id, a.doc_id, a.doc_type, a.payment_id, p.code, p.pay_date, p.kind, a.amount, a.signed_amount, f.name as fund_name, p.method, p.note, p.ref_no, p.created_by,
   a.delivery_id, (select d.code from deliveries d where d.id = a.delivery_id) as invoice_code,
   coalesce(a.purpose, case when a.delivery_id is not null or a.doc_type <> 'don_ban' then 'thanh_toan'
     when p.pay_date < coalesce((select min(d.delivery_date) from deliveries d where d.order_id = a.doc_id), '9999-12-31') then 'coc'

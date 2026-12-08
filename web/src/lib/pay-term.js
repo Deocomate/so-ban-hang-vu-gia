@@ -26,7 +26,7 @@ export function receipts(pays, purpose) {
     const v = Number(p.signed_amount); if (!v) continue;
     const k = `${p.payment_id}|${p.purpose}`;
     const x = by.get(k) || { payment_id: p.payment_id, code: p.code, date: day(p.pay_date), purpose: p.purpose, ref_no: p.ref_no || '', note: p.note || '',
-      invoice_code: p.invoice_code || '', fund_name: p.fund_name || '', kind: p.kind, amount: 0 };
+      invoice_code: p.invoice_code || '', fund_name: p.fund_name || '', kind: p.kind, created_by: p.created_by, amount: 0 };
     x.amount += v; by.set(k, x);
   }
   return [...by.values()].filter((x) => Math.abs(x.amount) >= 1).sort(byDate);
