@@ -252,6 +252,7 @@ C('Dòng khách có tin cuối để xem trước', !!inbox.rows[0].preview?.tex
 G('Đồng bộ hội thoại cũ');
 await api.as(owner).call('messenger_save', { book_id: VG, page_token: 'user-token' });
 await E('Thủ kho không đồng bộ được', () => api.as(kho).call('fb_sync_start', { book_id: VG }), 'chưa được cấp quyền');
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '9002', 'ev:1', 'in', 'khach', '[Nhãn dán]', '2026-11-20T08:00:30.000Z')`, [VG]);
 C('Bấm đồng bộ: xếp việc', (await api.as(sale).call('fb_sync_start', { book_id: VG })).status, 'cho');
 syncMessengerSoon(); await syncSettled();
 inbox = await api.as(sale).call('fb_leads', { book_id: VG, q: '' });
@@ -263,6 +264,7 @@ C('Khách cũ: đủ tin hai chiều theo thời gian (kéo nhiều trang tin)',
   [['in', 'Còn hàng không shop'], ['out', 'Dạ còn ạ'], ['in', 'sđt 0987 654 321']]);
 const o2 = inbox.rows.find((l) => l.psid === '9002');
 C('Khách chỉ gửi nhãn dán, chưa ai trả lời', [o2.status, o2.waiting, o2.preview.text], ['moi', true, '[Nhãn dán]']);
+C('Tin chép từ nhật ký cũ trùng tin kéo về: chỉ giữ một bản', (await api.sql(`select mid from fb_messages where psid = '9002'`)).map((m) => m.mid), ['mc3a']);
 const a333 = inbox.rows.find((l) => l.psid === '333');
 C('Khách đã có: giữ trạng thái, thêm tin cũ, ngày nhắn đầu lùi về', [a333.status, a333.first_at.slice(0, 10)], ['tiem_nang', '2026-10-01']);
 await api.as(sale).call('fb_sync_start', { book_id: VG });

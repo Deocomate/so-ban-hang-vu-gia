@@ -517,9 +517,22 @@ export function syncTake() {
 }
 export const syncNextAt = () => one(`select min(coalesce(sync_next_at, '')) as t, count(*) as n from messenger_pages where sync_status = 'cho'`);
 
+// Tin chép từ nhật ký webhook cũ (mã 'ev:…', không có mã tin của Meta) trùng với tin vừa kéo về (cùng chiều, cùng nội dung, lệch dưới 2 phút):
+// giữ bản kéo về, mang theo ai gửi (trả lời tự động / sổ gửi / nhân viên) của bản cũ, bỏ bản cũ
+function dropCopiedDuplicates(b, psid) {
+  for (const e of all(`select id, dir, who, text, created_at from fb_messages where book_id = ? and psid = ? and mid like 'ev:%'`, b, psid)) {
+    const s = one(`select id from fb_messages where book_id = ? and psid = ? and source = 'dong_bo' and dir = ? and coalesce(text, '') = coalesce(?, '')
+      and abs(julianday(created_at) - julianday(?)) * 86400 < 120 limit 1`, b, psid, e.dir, e.text, e.created_at);
+    if (!s) continue;
+    if (e.dir === 'out' && e.who) run(`update fb_messages set who = ? where id = ?`, e.who, s.id);
+    run(`delete from fb_messages where id = ?`, e.id);
+  }
+}
+
 // Gộp tin của một khách vào hồ sơ khách Messenger: lần đầu / cuối nhắn, lần Page trả lời cuối, số tin, SĐT, tên
 function mergeLead(page, psid, name) {
   const b = page.book_id;
+  dropCopiedDuplicates(b, psid);
   const a = one(`select min(created_at) as first, max(case when dir = 'in' then created_at end) as lin,
     max(case when dir = 'out' and coalesce(who, '') not in ('so', 'tu_dong') then created_at end) as lout, sum(dir = 'in') as nin
     from fb_messages where book_id = ? and psid = ?`, b, psid);
