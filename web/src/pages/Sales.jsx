@@ -23,7 +23,7 @@ import { VatReminder } from '../components/VatReminder.jsx';
 import { OrderDocsPanel } from './OrderDocs.jsx';
 import { OrderDocMenu, OrderDocLauncher } from '../components/DocMenu.jsx';
 import { SaleDetail } from './OrderInvoice.jsx';
-import { PAY_TERMS, payTermLabel } from '../lib/pay-term.js';
+import { PAY_TERMS, payTermLabel, receipts } from '../lib/pay-term.js';
 import { OrderLedger } from './OrderLedger.jsx';
 
 // ===================== DANH SÁCH ĐƠN BÁN =====================
@@ -118,6 +118,27 @@ export function SalesPage() {
 // Thu tiền / hoàn tiền: chọn thu đủ hoặc gõ số thu một phần, chọn quỹ (nhớ quỹ dùng lần trước) rồi lưu một phiếu gắn vào đơn.
 export const QUICK_FUND_KEY = 'gomsu.quick_fund';
 export const readFund = () => { try { return localStorage.getItem(QUICK_FUND_KEY) || ''; } catch (e) { return ''; } };
+// Các lần thu của đơn / hóa đơn kèm nút "Hủy thu" khi bấm nhầm: chủ cửa hàng hủy mọi phiếu thu, nhân viên chỉ hủy phiếu do chính mình lập
+function ReceiptUndo({ order: o, close }) {
+  const { can, session } = useApp();
+  const { run, busy } = useAction();
+  const byDoc = useQ('doc_payments', [['doc_id', 'eq', o.doc_id || o.id]], 'pay_date');
+  const byInv = useQ('doc_payments', [['delivery_id', 'eq', o.doc_id || '']], 'pay_date', 500, !!o.from_order);
+  const seen = new Set();
+  const rows = receipts([...(byDoc.data || []), ...(byInv.data || [])].filter((p) => { const k = p.payment_id + '|' + p.doc_id; if (seen.has(k)) return false; seen.add(k); return true; }))
+    .filter((r) => r.kind === 'thu_khach' && r.amount > 0 && (can('owner') || (can('thu_tien_khach') && r.created_by === session?.user?.id)));
+  if (!rows.length) return null;
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <span className="muted small">Thu nhầm? Hủy lần thu để đơn trở lại chưa thu:</span>
+      {rows.map((r) => <div key={r.payment_id + r.purpose} className="row gap-s" style={{ justifyContent: 'space-between' }}>
+        <span className="small">{r.code} · {money(r.amount)} đ</span>
+        <ConfirmBtn small busy={busy} confirmText="Bấm lần nữa để hủy" onConfirm={async () => { if (await run('void_payment', { id: r.payment_id, reason: 'Thu nhầm' }, `Đã hủy phiếu ${r.code} – đơn trở lại chưa thu khoản này`)) close(); }}>Hủy thu</ConfirmBtn>
+      </div>)}
+    </div>
+  );
+}
+
 function QuickPayment({ order: o, close }) {
   const { open, bookId, can } = useApp();
   const funds = useFunds();
@@ -179,6 +200,7 @@ function QuickPayment({ order: o, close }) {
             {refund ? 'Hoàn' : 'Thu'} {amt > 0 ? money(amt) + ' đ' : ''}</Btn>
         </>
       ) : <div className="good small strong">Đơn đã thu đủ.</div>}
+      {!refund && <ReceiptUndo order={o} close={close} />}
       <button type="button" className="link-btn small" onClick={openFull}>Mở phiếu đầy đủ (ngày, ghi chú, phí…)</button>
     </div>
   );
