@@ -564,6 +564,8 @@ export function syncApply({ book_id: b, convs = [], cursor = null, done = false 
     }
     mergeLead(page, c.psid, c.name);
   }
+  // Kéo hết: dọn cả các khách đã kéo ở lượt trước mà còn bản chép từ nhật ký cũ trùng tin kéo về
+  if (done) for (const r of all(`select distinct psid from fb_messages where book_id = ? and mid like 'ev:%'`, b)) dropCopiedDuplicates(b, r.psid);
   run(`update messenger_pages set sync_cursor = ?, sync_count = sync_count + ?, sync_status = ?, sync_at = ? where book_id = ?`,
     cursor, convs.length, done ? 'xong' : 'dang_chay', nowIso(), b);
 }

@@ -273,9 +273,11 @@ syncMessengerSoon(); await syncSettled();
 let sy = (await api.as(sale).call('fb_leads', { book_id: VG })).sync;
 C('Meta giới hạn số lần đọc: tạm dừng, hẹn chạy tiếp', [sy.status, !!sy.next_at, /giới hạn/.test(sy.note)], ['cho', true, true]);
 await api.sql(`update messenger_pages set sync_next_at = '2000-01-01'`);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) select book_id, psid, 'ev:2', dir, 'nhan_vien', text, created_at from fb_messages where psid = '9001' and mid = 'mc1b'`);
 syncMessengerSoon(); await syncSettled();
 sy = (await api.as(sale).call('fb_leads', { book_id: VG })).sync;
 C('Chạy tiếp từ trang dở, đồng bộ lại không nhân đôi tin', [sy.status, (await api.sql(`select count(*) n from fb_messages where psid = '9001'`))[0].n], ['xong', 3]);
+C('Kéo xong: dọn cả bản chép trùng ở khách đã kéo lượt trước, giữ người gửi', (await api.sql(`select mid, who from fb_messages where psid = '9001' and dir = 'out'`)).map((m) => [m.mid, m.who]), [['mc1b', 'nhan_vien']]);
 
 G('Phân tích');
 const fst = await api.as(sale).call('fb_stats', { book_id: VG, days: 90 });
