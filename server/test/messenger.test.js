@@ -195,5 +195,9 @@ C('Khách cũ bấm lại quảng cáo (chưa nhắn gì): vẫn gửi kịch b�
 await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, active: false });
 await hook(adMsg('999'));
 C('Kịch bản đang tắt: không gửi', sentTo('999').length, 0);
+await E('Nhân viên không xóa được dữ liệu khách', () => api.as(sale).call('fb_lead_delete', { book_id: VG, id: L7.id }), 'Quản lý sổ');
+const del = await api.as(owner).call('fb_lead_delete', { book_id: VG, id: L7.id });
+const left = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.some((l) => l.psid === '777');
+C('Khách yêu cầu xóa dữ liệu: xóa khách và nhật ký tin nhắn', [del.events > 0, left, (await settings()).events.some((e) => e.sender_id === '777')], [true, false, false]);
 
 finish('Messenger');

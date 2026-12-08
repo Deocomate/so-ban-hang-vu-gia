@@ -176,6 +176,7 @@ function serveStatic(req, res, p) {
   if (!file.startsWith(root)) return send(res, 404, { error: 'Không tìm thấy' });
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     if (path.extname(p)) return send(res, 404, { error: 'Không tìm thấy' });   // tệp tĩnh không có
+    if (fs.existsSync(`${file}.html`)) return serveStatic(req, res, `${p}.html`);   // trang tĩnh công khai: /chinh-sach-rieng-tu, /xoa-du-lieu
     file = path.join(root, 'index.html');                                      // đường dẫn của ứng dụng → trang chính
     if (!fs.existsSync(file)) return send(res, 404, { error: 'Chưa có giao diện (thiếu web/dist)' });
   }

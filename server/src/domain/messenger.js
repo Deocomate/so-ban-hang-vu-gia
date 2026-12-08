@@ -361,6 +361,16 @@ export function fb_lead_to_customer(p) {
   return leadOf(b, l.id);
 }
 
+// Khách yêu cầu xóa dữ liệu: xóa khách Messenger, toàn bộ nhật ký tin nhắn và tin chờ gửi. Khách hàng đã tạo trong sổ (đơn, chứng từ) giữ nguyên.
+export function fb_lead_delete(p) {
+  const b = p.book_id;
+  requirePerm(b, 'owner');
+  const l = leadOf(b, p.id);
+  const ev = run(`delete from messenger_events where book_id = ? and sender_id = ?`, b, l.psid).changes;
+  run(`delete from fb_leads where id = ?`, l.id);
+  return { ok: true, events: ev };
+}
+
 // Nhân viên gửi (lại) kịch bản của quảng cáo cho khách
 export function fb_lead_send_script(p) {
   const b = p.book_id;

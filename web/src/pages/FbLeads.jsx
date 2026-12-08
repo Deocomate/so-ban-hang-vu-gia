@@ -71,6 +71,10 @@ function LeadModal({ id, pageId, onClose, go }) {
     <Modal title={l ? leadName(l) : 'Khách Messenger'} subtitle={l?.ad_id ? `Từ quảng cáo: ${adLabel(l)}` : 'Nhắn trực tiếp vào Page'} size="lg" onClose={onClose}
       footer={<>
         {pageId && <a className="btn btn-ghost" href={`https://business.facebook.com/latest/inbox/all/?asset_id=${pageId}`} target="_blank" rel="noreferrer"><Icon name="ext" size={17} /> Mở hộp thư Meta</a>}
+        {l && can('owner') && <Btn icon="trash" busy={busy} onClick={async () => {
+          if (window.confirm(`Xóa vĩnh viễn ${leadName(l)} và toàn bộ tin nhắn đã lưu? Dùng khi khách yêu cầu xóa dữ liệu. Không khôi phục được; khách hàng trong sổ (nếu đã tạo) vẫn giữ.`)
+            && await run('fb_lead_delete', { id }, 'Đã xóa dữ liệu khách Messenger')) onClose();
+        }}>Xóa dữ liệu khách</Btn>}
         <span className="grow" />
         {l?.ad_id && edit && <Btn busy={busy} icon="chat" onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
         <Btn onClick={onClose}>Đóng</Btn>
