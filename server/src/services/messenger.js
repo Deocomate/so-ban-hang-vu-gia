@@ -44,16 +44,26 @@ export function flushMessengerSoon() {
 // Kiểm thử chờ hàng đợi gửi xong
 export async function repliesSettled() { while (flushing) await flushing; }
 
-// Mã đã lưu là mã người dùng (/me không phải Page) → lấy mã Page của Page đã nối và lưu lại. Mã người dùng dài hạn cho mã Page không hết hạn.
+// Mã đã lưu là mã người dùng (/me không phải Page): đổi sang mã người dùng dài hạn (cần khóa bí mật ứng dụng), rồi lấy mã của Page đã nối
+// trong danh sách Page của người đó (mã Page lấy từ mã người dùng dài hạn không hết hạn) và lưu lại thay mã cũ.
 const tokenOk = new Map();
-async function pageToken(bookId, pageId, token) {
+async function pageToken(bookId, pageId, token, secret) {
   if (tokenOk.has(token)) return tokenOk.get(token);
   let t = token;
   try {
     const me = await graph('/me?fields=id', { token, method: 'GET' });
     if (me.id && String(me.id) !== String(pageId)) {
-      const p = await graph(`/${encodeURIComponent(pageId)}?fields=access_token`, { token, method: 'GET' });
-      if (p.access_token) { t = p.access_token; callService(savePageToken, { book_id: bookId, from: token, token: t }); tokenOk.set(t, t); }
+      let user = token;
+      if (secret) {
+        try {
+          const app = await graph('/app?fields=id', { token, method: 'GET' });
+          const q = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: app.id, client_secret: secret, fb_exchange_token: token });
+          user = (await graph(`/oauth/access_token?${q}`, { token, method: 'GET' })).access_token || token;
+        } catch { /* giữ mã ngắn hạn */ }
+      }
+      const acc = await graph('/me/accounts?fields=id,access_token&limit=200', { token: user, method: 'GET' });
+      const p = (acc.data || []).find((x) => String(x.id) === String(pageId));
+      if (p?.access_token) { t = p.access_token; callService(savePageToken, { book_id: bookId, from: token, token: t }); tokenOk.set(t, t); }
     }
   } catch { /* để lần gọi thật báo lỗi */ }
   tokenOk.set(token, t);
@@ -63,7 +73,7 @@ async function pageToken(bookId, pageId, token) {
 async function runJob(j) {
   const attachments = []; let name = null;
   try {
-    if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token);
+    if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token, j.secret);
     for (const s of j.steps) {
       if (s.profile) { name = await fetchName(j.token, j.psid); continue; }
       if (s.image) {
@@ -178,7 +188,7 @@ async function convMessages(token, convId) {
 async function runSync(j) {
   let after = j.cursor || null;
   try {
-    j.token = await pageToken(j.book_id, j.page_id, j.token);
+    j.token = await pageToken(j.book_id, j.page_id, j.token, j.secret);
     for (;;) {
       const q = new URLSearchParams({ platform: 'messenger', fields: 'participants,updated_time', limit: String(CONV_PAGE) });
       if (after) q.set('after', after);

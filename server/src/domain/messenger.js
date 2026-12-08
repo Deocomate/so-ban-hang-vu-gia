@@ -274,7 +274,7 @@ function jobSteps(j) {
 
 // Lấy các việc đang chờ (đánh dấu đang gửi để không gửi hai lần) kèm mã truy cập Page và các bước gửi
 export function outboxTake({ limit = 10 } = {}) {
-  const rows = all(`select o.*, m.page_token, m.page_id from fb_outbox o left join messenger_pages m on m.book_id = o.book_id where o.status = 'cho' order by o.id limit ?`, limit);
+  const rows = all(`select o.*, m.page_token, m.page_id, m.app_secret from fb_outbox o left join messenger_pages m on m.book_id = o.book_id where o.status = 'cho' order by o.id limit ?`, limit);
   const jobs = [];
   for (const r of rows) {
     run(`update fb_outbox set status = 'dang_gui' where id = ?`, r.id);
@@ -283,7 +283,7 @@ export function outboxTake({ limit = 10 } = {}) {
       if (!r.page_token) fail('Chưa có mã truy cập Page');
       steps = jobSteps(r);
     } catch (e) { outboxDone({ id: r.id, ok: false, note: e.message }); continue; }
-    jobs.push({ id: r.id, kind: r.kind, psid: r.psid, book_id: r.book_id, page_id: r.page_id, token: r.page_token, steps });
+    jobs.push({ id: r.id, kind: r.kind, psid: r.psid, book_id: r.book_id, page_id: r.page_id, token: r.page_token, secret: r.app_secret, steps });
   }
   return jobs;
 }
@@ -509,11 +509,11 @@ export function savePageToken({ book_id: b, from, token }) {
 }
 
 export function syncTake() {
-  const r = one(`select book_id, page_id, page_token, sync_cursor from messenger_pages where sync_status = 'cho' and page_id is not null and page_token is not null
+  const r = one(`select book_id, page_id, page_token, app_secret, sync_cursor from messenger_pages where sync_status = 'cho' and page_id is not null and page_token is not null
     and (sync_next_at is null or sync_next_at <= ?) order by sync_at limit 1`, nowIso());
   if (!r) return null;
   run(`update messenger_pages set sync_status = 'dang_chay', sync_next_at = null where book_id = ?`, r.book_id);
-  return { book_id: r.book_id, page_id: r.page_id, token: r.page_token, cursor: r.sync_cursor };
+  return { book_id: r.book_id, page_id: r.page_id, token: r.page_token, secret: r.app_secret, cursor: r.sync_cursor };
 }
 export const syncNextAt = () => one(`select min(coalesce(sync_next_at, '')) as t, count(*) as n from messenger_pages where sync_status = 'cho'`);
 

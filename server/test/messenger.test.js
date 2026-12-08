@@ -52,7 +52,9 @@ function graphGet(u, auth) {
   }
   if (parts[2] === 'messages') return { body: GRAPH_GET[parts[1]]?.[after] || { data: [] } };
   if (parts[1] === 'me' && !parts[2]) return { body: { id: auth === 'Bearer user-token' ? 'u1' : '331384057623901' } };
-  if (u.searchParams.get('fields') === 'access_token') return { body: auth === 'Bearer user-token' ? { id: parts[1], access_token: 'page-from-user' } : { id: parts[1] } };
+  if (parts[1] === 'app') return { body: { id: '1947009763144992' } };
+  if (parts[1] === 'oauth') return { body: u.searchParams.get('client_secret') === SECRET ? { access_token: 'long-user-token' } : {} };
+  if (parts[1] === 'me' && parts[2] === 'accounts') return { body: auth === 'Bearer long-user-token' ? { data: [{ id: '1' }, { id: '331384057623901', access_token: 'page-from-user' }] } : { data: [] } };
   return null;
 }
 globalThis.fetch = async (url, opts) => {
