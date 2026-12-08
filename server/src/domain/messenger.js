@@ -274,7 +274,7 @@ function jobSteps(j) {
 
 // Lấy các việc đang chờ (đánh dấu đang gửi để không gửi hai lần) kèm mã truy cập Page và các bước gửi
 export function outboxTake({ limit = 10 } = {}) {
-  const rows = all(`select o.*, m.page_token from fb_outbox o left join messenger_pages m on m.book_id = o.book_id where o.status = 'cho' order by o.id limit ?`, limit);
+  const rows = all(`select o.*, m.page_token, m.page_id from fb_outbox o left join messenger_pages m on m.book_id = o.book_id where o.status = 'cho' order by o.id limit ?`, limit);
   const jobs = [];
   for (const r of rows) {
     run(`update fb_outbox set status = 'dang_gui' where id = ?`, r.id);
@@ -283,7 +283,7 @@ export function outboxTake({ limit = 10 } = {}) {
       if (!r.page_token) fail('Chưa có mã truy cập Page');
       steps = jobSteps(r);
     } catch (e) { outboxDone({ id: r.id, ok: false, note: e.message }); continue; }
-    jobs.push({ id: r.id, kind: r.kind, psid: r.psid, token: r.page_token, steps });
+    jobs.push({ id: r.id, kind: r.kind, psid: r.psid, book_id: r.book_id, page_id: r.page_id, token: r.page_token, steps });
   }
   return jobs;
 }
@@ -501,6 +501,11 @@ export function fb_sync_start(p) {
       nowIso(), resume ? r.sync_cursor : null, resume ? r.sync_count : 0, b);
   }
   return syncState(b);
+}
+
+// Chủ sổ dán mã truy cập người dùng thay vì mã Page: máy gửi đổi sang mã Page rồi lưu lại (chỉ thay khi mã cũ chưa bị sửa)
+export function savePageToken({ book_id: b, from, token }) {
+  run(`update messenger_pages set page_token = ?, updated_at = ? where book_id = ? and page_token = ?`, token, nowIso(), b, from);
 }
 
 export function syncTake() {

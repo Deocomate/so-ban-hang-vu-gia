@@ -1794,7 +1794,8 @@ body { font-size: 13px; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .mx-spin { animation: none; } }
 .mx { display: grid; grid-template-columns: 340px minmax(0, 1fr) 300px; height: max(560px, calc(100dvh - 250px)); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; position: relative; }
 .mx-list { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
-.mx-list-head { padding: 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+.mx-list-head { padding: 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); flex: none; }
+.mx-list-head > * { flex: none; }
 .mx-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .mx-filters::-webkit-scrollbar { display: none; }
 .mx-filters .chip { white-space: nowrap; padding: 4px 10px; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; flex: none; }

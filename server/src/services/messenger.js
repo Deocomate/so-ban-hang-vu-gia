@@ -3,7 +3,7 @@
 //   POST — tin nhắn của Page (chữ ký X-Hub-Signature-256 bằng khóa bí mật ứng dụng); trả 200 ngay rồi mới gửi tin trả lời
 // Gửi tin: lấy việc trong hàng đợi fb_outbox (kịch bản quảng cáo, câu trả lời gợi ý, tin thử, đọc tên khách), gửi lần lượt qua Graph API.
 import { callService } from '../domain/rpc.js';
-import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt } from '../domain/messenger.js';
+import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken } from '../domain/messenger.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
 
@@ -44,9 +44,26 @@ export function flushMessengerSoon() {
 // Kiểm thử chờ hàng đợi gửi xong
 export async function repliesSettled() { while (flushing) await flushing; }
 
+// Mã đã lưu là mã người dùng (/me không phải Page) → lấy mã Page của Page đã nối và lưu lại. Mã người dùng dài hạn cho mã Page không hết hạn.
+const tokenOk = new Map();
+async function pageToken(bookId, pageId, token) {
+  if (tokenOk.has(token)) return tokenOk.get(token);
+  let t = token;
+  try {
+    const me = await graph('/me?fields=id', { token, method: 'GET' });
+    if (me.id && String(me.id) !== String(pageId)) {
+      const p = await graph(`/${encodeURIComponent(pageId)}?fields=access_token`, { token, method: 'GET' });
+      if (p.access_token) { t = p.access_token; callService(savePageToken, { book_id: bookId, from: token, token: t }); tokenOk.set(t, t); }
+    }
+  } catch { /* để lần gọi thật báo lỗi */ }
+  tokenOk.set(token, t);
+  return t;
+}
+
 async function runJob(j) {
   const attachments = []; let name = null;
   try {
+    if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token);
     for (const s of j.steps) {
       if (s.profile) { name = await fetchName(j.token, j.psid); continue; }
       if (s.image) {
@@ -161,6 +178,7 @@ async function convMessages(token, convId) {
 async function runSync(j) {
   let after = j.cursor || null;
   try {
+    j.token = await pageToken(j.book_id, j.page_id, j.token);
     for (;;) {
       const q = new URLSearchParams({ platform: 'messenger', fields: 'participants,updated_time', limit: String(CONV_PAGE) });
       if (after) q.set('after', after);
