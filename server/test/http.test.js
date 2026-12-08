@@ -98,7 +98,7 @@ let tNv = r.body.token;
 C('Link mời chỉ dùng 1 lần', (await post('/api/auth/accept-invite', { token: invite, password: 'lan2026ok' })).status, 400);
 r = await rpc(tNv, 'bootstrap');
 C('Nhân viên chỉ thấy sổ được cấp, quyền theo vai trò', [r.body.length, r.body[0].role_name, r.body[0].perms],
-  [1, 'Nhân viên bán hàng', { ban_hang: true, xem_ban_hang: true, thu_chi: true, xem_thu_chi: true, do_tho: true, xem_do_tho: true }]);
+  [1, 'Nhân viên bán hàng', { ban_hang: true, xem_ban_hang: true, thu_chi: true, xem_thu_chi: true, do_tho: true, xem_do_tho: true, messenger: true, xem_messenger: true, xem_khach_hang: true }]);
 C('Nhân viên không vào được trang quản trị', (await rpc(tNv, 'admin_overview')).status, 403);
 C('Nhân viên không tự cấp quyền', (await rpc(tNv, 'upsert_member', { book_id: VG, email: 'nv@gomsu.vn', role: 'owner' })).status, 403);
 C('Nhân viên không mở được sổ không được cấp', (await rpc(tNv, 'q', { book_id: TH, view: 'products' })).status, 403);

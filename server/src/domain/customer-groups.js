@@ -65,7 +65,7 @@ const saveSettings = (b, s) => run(`update books set settings = ? where id = ?`,
 // p = {old_name?, name, company, discount, discount_type, note, conds, days, auto_add, auto_remove, docs_track}
 export function save_customer_group(p) {
   const b = p.book_id;
-  requirePerm(b, 'danh_muc');
+  requirePerm(b, 'sua_khach_hang');
   const name = trimNz(p.name); const old = trimNz(p.old_name);
   if (!name) fail('Nhập tên nhóm');
   const s = bookSettings(b);
@@ -83,7 +83,7 @@ export function save_customer_group(p) {
 // Xóa nhóm: khách trong nhóm trở thành chưa có nhóm
 export function delete_customer_group(p) {
   const b = p.book_id;
-  requirePerm(b, 'danh_muc');
+  requirePerm(b, 'sua_khach_hang');
   const name = trimNz(p.name);
   const s = bookSettings(b);
   const info = { ...(s.customer_group_info || {}) }; delete info[name];
@@ -94,7 +94,7 @@ export function delete_customer_group(p) {
 // Gán (hoặc bỏ, khi name trống) nhóm cho nhiều khách một lúc
 export function set_customer_group(p) {
   const b = p.book_id;
-  requirePerm(b, 'danh_muc');
+  requirePerm(b, 'sua_khach_hang');
   const name = trimNz(p.name);
   if (name && !(bookSettings(b).customer_groups || []).includes(name)) fail(`Không có nhóm "${name}"`);
   const ids = Array.isArray(p.customer_ids) ? p.customer_ids : [];
@@ -105,7 +105,7 @@ export function set_customer_group(p) {
 }
 
 export function refresh_customer_groups(p) {
-  requirePerm(p.book_id, 'danh_muc');
+  requirePerm(p.book_id, 'sua_khach_hang');
   return refreshGroups(p.book_id);
 }
 

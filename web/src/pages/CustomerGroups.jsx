@@ -76,7 +76,7 @@ export function CustomerGroupsPage() {
         {!allTime && <FilterBox title="Khách trong kỳ"><RadioList value={by} onChange={setBy} options={[{ value: 'mua', label: 'Có mua hàng trong kỳ' }, { value: 'moi', label: 'Khách mới tạo trong kỳ' }]} /></FilterBox>}
       </>}
       search={<Search value={search} onChange={setSearch} placeholder="Tìm tên, mã, SĐT, mã số thuế…" />}
-      actions={can('danh_muc') && <>{named && <Btn onClick={() => open('customer-group', { name: seg })}>Sửa nhóm {seg}</Btn>}
+      actions={can('sua_khach_hang') && <>{named && <Btn onClick={() => open('customer-group', { name: seg })}>Sửa nhóm {seg}</Btn>}
         <Btn icon="tag" onClick={() => setManage(true)}>Quản lý nhóm</Btn></>}>
       <ErrorBox error={customers.error || orders.error} />
       <div className="kpis kpis-4">
@@ -137,7 +137,7 @@ function CustomGroupsDialog({ onClose }) {
   });
   return (
     <Modal title="Quản lý nhóm khách" subtitle="Mỗi khách thuộc một nhóm. Nhóm công ty dùng để xuất VAT, lập hợp đồng kinh tế và theo dõi giấy tờ; nhóm còn dùng cho giảm giá, bảng giá riêng" onClose={onClose} size="lg"
-      footer={<>{can('danh_muc') && <><Btn icon="refresh" busy={busy} onClick={async () => { const r = await run('refresh_customer_groups', {}, (x) => `Đã cập nhật: thêm ${x.added}, bỏ ${x.removed} khách`); if (r) loadBooks(); }}>Cập nhật theo điều kiện</Btn>
+      footer={<>{can('sua_khach_hang') && <><Btn icon="refresh" busy={busy} onClick={async () => { const r = await run('refresh_customer_groups', {}, (x) => `Đã cập nhật: thêm ${x.added}, bỏ ${x.removed} khách`); if (r) loadBooks(); }}>Cập nhật theo điều kiện</Btn>
         <Btn icon="plus" onClick={() => open('customer-group', {})}>Thêm nhóm</Btn></>}<span className="grow" /><Btn onClick={onClose}>Đóng</Btn></>}>
       <ErrorBox error={customers.error} />
       <Table rows={customers.data ? groups : null} empty="Chưa có nhóm tự đặt" onRow={(g) => open('customer-group', { name: g.name })} columns={[
@@ -162,7 +162,7 @@ export function CustomerGroupForm({ name: name0, onClose }) {
   const setC = (i, patch) => setF((s) => ({ ...s, conds: s.conds.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
   const members = (customers.data || []).filter((c) => name0 && c.kind === name0);
   const others = (customers.data || []).filter((c) => !name0 || c.kind !== name0);
-  const edit = can('danh_muc');
+  const edit = can('sua_khach_hang');
   const save = async () => {
     const r = await run('save_customer_group', { old_name: name0 || null, ...f, days: Number(f.days) },
       (x) => `Đã lưu nhóm ${x.name}${x.added || x.removed ? ` · thêm ${x.added}, bỏ ${x.removed} khách` : ''}`);

@@ -8,13 +8,17 @@ export const PERM_GROUPS = [
     ['xem_chi_phi', 'Xem chi phí vận hành'], ['chi_phi', 'Ghi chi phí']] },
   { group: 'Báo giá đồ thờ', perms: [['xem_do_tho', 'Xem bảng giá, mẫu và báo giá đồ thờ; xuất PDF / ảnh'], ['do_tho', 'Tạo / sửa mẫu ban thờ và báo giá đồ thờ'],
     ['gia_do_tho', 'Sửa bảng giá đồ thờ (giá, sản phẩm, nhập Excel)'], ['xem_gia_si_do_tho', 'Xem giá sỉ đồ thờ (cột giá sỉ, PDF giá sỉ)']] },
+  { group: 'Khách hàng & Messenger', perms: [['xem_khach_hang', 'Xem khách hàng, nhóm khách hàng'], ['sua_khach_hang', 'Thêm / sửa khách hàng, nhóm khách hàng'],
+    ['xem_messenger', 'Xem khách Messenger, tin nhắn và kịch bản quảng cáo'], ['messenger', 'Xử lý khách Messenger: trạng thái, SĐT, ghi chú, gửi lại kịch bản'],
+    ['kich_ban_messenger', 'Sửa kịch bản trả lời quảng cáo Messenger']] },
   { group: 'Hàng hóa & kho', perms: [['danh_muc', 'Sửa hàng hóa, khách hàng, nhà cung cấp'], ['kho', 'Điều chỉnh kho (vỡ, kiểm kê, xuất hủy)']] },
   { group: 'Nhân sự', perms: [['cham_cong', 'Chấm công và xem bảng lương của mình (chỉ cho chính mình)'],
     ['quan_ly_luong', 'Quản lý lương: hồ sơ & thiết lập lương, chấm công và lịch làm việc của mọi người, bảng lương, doanh thu chung; xem lương mọi người']] },
   { group: 'Báo cáo', perms: [['xem_bao_cao', 'Xem tổng quan, báo cáo, thuế'], ['xem_gia_von', 'Xem giá vốn, lợi nhuận, giá trị tồn kho']] },
 ];
 export const PERM_KEYS = PERM_GROUPS.flatMap((g) => g.perms.map(([k]) => k));
-export const PERM_IMPLIES = { ban_hang: ['xem_ban_hang'], nhap_hang: ['xem_nhap_hang'], thu_chi: ['xem_thu_chi'], chi_phi: ['xem_chi_phi'], quan_ly_luong: ['cham_cong'], do_tho: ['xem_do_tho'], gia_do_tho: ['do_tho', 'xem_do_tho', 'xem_gia_si_do_tho'], xem_gia_si_do_tho: ['xem_do_tho'] };
+export const PERM_IMPLIES = { ban_hang: ['xem_ban_hang'], nhap_hang: ['xem_nhap_hang'], thu_chi: ['xem_thu_chi'], chi_phi: ['xem_chi_phi'], quan_ly_luong: ['cham_cong'], do_tho: ['xem_do_tho'], gia_do_tho: ['do_tho', 'xem_do_tho', 'xem_gia_si_do_tho'], xem_gia_si_do_tho: ['xem_do_tho'],
+  danh_muc: ['sua_khach_hang', 'xem_khach_hang'], sua_khach_hang: ['xem_khach_hang'], xem_messenger: ['xem_khach_hang'], messenger: ['xem_messenger', 'xem_khach_hang'], kich_ban_messenger: ['xem_messenger', 'xem_khach_hang'] };
 // Quyền nhân sự: chỉ có các quyền này (hoặc không quyền nào) = tài khoản chấm công / lương, không thấy hàng hóa, khách hàng, mua hàng…
 export const HR_PERMS = ['cham_cong', 'quan_ly_luong'];
 
@@ -26,11 +30,12 @@ export const PERM_LABELS = {
 
 // Vai trò mẫu tạo sẵn khi nâng cấp; Tổng quản trị sửa, xóa, thêm được
 export const DEFAULT_ROLES = [
-  { name: 'Nhân viên bán hàng', description: 'Lên đơn, giao hàng, thu tiền khách', perms: ['ban_hang', 'thu_chi', 'do_tho'] },
+  { name: 'Nhân viên bán hàng', description: 'Lên đơn, giao hàng, thu tiền khách', perms: ['ban_hang', 'thu_chi', 'do_tho', 'messenger'] },
   { name: 'Thủ kho', description: 'Nhập hàng, nhận hàng, kiểm kho; xem đơn bán để soạn hàng', perms: ['xem_ban_hang', 'nhap_hang', 'kho', 'xem_do_tho'] },
   { name: 'Kế toán', description: 'Thu chi, chi phí, báo cáo, giá vốn; xem đơn bán và đơn nhập', perms: ['xem_ban_hang', 'xem_nhap_hang', 'thu_chi', 'chi_phi', 'xem_bao_cao', 'xem_gia_von'] },
+  { name: 'Nhân viên marketing', description: 'Theo dõi khách nhắn Messenger từ quảng cáo, sửa kịch bản trả lời, cập nhật khách hàng', perms: ['sua_khach_hang', 'messenger', 'kich_ban_messenger'] },
   { name: 'Nhân sự', description: 'Chấm công và xem bảng lương của mình', perms: ['cham_cong'] },
-  { name: 'Chỉ xem', description: 'Xem đơn, phiếu, báo cáo; không sửa được gì', perms: ['xem_ban_hang', 'xem_nhap_hang', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao', 'xem_do_tho'] },
+  { name: 'Chỉ xem', description: 'Xem đơn, phiếu, báo cáo; không sửa được gì', perms: ['xem_ban_hang', 'xem_nhap_hang', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao', 'xem_do_tho', 'xem_messenger'] },
 ];
 export const permLabel = (p) => PERM_LABELS[p] || p;
 

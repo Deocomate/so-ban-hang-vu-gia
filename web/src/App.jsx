@@ -66,7 +66,7 @@ const PAGES = [
   { id: 'khach-hang', label: 'Khách hàng', icon: 'users', comp: (p) => <PartiesPage type="kh" {...p} /> },
   { id: 'nha-cung-cap', label: 'Nhà cung cấp', icon: 'kiln', perm: ['xem_nhap_hang', 'danh_muc', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao'], comp: (p) => <PartiesPage type="ncc" {...p} /> },
   { id: 'nhom-khach', label: 'Nhóm khách hàng', icon: 'group', comp: CustomerGroupsPage },
-  { id: 'khach-fb', label: 'Khách Messenger', icon: 'chat', perm: 'xem_ban_hang', comp: FbLeadsPage },
+  { id: 'khach-fb', label: 'Khách Messenger', icon: 'chat', perm: 'xem_messenger', comp: FbLeadsPage },
   { id: 'thu-chi', label: 'Sổ quỹ', icon: 'cash', perm: 'xem_thu_chi', comp: CashPage },
   { id: 'tien-ve', label: 'Tiền về tài khoản', icon: 'bank', perm: 'xem_thu_chi', comp: BankPage },
   { id: 'chi-phi', label: 'Chi phí vận hành', icon: 'receipt', perm: 'xem_chi_phi', comp: ExpensesPage },

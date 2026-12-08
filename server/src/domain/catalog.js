@@ -152,8 +152,8 @@ export function delete_product(p) {
 
 export function save_party(p) {
   const b = p.book_id; const k = p.type;
-  requirePerm(b, 'danh_muc');
   if (!['kh', 'ncc'].includes(k)) fail('Loại đối tượng không hợp lệ');
+  requirePerm(b, k === 'kh' ? 'sua_khach_hang' : 'danh_muc');
   const tbl = k === 'kh' ? 'customers' : 'suppliers';
   if (!trimNz(p.name)) fail('Thiếu tên');
   let pid = nz(p.id); let c = trimNz(p.code);

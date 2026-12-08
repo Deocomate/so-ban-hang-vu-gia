@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 21;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -327,6 +327,7 @@ function migrate(db, from) {
   if (from > 0 && from < 11) keepSourceValues(db);
   if (from > 0 && from < 14) mergeCustomerType(db);
   if (from > 0 && from < 18) grantAltarPerms(db);
+  if (from > 0 && from < 21) grantMessengerPerms(db);
   dropEmptyStaffRevenues(db);
   syncEmployeeCodes(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);
@@ -370,6 +371,27 @@ function upgradeAccounts(db) {
 }
 
 // Báo giá đồ thờ gộp vào sổ: vai trò / thành viên đang bán hàng được lập báo giá đồ thờ; người xem đơn bán được xem báo giá đồ thờ
+// Messenger tách khỏi quyền bán hàng: ai đang xử lý/xem bán hàng giữ nguyên quyền xử lý/xem khách Messenger;
+// thêm vai trò mẫu "Nhân viên marketing".
+function grantMessengerPerms(db) {
+  const on = (v) => v === true || v === 'true';
+  const grant = (perms) => {
+    const p = JSON.parse(perms || '{}');
+    if (on(p.ban_hang) && p.messenger === undefined) return { ...p, messenger: true };
+    if (on(p.xem_ban_hang) && p.xem_messenger === undefined) return { ...p, xem_messenger: true };
+    return null;
+  };
+  for (const r of db.prepare(`select id, perms from roles`).all()) {
+    const next = grant(r.perms);
+    if (next) db.prepare(`update roles set perms = ? where id = ?`).run(JSON.stringify(next), r.id);
+  }
+  for (const m of db.prepare(`select book_id, user_id, perms from book_members where role = 'staff'`).all()) {
+    const next = grant(m.perms);
+    if (next) db.prepare(`update book_members set perms = ? where book_id = ? and user_id = ?`).run(JSON.stringify(next), m.book_id, m.user_id);
+  }
+  seedRoles(db, ['Nhân viên marketing']);
+}
+
 function grantAltarPerms(db) {
   const on = (v) => v === true || v === 'true';
   const grant = (perms) => {
@@ -388,9 +410,9 @@ function grantAltarPerms(db) {
   }
 }
 
-function seedRoles(db) {
+function seedRoles(db, only) {
   const ins = db.prepare(`insert or ignore into roles (id, name, description, perms, created_at) values (?, ?, ?, ?, ?)`);
-  for (const r of DEFAULT_ROLES) ins.run(crypto.randomUUID(), r.name, r.description, JSON.stringify(Object.fromEntries(r.perms.map((k) => [k, true]))), nowIso());
+  for (const r of DEFAULT_ROLES.filter((x) => !only || only.includes(x.name))) ins.run(crypto.randomUUID(), r.name, r.description, JSON.stringify(Object.fromEntries(r.perms.map((k) => [k, true]))), nowIso());
 }
 
 // Loại hàng mới: bộ cũ thành combo, hàng đã có định mức sản xuất thành hàng sản xuất; ảnh cũ thành ảnh đầu tiên

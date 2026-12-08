@@ -41,7 +41,7 @@ export function CustomerDetail({ id, onClose }) {
   const priceName = (settings.price_names || [])[c.price_tier - 1];
   const payBtn = can('thu_chi') && <Btn kind="primary" icon="in" onClick={() => open('receipt', { customer_id: id, round: nPay + 1 })}>Thanh toán</Btn>;
   const orderBtn = can('ban_hang') && <Btn icon="cart" onClick={() => open('order-form', { customer_id: id })}>Tạo đơn</Btn>;
-  const footer = tab === 'info' ? <>{orderBtn}<span className="grow" />{can('danh_muc') && <Btn kind="primary" icon="edit" onClick={() => open('party', { type: 'kh', id })}>Cập nhật</Btn>}</>
+  const footer = tab === 'info' ? <>{orderBtn}<span className="grow" />{can('sua_khach_hang') && <Btn kind="primary" icon="edit" onClick={() => open('party', { type: 'kh', id })}>Cập nhật</Btn>}</>
     : tab === 'orders' ? <>{orderBtn}<span className="grow" />{payBtn}</>
       : tab === 'ledger' ? <><span className="grow" />{payBtn}</> : null;
   const field = (label, value) => <label key={label}><span>{label}</span><b>{value || ''}</b></label>;

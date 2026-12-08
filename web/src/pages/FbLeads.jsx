@@ -66,7 +66,7 @@ function LeadModal({ id, pageId, onClose, go }) {
   const [f, setF] = useState(null);
   useEffect(() => { if (l) setF({ name: l.name || '', phone: l.phone || '', note: l.note || '' }); }, [l?.id, l?.phone, l?.name, l?.note]);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const edit = can('ban_hang');
+  const edit = can('messenger');
   return (
     <Modal title={l ? leadName(l) : 'Khách Messenger'} subtitle={l?.ad_id ? `Từ quảng cáo: ${adLabel(l)}` : 'Nhắn trực tiếp vào Page'} size="lg" onClose={onClose}
       footer={<>
@@ -95,7 +95,7 @@ function LeadModal({ id, pageId, onClose, go }) {
               ? <span>Khách hàng trong sổ: <b>{l.customer_code}</b> · {l.customer_name} <Btn small onClick={() => { onClose(); go?.('khach-hang'); }}>Mở danh sách khách hàng</Btn></span>
               : <>
                 {l.matches.map((c) => <Btn key={c.id} small disabled={!edit} busy={busy} onClick={() => run('fb_lead_to_customer', { id, customer_id: c.id }, `Đã gắn với ${c.code}`)}>Gắn với {c.code} · {c.name}</Btn>)}
-                {edit && <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng trong sổ</Btn>}
+                {edit && can('sua_khach_hang') && <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng trong sổ</Btn>}
               </>}
           </div>
           <div>

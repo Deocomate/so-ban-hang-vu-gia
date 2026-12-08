@@ -20,6 +20,11 @@ const TH = books.find((b) => b.short_name === 'TH').id;
 const ov = await api.call('admin_overview');
 const sale = await api.user('ban@gomsu.vn');
 await api.call('admin_save_user', { id: sale, books: { [VG]: { access: 'staff', role_id: ov.roles.find((r) => r.name === 'Nhân viên bán hàng').id } } });
+const mkt = await api.user('mkt@gomsu.vn');
+await api.call('admin_save_user', { id: mkt, books: { [VG]: { access: 'staff', role_id: ov.roles.find((r) => r.name === 'Nhân viên marketing').id } } });
+const kho = await api.user('kho@gomsu.vn');
+await api.call('admin_save_user', { id: kho, books: { [VG]: { access: 'staff', role_id: ov.roles.find((r) => r.name === 'Thủ kho').id } } });
+api.as(owner);
 
 // Meta Graph giả: ghi lại các lần gửi; các địa chỉ khác (máy chủ thử) đi thật
 const sent = [];
@@ -100,7 +105,7 @@ await api.as(owner).call('import_products', { book_id: VG, rows: [
 await api.sql(`update products set images = ? where book_id = ? and sku = 'LB01'`, [JSON.stringify(['data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==']), VG]);
 const script = (x = {}) => ({ book_id: VG, ad_id: AD, name: 'Bộ lộc bình lam vàng', greeting: 'Dạ em chào anh/chị ạ. Mẫu anh/chị đang xem đây ạ:',
   products: ['LB01', 'bh18'], replies: [{ q: 'Giá bao nhiêu ạ?', a: 'Dạ giá đã gồm đóng gói chống vỡ ạ.' }, { q: 'Giao hàng thế nào?', a: 'Dạ bên em giao toàn quốc ạ.' }], ...x });
-await E('Nhân viên không sửa được kịch bản', () => api.as(sale).call('fb_script_save', script()), 'Quản lý sổ');
+await E('Nhân viên bán hàng không sửa được kịch bản', () => api.as(sale).call('fb_script_save', script()), 'Sửa kịch bản');
 await E('Mã quảng cáo phải là số', () => api.as(owner).call('fb_script_save', script({ ad_id: 'abc' })), 'chữ số');
 await E('Nút câu hỏi tối đa 20 ký tự', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Câu hỏi này dài quá hai mươi ký tự', a: 'x' }] })), '20 ký tự');
 await E('Mã hàng phải có trong sổ', () => api.as(owner).call('fb_script_save', script({ products: ['KHONG_CO'] })), 'KHONG_CO');
@@ -108,6 +113,10 @@ let sc = await api.as(owner).call('fb_script_save', script());
 const S1 = sc.scripts[0];
 C('Lưu kịch bản: mã hàng theo đúng Hàng hóa', [sc.scripts.length, S1.products, S1.replies.length, S1.active], [1, ['LB01', 'BH18'], 2, true]);
 C('Nhân viên xem được kịch bản, không sửa', (await api.as(sale).call('fb_scripts', { book_id: VG })).can_edit, false);
+C('Nhân viên marketing sửa được kịch bản', (await api.as(mkt).call('fb_scripts', { book_id: VG })).can_edit, true);
+await api.as(mkt).call('fb_script_save', { ...script(), id: S1.id });
+await E('Nhân viên marketing không vào được thiết lập Page', () => api.as(mkt).call('messenger_settings', { book_id: VG }), 'Quản lý sổ');
+await E('Thủ kho không xem được khách Messenger', () => api.as(kho).call('fb_leads', { book_id: VG }), 'chưa được cấp quyền');
 await E('Một quảng cáo chỉ một kịch bản', () => api.as(owner).call('fb_script_save', script({ name: 'Trùng' })), 'đã có kịch bản');
 
 // Meta giả: phân loại theo đường dẫn
@@ -163,6 +172,8 @@ G('Lọc, cập nhật khách');
 await E('Trạng thái lạ bị chặn', () => api.as(sale).call('fb_lead_update', { book_id: VG, id: L.id, status: 'xyz' }), 'không hợp lệ');
 await api.as(sale).call('fb_lead_update', { book_id: VG, id: L.id, status: 'tiem_nang', note: 'Ban thờ 2m16' });
 leads = await api.as(sale).call('fb_leads', { book_id: VG, status: 'tiem_nang' });
+await api.as(mkt).call('fb_lead_update', { book_id: VG, id: L.id, note: 'Ban thờ 2m16, hẹn gọi lại' });
+C('Nhân viên marketing cập nhật được khách Messenger', (await api.as(mkt).call('fb_lead', { book_id: VG, id: L.id })).note, 'Ban thờ 2m16, hẹn gọi lại');
 C('Lọc theo trạng thái, đếm từng trạng thái', [leads.rows.map((l) => l.psid), leads.counts.tiem_nang, leads.counts.moi], [['333'], 1, leads.counts.moi]);
 C('Tìm không dấu theo tên', (await api.as(sale).call('fb_leads', { book_id: VG, q: 'nguyen van an' })).rows.length >= 1, true);
 C('Lọc theo quảng cáo', (await api.as(sale).call('fb_leads', { book_id: VG, ad_id: AD })).rows.map((l) => l.psid).sort(), ['333', '444']);

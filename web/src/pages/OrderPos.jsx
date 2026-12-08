@@ -466,7 +466,7 @@ export function OrderPos({ id, copy_id, kind: kind0, customer_id: cust0, quote_i
             options={priceSourceOptions(priceNames, myBooks, can('xem_gia_von'), cust ? custTier : null)} />
           {cust && cust.code !== 'KL' && <div className="small muted pos-cust-info">{cust.phone || 'Chưa có SĐT'} · {priceNames[custTier - 1]}{cust.receivable > 0 ? <> · <span className="bad">đang nợ {money(cust.receivable)}</span></> : ''}{cust.prepaid > 0 ? ` · trả trước ${money(cust.prepaid)}` : ''}</div>}
           {cust && cust.code !== 'KL' && <label className="pos-cust-group"><span className="muted small">Nhóm khách</span>
-            <Select value={cust.kind || ''} disabled={!can('danh_muc') || busy} aria-label="Nhóm khách"
+            <Select value={cust.kind || ''} disabled={!can('sua_khach_hang') || busy} aria-label="Nhóm khách"
               onChange={(v) => run('set_customer_group', { customer_ids: [cust.id], name: v || null }, v ? `Đã chuyển ${cust.name} vào nhóm ${v}` : `Đã bỏ nhóm của ${cust.name}`)}
               options={[{ value: '', label: 'Chưa có nhóm' }, ...groupNames(settings, [cust]).map((g) => ({ value: g, label: groupLabel(settings, g) }))]} /></label>}
           <div className="pos-grid2">

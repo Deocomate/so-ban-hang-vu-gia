@@ -16,8 +16,8 @@ const sku = (await api.call('save_product', { book_id: TH, sku: 'SP1', name: 'Ng
 
 G('Tổng quản trị');
 C('Người đầu tiên là Tổng quản trị', (await api.sql(`select is_admin from users where id = ?`, [admin]))[0].is_admin, 1);
-C('Danh mục quyền theo nhóm', ov.perm_groups.map((g) => g.group), ['Bán hàng', 'Mua hàng', 'Sổ quỹ', 'Báo giá đồ thờ', 'Hàng hóa & kho', 'Nhân sự', 'Báo cáo']);
-C('Có 5 vai trò mẫu', ov.roles.length, 5);
+C('Danh mục quyền theo nhóm', ov.perm_groups.map((g) => g.group), ['Bán hàng', 'Mua hàng', 'Sổ quỹ', 'Báo giá đồ thờ', 'Khách hàng & Messenger', 'Hàng hóa & kho', 'Nhân sự', 'Báo cáo']);
+C('Có 6 vai trò mẫu', ov.roles.length, 6);
 
 G('Vai trò mẫu và chỉnh riêng');
 const xem = await api.user('xem@gomsu.vn');
@@ -25,8 +25,8 @@ const ban = await api.user('ban@gomsu.vn');
 await api.call('admin_save_user', { id: xem, books: { [TH]: { access: 'staff', role_id: role('Chỉ xem') } } });
 await api.call('admin_save_user', { id: ban, books: { [TH]: { access: 'staff', role_id: role('Nhân viên bán hàng'), perms: { thu_chi: false, danh_muc: true } } } });
 const permsOf = async (u) => { api.as(u); const r = (await api.call('my_books')).find((b) => b.id === TH); api.as(admin); return r?.perms; };
-C('Vai trò "Chỉ xem" chỉ có quyền xem', Object.keys(await permsOf(xem)).sort(), ['xem_ban_hang', 'xem_bao_cao', 'xem_chi_phi', 'xem_do_tho', 'xem_nhap_hang', 'xem_thu_chi']);
-C('Chỉnh riêng: bỏ thu chi, thêm sửa danh mục', Object.keys(await permsOf(ban)).sort(), ['ban_hang', 'danh_muc', 'do_tho', 'xem_ban_hang', 'xem_do_tho']);
+C('Vai trò "Chỉ xem" chỉ có quyền xem', Object.keys(await permsOf(xem)).sort(), ['xem_ban_hang', 'xem_bao_cao', 'xem_chi_phi', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger', 'xem_nhap_hang', 'xem_thu_chi']);
+C('Chỉnh riêng: bỏ thu chi, thêm sửa danh mục', Object.keys(await permsOf(ban)).sort(), ['ban_hang', 'danh_muc', 'do_tho', 'messenger', 'sua_khach_hang', 'xem_ban_hang', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger']);
 
 api.as(xem);
 C('Quyền xem: đọc được đơn bán', Array.isArray(await api.q('sales_orders', TH)), true);

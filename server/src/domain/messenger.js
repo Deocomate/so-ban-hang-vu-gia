@@ -300,7 +300,7 @@ const leadJoin = `from fb_leads l left join fb_ad_scripts s on s.book_id = l.boo
 
 export function fb_leads(p) {
   const b = p.book_id;
-  requirePerm(b, 'xem_ban_hang');
+  requirePerm(b, 'xem_messenger');
   const all_ = all(`select ${leadCols} ${leadJoin} where l.book_id = ? order by coalesce(l.last_in_at, l.first_at) desc limit 3000`, b);
   const counts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]));
   for (const l of all_) counts[l.status]++;
@@ -322,18 +322,18 @@ function leadOf(b, id) {
 
 export function fb_lead(p) {
   const b = p.book_id;
-  requirePerm(b, 'xem_ban_hang');
+  requirePerm(b, 'xem_messenger');
   const l = leadOf(b, p.id);
   const messages = all(`select id, received_at, kind, text, note, result from messenger_events where book_id = ? and sender_id = ? order by id desc limit 200`, b, l.psid).reverse();
   const tail = (l.phone || '').replace(/\D/g, '').slice(-9);
   const matches = tail.length === 9 && !l.customer_id
     ? all(`select id, code, name, phone from customers where book_id = ? and replace(replace(replace(coalesce(phone, ''), ' ', ''), '.', ''), '-', '') like ? limit 5`, b, `%${tail}%`) : [];
-  return { ...l, messages, matches, can_send: can(b, 'ban_hang') };
+  return { ...l, messages, matches, can_send: can(b, 'messenger') };
 }
 
 export function fb_lead_update(p) {
   const b = p.book_id;
-  requirePerm(b, 'ban_hang');
+  requirePerm(b, 'messenger');
   const l = leadOf(b, p.id);
   const set = {};
   if (p.status !== undefined) { if (!LEAD_STATUSES.includes(p.status)) fail('Trạng thái không hợp lệ'); set.status = p.status; }
@@ -350,7 +350,7 @@ export function fb_lead_to_customer(p) {
   const l = leadOf(b, p.id);
   let cid = p.customer_id ? String(p.customer_id) : null;
   if (cid) {
-    requirePerm(b, 'ban_hang');
+    requirePerm(b, 'messenger');
     if (!one(`select 1 from customers where id = ? and book_id = ?`, cid, b)) fail('Không tìm thấy khách hàng');
   } else {
     const ad = l.ad_title || l.script_name || l.ad_id;
@@ -374,7 +374,7 @@ export function fb_lead_delete(p) {
 // Nhân viên gửi (lại) kịch bản của quảng cáo cho khách
 export function fb_lead_send_script(p) {
   const b = p.book_id;
-  requirePerm(b, 'ban_hang');
+  requirePerm(b, 'messenger');
   const l = leadOf(b, p.id);
   const adId = str(p.ad_id) || l.ad_id;
   if (!adId) fail('Khách này không đến từ quảng cáo — chọn kịch bản muốn gửi');
@@ -390,7 +390,7 @@ const scriptOut = (s) => ({ ...s, active: !!s.active, show_price: !!s.show_price
 
 export function fb_scripts(p) {
   const b = p.book_id;
-  requirePerm(b, 'xem_ban_hang');
+  requirePerm(b, 'xem_messenger');
   const scripts = all(`select s.*, (select count(*) from fb_leads l where l.book_id = s.book_id and l.ad_id = s.ad_id) as leads
     from fb_ad_scripts s where s.book_id = ? order by s.updated_at desc`, b).map(scriptOut);
   const unscripted = all(`select l.ad_id, max(l.ad_title) as ad_title, count(*) as leads, max(l.first_at) as last_at from fb_leads l
@@ -399,12 +399,12 @@ export function fb_scripts(p) {
   const products = all(`select sku, name, size, color, unit, price1, (coalesce(images, '[]') <> '[]' or image_url is not null) as has_image
     from products where book_id = ? and active = 1 and product_type <> 'dich_vu' order by sku`, b);
   const page = one(`select mode from messenger_pages where book_id = ?`, b);
-  return { scripts, unscripted, products, mode: page?.mode || 'tat', can_edit: can(b, 'owner') };
+  return { scripts, unscripted, products, mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger') };
 }
 
 export function fb_script_save(p) {
   const b = p.book_id;
-  requirePerm(b, 'owner');
+  requirePerm(b, 'kich_ban_messenger');
   const id = p.id ? String(p.id) : null;
   const ex = id ? one(`select * from fb_ad_scripts where id = ? and book_id = ?`, id, b) : null;
   if (id && !ex) fail('Không tìm thấy kịch bản');
@@ -440,7 +440,7 @@ export function fb_script_save(p) {
 
 export function fb_script_delete(p) {
   const b = p.book_id;
-  requirePerm(b, 'owner');
+  requirePerm(b, 'kich_ban_messenger');
   if (!run(`delete from fb_ad_scripts where id = ? and book_id = ?`, String(p.id ?? ''), b).changes) fail('Không tìm thấy kịch bản');
   return fb_scripts(p);
 }
