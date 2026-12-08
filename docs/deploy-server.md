@@ -48,8 +48,9 @@ Kiểm tra: `curl https://kiot-gvg.thceramics.admirable.site/api/health` phải 
 Meta chặn mọi địa chỉ `*.thceramics.admirable.site` (trình gỡ lỗi chia sẻ của Meta trả 403 mà yêu cầu không tới máy chủ; kiểm ngày 08/12/2026). Vì vậy địa chỉ webhook khai với Meta là `https://kiot.gomsuxaydung.vn/hooks/vu-gia/messenger`:
 
 - `/etc/nginx/conf.d/kiot.gomsuxaydung.vn.conf` (tên miền của sổ Thanh Hải, qua Cloudflare) có `location = /hooks/vu-gia/messenger` chuyển về `127.0.0.1:3011/api/hooks/messenger`. Bản sao lưu trước khi sửa nằm ở `/root/kiot.gomsuxaydung.vn.conf.bak-*`.
+- Cùng tệp đó có `location ~ ^/vu-gia/(chinh-sach-rieng-tu|xoa-du-lieu)$` chuyển về hai trang tĩnh của sổ (`web/public/chinh-sach-rieng-tu.html`, `xoa-du-lieu.html`); đây là URL chính sách quyền riêng tư và URL hướng dẫn xóa dữ liệu khai trong Cài đặt cơ bản của ứng dụng Meta.
 - Trang Thiết lập → Messenger hiện địa chỉ này (hằng `hook` trong `web/src/pages/SettingsExtra.jsx`).
-- Khi có tên miền riêng được Meta chấp nhận: trỏ tên miền về máy chủ, bật HTTPS, đổi `hook` về `${location.origin}/api/hooks/messenger`, khai lại URL gọi lại trên ứng dụng Meta, rồi xóa khối `location` tạm ở trên.
+- Khi có tên miền riêng được Meta chấp nhận: trỏ tên miền về máy chủ, bật HTTPS, đổi `hook` về `${location.origin}/api/hooks/messenger`, khai lại URL gọi lại trên ứng dụng Meta, đổi hai URL chính sách / xóa dữ liệu trên Meta sang tên miền mới, rồi xóa các khối `location` tạm ở trên.
 
 ## Xem log
 
