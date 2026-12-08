@@ -34,8 +34,11 @@ function readDraft(book, kind0, cust0) {
   } catch (e) { return null; }
 }
 
+// Mở form thêm hàng hóa mới ngay từ ô tìm hàng (người có quyền Thêm hàng hóa mới); lưu xong thì thêm luôn vào đơn
+export const quickProduct = ({ can, open, rpc }, add) => (can('them_hang_hoa') ? (name) => open('product', { name, onSaved: (r) => rpc('q', { view: 'products', filters: [['id', 'eq', r.id]] }).then(([p]) => p && add(p)).catch(() => {}) }) : null);
+
 // Ô tìm hàng hóa: chọn là thêm dòng; máy quét mã vạch (gõ mã + Enter) thêm ngay nếu trùng SKU
-export function ProductSearch({ products, tier, book, onPick, inputRef }) {
+export function ProductSearch({ products, tier, book, onPick, inputRef, onCreate }) {
   const [q, setQ] = useState(''); const [open, setOpen] = useState(false); const [hi, setHi] = useState(0);
   const boxRef = useRef(null); const listRef = useRef(null);
   const list = useMemo(() => {
@@ -68,6 +71,10 @@ export function ProductSearch({ products, tier, book, onPick, inputRef }) {
       {open && (
         <div className="pos-results" ref={listRef}>
           {list.length === 0 && <div className="picker-empty">Không tìm thấy “{q}”</div>}
+          {onCreate && q.trim() && <button type="button" className="pos-result" onMouseDown={(e) => e.preventDefault()} onClick={() => { const n = q.trim(); setQ(''); setOpen(false); onCreate(n); }}>
+            <span className="pos-thumb"><Icon name="plus" size={18} /></span>
+            <span className="pos-result-main"><b>Thêm hàng hóa mới “{q.trim()}”</b><span className="muted small">Hàng chưa có trong danh sách</span></span>
+          </button>}
           {list.map((p, i) => (
             <button type="button" key={p.id} className={`pos-result${i === hi ? ' hi' : ''}`} onMouseEnter={() => setHi(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>
               {p.image_url ? <img src={p.image_url} alt="" /> : <span className="pos-thumb"><Icon name="box" size={18} /></span>}
@@ -346,7 +353,7 @@ export function OrderPos({ id, copy_id, kind: kind0, customer_id: cust0, quote_i
   return (
     <div className="pos-overlay" ref={rootRef} role="dialog" aria-modal="true" aria-label="Tạo đơn bán">
       <div className="pos-top">
-        <ProductSearch products={sellable} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} />
+        <ProductSearch products={sellable} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} onCreate={quickProduct({ can, open, rpc }, addProduct)} />
         <div className="pos-tab">
           <Icon name="cart" size={17} />
           <b>{editing ? `Sửa đơn ${f.code}` : isDat ? 'Đơn đặt riêng' : 'Đơn bán mới'}</b>

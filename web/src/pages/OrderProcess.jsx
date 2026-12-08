@@ -11,7 +11,7 @@ import { money, qty as fq, todayVN } from '../lib/format.js';
 import { useFunds, useCustomers, useProducts, usePriceBooks, priceOf, levelTier } from '../lib/lookups.js';
 import { Btn, Icon, Select, DateInput, NumInput, Loading, ErrorBox, Modal } from '../components/ui.jsx';
 import { PosMenu } from '../components/PosMenu.jsx';
-import { ProductSearch } from './OrderPos.jsx';
+import { ProductSearch, quickProduct } from './OrderPos.jsx';
 import { QUICK_FUND_KEY, readFund } from './Sales.jsx';
 
 const METHODS = ['Tiền mặt', 'Chuyển khoản', 'Thẻ', 'Ví'];
@@ -176,7 +176,7 @@ export function OrderProcess({ id, onClose }) {
   return (
     <div className="pos-overlay" ref={rootRef} role="dialog" aria-modal="true" aria-label={`Xử lý đơn hàng ${d.code}`}>
       <div className="pos-top">
-        <ProductSearch products={sellable} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} />
+        <ProductSearch products={sellable} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} onCreate={quickProduct({ can, open, rpc }, addProduct)} />
         <div className="pos-tab"><Icon name="bag" size={17} /><b>{d.code}</b></div>
         <span className="grow" />
         <PosMenu screen="sale" dirty onClose={onClose} keys={[['F3', 'Tìm hàng hóa']]} />

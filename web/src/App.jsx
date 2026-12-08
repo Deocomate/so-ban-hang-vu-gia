@@ -44,7 +44,7 @@ const STOCK_WORK = ['kho', 'nhap_hang', 'xem_nhap_hang', 'xem_bao_cao'];
 const PAGES = [
   { id: 'tong-quan', label: 'Tổng quan', icon: 'home', perm: 'xem_bao_cao', comp: Overview },
   { id: 'san-pham', label: 'Danh sách hàng hóa', icon: 'vase', comp: ProductsPage },
-  { id: 'bang-gia', label: 'Bảng giá', icon: 'tag', perm: ['danh_muc', 'ban_hang', 'nhap_hang', 'xem_bao_cao'], comp: PriceBookPage },
+  { id: 'bang-gia', label: 'Bảng giá', icon: 'tag', perm: 'xem_thiet_lap_gia', comp: PriceBookPage },
   { id: 'kho', label: 'Tồn kho & kiểm kho', icon: 'box', perm: [...STOCK_WORK, 'ban_hang', 'xem_ban_hang'], comp: InventoryPage },
   { id: 'san-xuat', label: 'Sản xuất', icon: 'hammer', perm: STOCK_WORK, comp: ProductionPage },
   { id: 'xuat-huy', label: 'Xuất hủy', icon: 'trash', perm: STOCK_WORK, comp: DamagePage },

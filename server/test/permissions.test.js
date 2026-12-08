@@ -25,8 +25,8 @@ const ban = await api.user('ban@gomsu.vn');
 await api.call('admin_save_user', { id: xem, books: { [TH]: { access: 'staff', role_id: role('Chỉ xem') } } });
 await api.call('admin_save_user', { id: ban, books: { [TH]: { access: 'staff', role_id: role('Nhân viên bán hàng'), perms: { thu_chi: false, danh_muc: true } } } });
 const permsOf = async (u) => { api.as(u); const r = (await api.call('my_books')).find((b) => b.id === TH); api.as(admin); return r?.perms; };
-C('Vai trò "Chỉ xem" chỉ có quyền xem', Object.keys(await permsOf(xem)).sort(), ['xem_ban_hang', 'xem_bao_cao', 'xem_chi_phi', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger', 'xem_nhap_hang', 'xem_thu_chi']);
-C('Chỉnh riêng: bỏ thu chi, thêm sửa danh mục', Object.keys(await permsOf(ban)).sort(), ['ban_hang', 'danh_muc', 'do_tho', 'messenger', 'sua_khach_hang', 'xem_ban_hang', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger']);
+C('Vai trò "Chỉ xem" chỉ có quyền xem', Object.keys(await permsOf(xem)).sort(), ['xem_ban_hang', 'xem_bao_cao', 'xem_chi_phi', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger', 'xem_nhap_hang', 'xem_thiet_lap_gia', 'xem_thu_chi']);
+C('Chỉnh riêng: bỏ thu chi, thêm sửa danh mục', Object.keys(await permsOf(ban)).sort(), ['ban_hang', 'danh_muc', 'do_tho', 'messenger', 'sua_khach_hang', 'them_hang_hoa', 'xem_ban_hang', 'xem_do_tho', 'xem_khach_hang', 'xem_messenger', 'xem_thiet_lap_gia']);
 
 api.as(xem);
 C('Quyền xem: đọc được đơn bán', Array.isArray(await api.q('sales_orders', TH)), true);
@@ -63,8 +63,20 @@ C('Cấp Tổng quản trị → Quản lý cả 3 sổ', (await api.sql(`select
 await E('Không hạ quyền sổ của Tổng quản trị', () => api.call('upsert_member', { book_id: TH, email: 'ban@gomsu.vn', role: 'staff' }), 'Tổng quản trị luôn');
 await api.call('admin_save_user', { id: ban, is_admin: false, books: { [TH]: { access: 'staff', role_id: role('Thủ kho') }, [VG]: { access: 'none' }, [books.find((b) => b.short_name === 'AN').id]: { access: 'none' } } });
 C('Bỏ Tổng quản trị → theo quyền được chọn lại', (await api.sql(`select is_admin from users where id = ?`, [ban]))[0].is_admin, 0);
-C('… còn đúng 1 sổ với vai trò Thủ kho', Object.keys(await permsOf(ban)).sort(), ['kho', 'nhap_hang', 'xem_ban_hang', 'xem_do_tho', 'xem_nhap_hang']);
+C('… còn đúng 1 sổ với vai trò Thủ kho', Object.keys(await permsOf(ban)).sort(), ['kho', 'nhap_hang', 'xem_ban_hang', 'xem_do_tho', 'xem_nhap_hang', 'xem_thiet_lap_gia']);
 const log = await api.call('admin_security_log', {});
 C('Mọi lần cấp quyền ghi vào nhật ký bảo mật', log.filter((x) => x.event === 'user_updated').length, 5);
+
+G('Thêm hàng hóa mới (không sửa hàng cũ, không ghi giá vốn)');
+const them = await api.user('them@gomsu.vn');
+await api.call('admin_save_user', { id: them, books: { [TH]: { access: 'staff', perms: { ban_hang: true, them_hang_hoa: true } } } });
+api.as(them);
+const moi = await api.call('save_product', { book_id: TH, name: 'Ngói mới', unit: 'Viên', price1: 12000, cost: 5000, images: ['data:image/png;base64,AAAA'] });
+const [pm] = await api.sql(`select price1, last_cost, image_url from products where id = ?`, [moi.id]);
+C('Tạo được hàng mới, giá lẻ và ảnh lưu đủ', [pm.price1, !!pm.image_url], [12000, true]);
+C('Giá vốn gửi kèm bị bỏ qua', pm.last_cost, 0);
+await E('Không sửa được hàng cũ', () => api.call('save_product', { book_id: TH, id: sku, name: 'Đổi tên', unit: 'Viên', price1: 1 }), 'Sửa hàng hóa');
+await E('Không xóa được hàng', () => api.call('delete_product', { id: moi.id }), 'Sửa hàng hóa');
+api.as(admin);
 
 finish('Phân quyền');

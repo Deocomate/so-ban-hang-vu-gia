@@ -83,7 +83,7 @@ export function ProductsPage() {
           { key: 'material', label: 'Chất liệu' }, { key: 'norm_m2', label: 'Định mức m2' }, { key: 'norm_m', label: 'Định mức m dài' }, { key: 'units_per_pack', label: 'Số viên/hộp' }, { key: 'pack_unit', label: 'Đơn vị đóng gói' }, { key: 'pack_weight', label: 'Trọng lượng/thùng (kg)' }, { key: 'unit_weight', label: 'Trọng lượng/viên (kg)' },
           { key: 'sell_text', label: 'Bán trực tiếp' }, { key: 'description', label: 'Mô tả' }, { key: 'order_note', label: 'Mẫu ghi chú' }, { key: 'note', label: 'Ghi chú' }].filter((c) => prof.has(c.key)) }])}>Xuất Excel</Btn>
         {can('owner') && <Btn icon="up" onClick={() => open('import', { kind: 'products' })}>Nhập từ Excel</Btn>}
-        {can('danh_muc') && <Btn kind="primary" icon="plus" onClick={() => open('product', {})}>Thêm hàng hóa</Btn>}
+        {can('them_hang_hoa') && <Btn kind="primary" icon="plus" onClick={() => open('product', {})}>Thêm hàng hóa</Btn>}
       </>}>
       <ErrorBox error={q.error} />
       <Table rows={q.data ? rows : null} expand={(p, close) => <ProductDetail id={p.id} onClose={close} />} empty={<span>Chưa có sản phẩm. {can('owner') && 'Bấm “Nhập từ Excel” để đưa toàn bộ hàng hóa vào một lần.'}</span>}
@@ -130,7 +130,7 @@ export function ProductDetail({ id, onClose }) {
     <Modal title={`${p.sku} · ${p.name}`} subtitle={[typeLabel(p.product_type), p.category, productSub(p)].filter(Boolean).join(' · ')} onClose={onClose} size="xl"
       footer={<>
         {can('danh_muc') && <ConfirmBtn icon="trash" busy={busy} confirmText="Bấm lần nữa để xóa hẳn" onConfirm={async () => { if (await run('delete_product', { id: p.id }, `Đã xóa ${p.sku}`)) onClose(); }}>Xóa</ConfirmBtn>}
-        {can('danh_muc') && <Btn icon="copy" onClick={() => { onClose(); open('product', { copy_of: p.id }); }}>Sao chép</Btn>}
+        {can('them_hang_hoa') && <Btn icon="copy" onClick={() => { onClose(); open('product', { copy_of: p.id }); }}>Sao chép</Btn>}
         {can('danh_muc') && <Btn busy={busy} onClick={() => run('save_product', { ...p, thumb: p.image_url, active: !p.active }, p.active ? `Đã ngừng kinh doanh ${p.sku}` : `${p.sku} kinh doanh trở lại`)}>{p.active ? 'Ngừng kinh doanh' : 'Kinh doanh lại'}</Btn>}
         <span className="grow" />
         {settings.use_barcode && <Btn icon="print" onClick={() => setLabels(1)}>In tem mã vạch</Btn>}
@@ -242,11 +242,11 @@ function CompTable({ rows, items, onChange, cost }) {
   );
 }
 
-export function ProductForm({ id, copy_of, type: type0, onClose, onSaved }) {
+export function ProductForm({ id, copy_of, type: type0, name: name0, onClose, onSaved }) {
   const { settings, rpc, toast, can, open } = useApp();
   const all = useProducts();
   const { run, busy } = useAction();
-  const [f, setF] = useState({ ...EMPTY, product_type: type0 || 'hang', unit: (settings.units || ['Cái'])[0] });
+  const [f, setF] = useState({ ...EMPTY, product_type: type0 || 'hang', name: name0 || '', unit: (settings.units || ['Cái'])[0] });
   const [tab, setTab] = useState('info');
   const [loaded, setLoaded] = useState(!id && !copy_of);
   const [variants, setVariants] = useState(null);   // {attrs: {pattern: 'a, b'}, rows: [...]}

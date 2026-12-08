@@ -1,6 +1,6 @@
 // Danh mục: sản phẩm (kể cả bộ), khách hàng, nhà cung cấp, quỹ tiền, nợ đầu kỳ, nhập danh sách từ Excel.
 import { ctx, fail, one, run, insert, uuid, nowIso, num, int, bool, nz, trimNz, rnd, asDate, today, coalesce, PRICE_KEYS } from '../lib/context.js';
-import { requirePerm, newMasterCode, nextCode, once, bookSettings } from './access.js';
+import { requirePerm, can, newMasterCode, nextCode, once, bookSettings } from './access.js';
 import { json } from '../lib/context.js';
 import { doAdjust, saveUnits } from './stock.js';
 import { setFixedCost } from './costing.js';
@@ -15,7 +15,10 @@ const nonNeg = (v, msg) => { const x = num(v); if ((x ?? 0) < 0) fail(msg); retu
 // Khi tạo mới: cost = giá vốn, opening_qty = tồn ban đầu → tự lập phiếu "Tồn đầu kỳ". Dịch vụ: cost là giá vốn tính khi bán.
 export function save_product(p) {
   const b = p.book_id;
-  requirePerm(b, 'danh_muc');
+  // Quyền "Thêm hàng hóa mới": chỉ tạo mã mới, không sửa hàng cũ
+  if (nz(p.id) || !can(b, 'them_hang_hoa')) requirePerm(b, 'danh_muc');
+  // Người không xem được giá vốn thì không ghi giá vốn
+  if (!can(b, 'xem_gia_von')) p = { ...p, cost: null, fixed_cost: undefined };
   if ((num(p.units_per_pack) ?? 1) <= 0) fail('Số lượng mỗi hộp phải lớn hơn 0');
   if ((num(p.pack_weight) ?? 0) < 0 || (num(p.unit_weight) ?? 0) < 0) fail('Trọng lượng không được âm');
   if ((num(p.norm_m2) ?? 0) < 0 || (num(p.norm_m) ?? 0) < 0) fail('Định mức không được âm');
@@ -121,7 +124,7 @@ export function save_product(p) {
 // Tạo nhiều mã con theo thuộc tính (mẫu, kích thước, màu, chất liệu) trong một lần lưu
 export function create_product_variants(p) {
   const b = p.book_id;
-  requirePerm(b, 'danh_muc');
+  requirePerm(b, can(b, 'them_hang_hoa') ? 'them_hang_hoa' : 'danh_muc');
   const vs = p.variants || [];
   if (!vs.length) fail('Chưa có biến thể nào');
   if (vs.length > 200) fail('Tối đa 200 biến thể mỗi lần');

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useQ, useAction, useRpcData } from '../lib/store.jsx';
 import { money, qty as fq, dmy, match, norm, todayVN, searchRank, specText } from '../lib/format.js';
-import { ProductSearch } from './OrderPos.jsx';
+import { ProductSearch, quickProduct } from './OrderPos.jsx';
 import { useProducts, useCustomers, priceOf, usePriceBooks, booksFor, autoBookFor, priceSourceOptions, parsePriceSource, priceSourceValue, levelTier, priceChoices } from '../lib/lookups.js';
 import { DealPriceButton } from '../components/DealPrice.jsx';
 import { docSettings, DEFAULT_TEXTS, weightOf } from '../lib/docs/model.js';
@@ -269,7 +269,7 @@ export function QuoteForm({ id, onClose, onSaved }) {
   return (
     <div className="pos-overlay" ref={rootRef} role="dialog" aria-modal="true" aria-label="Báo giá">
       <div className="pos-top">
-        <ProductSearch products={products.data} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} />
+        <ProductSearch products={products.data} tier={tier} book={pbook} onPick={addProduct} inputRef={searchRef} onCreate={quickProduct({ can, open, rpc }, addProduct)} />
         <div className="pos-tab"><Icon name="quote" size={17} /><b>{id ? `Sửa báo giá ${f.code || ''}` : 'Báo giá mới'}</b></div>
         <span className="grow" />
         <div className="seg pos-kind">
