@@ -115,6 +115,14 @@ function touchLead(page, psid, { text, ref, incoming, status } = {}) {
   return { ...l, ...set };
 }
 
+// Tin Page gửi đi chỉ vài giây sau tin khách là trả lời tự động / AI của Meta Business Suite, không phải nhân viên gõ tay
+const AUTO_REPLY_MS = 10_000;
+function autoReply(page, psid, ts) {
+  const l = psid ? getLead(page.book_id, psid) : null;
+  const t = Number(ts) || Date.now();
+  return !!l?.last_in_at && t - Date.parse(l.last_in_at) < AUTO_REPLY_MS;
+}
+
 // Nhân viên trả lời trong hộp thư Meta: ghi lúc trả lời, khách "chưa tư vấn" → "đã tư vấn"
 function staffReplied(page, psid) {
   const l = getLead(page.book_id, psid) || touchLead(page, psid, { status: 'da_tu_van' });
@@ -168,8 +176,9 @@ export function messengerIngest({ raw, signature }) {
       if (m.message?.is_echo) {
         const psid = String(m.recipient?.id ?? '');
         const bot = m.message.metadata === BOT_META;
-        logEvent({ ...base, kind: 'tin_page', sender_id: psid, text: describe(m.message), note: bot ? 'Sổ gửi tự động' : 'Nhân viên trả lời' });
-        if (!bot && psid) staffReplied(page, psid);
+        const auto = !bot && autoReply(page, psid, m.timestamp);
+        logEvent({ ...base, kind: 'tin_page', sender_id: psid, text: describe(m.message), note: bot ? 'Sổ gửi tự động' : auto ? 'Page trả lời tự động' : 'Nhân viên trả lời' });
+        if (!bot && !auto && psid) staffReplied(page, psid);
         continue;
       }
       const psid = String(m.sender?.id ?? '');
