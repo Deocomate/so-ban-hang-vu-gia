@@ -173,7 +173,9 @@ export function MessengerSettings() {
   const d = st.data;
   const [f, setF] = useState(null);
   useEffect(() => { if (d) setF({ page_id: d.page_id || '', test_keyword: d.test_keyword, page_token: '', app_secret: '' }); }, [d?.updated_at]);
-  const hook = `${location.origin}/api/hooks/messenger`;
+  // Meta chặn tên miền *.thceramics.admirable.site, nên tạm nhận webhook qua kiot.gomsuxaydung.vn (nginx chuyển về sổ này).
+  // Có tên miền riêng được Meta chấp nhận thì đổi lại thành `${location.origin}/api/hooks/messenger`.
+  const hook = 'https://kiot.gomsuxaydung.vn/hooks/vu-gia/messenger';
   const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Đã chép'); } catch (e) { toast('Chọn và chép bằng tay', 'err'); } };
   if (!d || !f) return st.error ? <ErrorBox error={st.error} /> : <div className="muted">Đang tải…</div>;
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));

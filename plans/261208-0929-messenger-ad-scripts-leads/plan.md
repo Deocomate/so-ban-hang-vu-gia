@@ -1,6 +1,6 @@
 # Kịch bản trả lời theo quảng cáo + danh sách khách Messenger trong sổ
 
-Trạng thái: đang làm · Nền: webhook Messenger đã deploy (58b5f1f)
+Trạng thái: mã đã deploy (0020a88) · còn: nối Page + webhook trên Meta, xin duyệt pages_messaging
 
 ## Hợp đồng
 - **Kết quả:** khách bấm "Gửi tin nhắn" trên quảng cáo → sổ nhận tin kèm mã quảng cáo, tự gửi kịch bản riêng của quảng cáo đó (lời chào, ảnh + thông tin + giá từ Hàng hóa, câu hỏi gợi ý tự trả lời). Mọi người nhắn vào Page thành "khách Messenger" trong sổ: lọc theo trạng thái (chưa tư vấn / đã tư vấn / tiềm năng / đã chốt / không phù hợp), theo quảng cáo, tìm theo tên / SĐT / nội dung; xem lại tin nhắn; ghi chú; tạo khách hàng trong sổ.
