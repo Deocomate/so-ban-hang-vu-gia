@@ -742,7 +742,9 @@ create table if not exists messenger_pages (
   app_secret text,
   mode text not null default 'tat' check (mode in ('tat','thu','bat')),
   test_keyword text not null default '#thu',
-  updated_at text not null
+  updated_at text not null,
+  -- Đồng bộ hội thoại cũ của Page (Graph API conversations): cho | dang_chay | xong | loi; sync_cursor: trang hội thoại đã kéo tới
+  sync_status text, sync_cursor text, sync_note text, sync_at text, sync_count integer not null default 0, sync_next_at text
 );
 -- Nhật ký tin Messenger nhận qua webhook (giữ 3.000 dòng gần nhất)
 create table if not exists messenger_events (
@@ -758,6 +760,22 @@ create table if not exists messenger_events (
   payload text
 );
 create index if not exists messenger_events_idx on messenger_events (book_id, id desc);
+-- Toàn bộ tin nhắn giữa khách và Page (webhook ghi tin mới; đồng bộ kéo tin cũ). mid: mã tin của Meta (không trùng).
+-- who: khach · nhan_vien (nhân viên gõ) · tu_dong (Meta Business Suite trả lời tự động) · so (sổ gửi) · page (tin cũ của Page, không rõ ai gửi)
+create table if not exists fb_messages (
+  id integer primary key autoincrement,
+  book_id text not null references books(id) on delete cascade,
+  psid text not null,
+  mid text,
+  dir text not null check (dir in ('in','out')),
+  who text,
+  text text,
+  created_at text not null,
+  source text not null default 'webhook'
+);
+create unique index if not exists fb_messages_mid_uq on fb_messages (book_id, mid) where mid is not null;
+create index if not exists fb_messages_psid_idx on fb_messages (book_id, psid, created_at);
+create index if not exists fb_messages_time_idx on fb_messages (book_id, created_at);
 -- Kịch bản trả lời theo quảng cáo nhắn tin: khách bấm "Gửi tin nhắn" trên quảng cáo ad_id → sổ gửi lời chào, ảnh + thông tin hàng (lấy từ Hàng hóa),
 -- lời kết kèm câu hỏi gợi ý; khách bấm câu hỏi → gửi câu trả lời tương ứng
 create table if not exists fb_ad_scripts (

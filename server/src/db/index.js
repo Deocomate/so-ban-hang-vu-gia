@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 21;
+const SCHEMA_VERSION = 22;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -150,6 +150,8 @@ const ADDED_COLUMNS = [
   ['timesheets', 'self_marked', 'integer not null default 0'],
   ['timesheets', 'no_lunch', 'integer not null default 0'],
   ['sales_orders', 'no_bonus', 'integer not null default 0'],
+  ['messenger_pages', 'sync_status', 'text'], ['messenger_pages', 'sync_cursor', 'text'], ['messenger_pages', 'sync_note', 'text'],
+  ['messenger_pages', 'sync_at', 'text'], ['messenger_pages', 'sync_count', 'integer not null default 0'], ['messenger_pages', 'sync_next_at', 'text'],
 ];
 
 // SQLite không sửa được CHECK của bảng đã có nên phải dựng lại bảng khách hàng để nhận đủ 5 mức giá
@@ -328,6 +330,8 @@ function migrate(db, from) {
   if (from > 0 && from < 14) mergeCustomerType(db);
   if (from > 0 && from < 18) grantAltarPerms(db);
   if (from > 0 && from < 21) grantMessengerPerms(db);
+  if (from > 0 && from < 22) copyMessengerEvents(db);
+  db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);   // máy chủ khởi động lại giữa chừng: chạy tiếp
   dropEmptyStaffRevenues(db);
   syncEmployeeCodes(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);
@@ -373,6 +377,15 @@ function upgradeAccounts(db) {
 // Báo giá đồ thờ gộp vào sổ: vai trò / thành viên đang bán hàng được lập báo giá đồ thờ; người xem đơn bán được xem báo giá đồ thờ
 // Messenger tách khỏi quyền bán hàng: ai đang xử lý/xem bán hàng giữ nguyên quyền xử lý/xem khách Messenger;
 // thêm vai trò mẫu "Nhân viên marketing".
+// Tin khách / tin Page đã có trong nhật ký webhook chép sang bảng tin nhắn đầy đủ
+function copyMessengerEvents(db) {
+  db.exec(`insert or ignore into fb_messages (book_id, psid, mid, dir, who, text, created_at, source)
+    select book_id, sender_id, 'ev:' || id, case kind when 'tin_khach' then 'in' else 'out' end,
+      case when kind = 'tin_khach' then 'khach' when note = 'Sổ gửi tự động' then 'so' when note = 'Page trả lời tự động' then 'tu_dong' else 'nhan_vien' end,
+      text, received_at, 'webhook'
+    from messenger_events where book_id is not null and sender_id is not null and kind in ('tin_khach', 'tin_page') order by id`);
+}
+
 function grantMessengerPerms(db) {
   const on = (v) => v === true || v === 'true';
   const grant = (perms) => {

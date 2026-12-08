@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 Object.assign(process.env, { NODE_ENV: 'test', JWT_SECRET: 'test-secret', DATA_DIR: path.join(os.tmpdir(), 'gomsu-messenger-test') });
 const { freshDb, makeApi, suite, finish } = await import('./harness.js');
 const { createServer } = await import('../src/http.js');
-const { repliesSettled, flushMessengerSoon } = await import('../src/services/messenger.js');
+const { repliesSettled, flushMessengerSoon, syncMessengerSoon, syncSettled } = await import('../src/services/messenger.js');
 
 const { G, C, E } = suite();
 freshDb();
@@ -30,6 +30,29 @@ api.as(owner);
 const sent = [];
 let graphFails = false;
 const realFetch = globalThis.fetch;
+// Hội thoại cũ của Page (Conversations API) cho phần đồng bộ
+const t = (d) => `${d}+0000`;
+const GRAPH_GET = {
+  conversations: { '': { data: [{ id: 'c1', participants: { data: [{ id: '9001', name: 'Trần Thị Cũ' }, { id: '331384057623901', name: 'Gốm Vũ Gia' }] } },
+    { id: 'c2', participants: { data: [{ id: '333', name: 'Nguyễn Văn An' }, { id: '331384057623901' }] } }], paging: { cursors: { after: 'P2' }, next: 'x' } },
+    P2: { data: [{ id: 'c3', participants: { data: [{ id: '331384057623901' }, { id: '9002', name: 'Lê Văn Mới' }] } }], paging: { cursors: { after: 'P3' } } } },
+  c1: { '': { data: [{ id: 'mc1b', message: 'Dạ còn ạ', from: { id: '331384057623901' }, created_time: t('2026-11-01T03:30:00') },
+    { id: 'mc1a', message: 'Còn hàng không shop', from: { id: '9001' }, created_time: t('2026-11-01T03:00:00') }], paging: { cursors: { after: 'M2' }, next: 'x' } },
+    M2: { data: [{ id: 'mc1c', message: 'sđt 0987 654 321', from: { id: '9001' }, created_time: t('2026-11-01T04:00:00') }], paging: { cursors: { after: 'M3' } } } },
+  c2: { '': { data: [{ id: 'mc2a', message: 'Tin cũ tháng 10', from: { id: '333' }, created_time: t('2026-10-01T02:00:00') }] } },
+  c3: { '': { data: [{ id: 'mc3a', sticker: 'https://x/sticker.png', from: { id: '9002' }, created_time: t('2026-11-20T08:00:00') }] } },
+};
+let failConvAfter = null;
+function graphGet(u) {
+  const parts = u.pathname.split('/').filter(Boolean);   // ['v23.0', id, edge]
+  const after = u.searchParams.get('after') || '';
+  if (parts[2] === 'conversations') {
+    if (failConvAfter === after) { failConvAfter = null; return { status: 400, body: { error: { code: 613, message: 'Calls to this api have exceeded the rate limit.' } } }; }
+    return { body: GRAPH_GET.conversations[after] || { data: [] } };
+  }
+  if (parts[2] === 'messages') return { body: GRAPH_GET[parts[1]]?.[after] || { data: [] } };
+  return null;
+}
 globalThis.fetch = async (url, opts) => {
   if (!String(url).startsWith('https://graph.facebook.com/')) return realFetch(url, opts);
   sent.push({ url: String(url), auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
@@ -126,7 +149,11 @@ globalThis.fetch = async (url, opts) => {
   const u = String(url);
   if (!u.startsWith('https://graph.facebook.com/')) return realFetch(url, opts);
   const ok = (b) => new Response(JSON.stringify(b), { status: 200 });
-  if ((opts.method || 'GET') === 'GET') { profiles.push(u); return ok({ name: 'Nguyễn Văn An', id: '1' }); }
+  if ((opts.method || 'GET') === 'GET') {
+    const r = graphGet(new URL(u));
+    if (r) return new Response(JSON.stringify(r.body), { status: r.status || 200 });
+    profiles.push(u); return ok({ name: 'Nguyễn Văn An', id: '1' });
+  }
   if (u.endsWith('/me/message_attachments')) { uploads.push(opts.body.get('message')); return ok({ attachment_id: `att-${uploads.length}` }); }
   sent.push({ url: u, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
   return graphFails ? new Response(JSON.stringify({ error: { code: 10, message: 'Không có quyền' } }), { status: 400 }) : ok({ message_id: 'm' });
@@ -163,11 +190,11 @@ C('Tin sổ tự gửi không tính là tư vấn', (await api.as(sale).call('fb
 const echo = (text, timestamp) => hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: '333' }, timestamp, message: { is_echo: true, app_id: 263902037430900, text } }] }] });
 await echo('Dạ bên em có thể điều chỉnh theo kích thước ban thờ ạ', Date.now() + 1500);
 L = await api.as(sale).call('fb_lead', { book_id: VG, id: L.id });
-C('Page tự trả lời ngay sau tin khách (AI / trả lời tự động của Meta): không tính là tư vấn', [L.status, !!L.last_out_at, L.messages.at(-1).note], ['moi', false, 'Page trả lời tự động']);
+C('Page tự trả lời ngay sau tin khách (AI / trả lời tự động của Meta): không tính là tư vấn', [L.status, !!L.last_out_at, L.items.at(-1).who], ['moi', false, 'tu_dong']);
 await echo('Dạ em gửi chị báo giá ạ', Date.now() + 60_000);
 L = await api.as(sale).call('fb_lead', { book_id: VG, id: L.id });
 C('Nhân viên trả lời trong hộp thư Meta: tự chuyển đã tư vấn', [L.status, !!L.last_out_at], ['da_tu_van', true]);
-C('Xem lại tin nhắn của khách theo thứ tự', L.messages.filter((m) => m.kind === 'tin_khach').map((m) => m.text).slice(-2), ['Giá bao nhiêu ạ?', 'sđt em 0912 345 678 nhé']);
+C('Xem lại tin nhắn của khách theo thứ tự', L.items.filter((m) => m.dir === 'in').map((m) => m.text).slice(-2), ['Giá bao nhiêu ạ?', 'sđt em 0912 345 678 nhé']);
 
 G('Lọc, cập nhật khách');
 await E('Trạng thái lạ bị chặn', () => api.as(sale).call('fb_lead_update', { book_id: VG, id: L.id, status: 'xyz' }), 'không hợp lệ');
@@ -200,8 +227,8 @@ graphFails = true;
 await hook(adMsg('777'));
 graphFails = false;
 const L7 = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.find((l) => l.psid === '777');
-const ev7 = (await api.as(sale).call('fb_lead', { book_id: VG, id: L7.id })).messages.find((m) => m.kind === 'tin_khach');
-C('Meta báo lỗi khi gửi kịch bản: ghi lỗi, cho gửi lại lần sau', [ev7.result, L7.script_sent_at], ['loi', null]);
+const ev7 = (await api.as(sale).call('fb_lead', { book_id: VG, id: L7.id })).items.find((m) => m.dir === 'sys' && m.err);
+C('Meta báo lỗi khi gửi kịch bản: ghi lỗi, cho gửi lại lần sau', [!!ev7, L7.script_sent_at], [true, null]);
 await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: '888' }, recipient: { id: PAGE }, referral: { source: 'ADS', type: 'OPEN_THREAD', ad_id: AD } }] }] });
 C('Khách cũ bấm lại quảng cáo (chưa nhắn gì): vẫn gửi kịch bản', sentTo('888').length, 5);
 await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, active: false });
@@ -210,6 +237,43 @@ C('Kịch bản đang tắt: không gửi', sentTo('999').length, 0);
 await E('Nhân viên không xóa được dữ liệu khách', () => api.as(sale).call('fb_lead_delete', { book_id: VG, id: L7.id }), 'Quản lý sổ');
 const del = await api.as(owner).call('fb_lead_delete', { book_id: VG, id: L7.id });
 const left = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.some((l) => l.psid === '777');
-C('Khách yêu cầu xóa dữ liệu: xóa khách và nhật ký tin nhắn', [del.events > 0, left, (await settings()).events.some((e) => e.sender_id === '777')], [true, false, false]);
+C('Khách yêu cầu xóa dữ liệu: xóa khách và nhật ký tin nhắn', [del.events > 0, left, (await settings()).events.some((e) => e.sender_id === '777'),
+  (await api.sql(`select count(*) n from fb_messages where psid = '777'`))[0].n], [true, false, false, 0]);
+
+G('Hộp thư');
+let inbox = await api.as(sale).call('fb_leads', { book_id: VG, status: 'cho_tra_loi' });
+C('Lọc khách đang chờ trả lời', [inbox.rows.length > 0, inbox.rows.every((l) => l.waiting), inbox.waiting], [true, true, inbox.rows.length]);
+C('Dòng khách có tin cuối để xem trước', !!inbox.rows[0].preview?.text, true);
+
+G('Đồng bộ hội thoại cũ');
+await E('Thủ kho không đồng bộ được', () => api.as(kho).call('fb_sync_start', { book_id: VG }), 'chưa được cấp quyền');
+C('Bấm đồng bộ: xếp việc', (await api.as(sale).call('fb_sync_start', { book_id: VG })).status, 'cho');
+syncMessengerSoon(); await syncSettled();
+inbox = await api.as(sale).call('fb_leads', { book_id: VG, q: '' });
+C('Đồng bộ xong: đủ 3 hội thoại qua 2 trang', [inbox.sync.status, inbox.sync.count], ['xong', 3]);
+const o1 = inbox.rows.find((l) => l.psid === '9001');
+C('Khách cũ: tên, SĐT trong tin, đã được trả lời, số tin', [o1.name, o1.phone, o1.status, o1.in_count], ['Trần Thị Cũ', '0987654321', 'da_tu_van', 2]);
+C('Khách cũ: đủ tin hai chiều theo thời gian (kéo nhiều trang tin)', (await api.as(sale).call('fb_lead', { book_id: VG, id: o1.id })).items.map((m) => [m.dir, m.text]),
+  [['in', 'Còn hàng không shop'], ['out', 'Dạ còn ạ'], ['in', 'sđt 0987 654 321']]);
+const o2 = inbox.rows.find((l) => l.psid === '9002');
+C('Khách chỉ gửi nhãn dán, chưa ai trả lời', [o2.status, o2.waiting, o2.preview.text], ['moi', true, '[Nhãn dán]']);
+const a333 = inbox.rows.find((l) => l.psid === '333');
+C('Khách đã có: giữ trạng thái, thêm tin cũ, ngày nhắn đầu lùi về', [a333.status, a333.first_at.slice(0, 10)], ['tiem_nang', '2026-10-01']);
+await api.as(sale).call('fb_sync_start', { book_id: VG });
+failConvAfter = 'P2';
+syncMessengerSoon(); await syncSettled();
+let sy = (await api.as(sale).call('fb_leads', { book_id: VG })).sync;
+C('Meta giới hạn số lần đọc: tạm dừng, hẹn chạy tiếp', [sy.status, !!sy.next_at, /giới hạn/.test(sy.note)], ['cho', true, true]);
+await api.sql(`update messenger_pages set sync_next_at = '2000-01-01'`);
+syncMessengerSoon(); await syncSettled();
+sy = (await api.as(sale).call('fb_leads', { book_id: VG })).sync;
+C('Chạy tiếp từ trang dở, đồng bộ lại không nhân đôi tin', [sy.status, (await api.sql(`select count(*) n from fb_messages where psid = '9001'`))[0].n], ['xong', 3]);
+
+G('Phân tích');
+const fst = await api.as(sale).call('fb_stats', { book_id: VG, days: 90 });
+C('Phân tích 90 ngày: chuỗi ngày, bản đồ giờ, tỉ lệ trả lời, thời gian trả lời', [fst.series.length, fst.heat.length, fst.heat[0].length, fst.kpi.reply_rate > 0, fst.kpi.responses > 0, fst.kpi.new_leads > 0],
+  [90, 7, 24, true, true, true]);
+C('Phân tích: khách theo quảng cáo', fst.ads.some((a) => a.ad_id === AD), true);
+await E('Thủ kho không xem phân tích', () => api.as(kho).call('fb_stats', { book_id: VG }), 'chưa được cấp quyền');
 
 finish('Messenger');

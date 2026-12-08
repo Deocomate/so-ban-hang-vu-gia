@@ -5,6 +5,7 @@ import { demoFlag } from './domain/books.js';
 import { ensureAdmin } from './lib/auth.js';
 import { createServer } from './http.js';
 import { startScheduler } from './services/scheduler.js';
+import { syncMessengerSoon } from './services/messenger.js';
 
 const db = openDb(config.dbPath);
 demoFlag.on = config.demoMode;
@@ -20,6 +21,7 @@ server.listen(config.port, () => {
   if (!config.vapid.publicKey) console.log('Chưa cài VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY — thông báo điện thoại tắt');
 });
 startScheduler();
+syncMessengerSoon();   // đồng bộ Messenger đang dở trước khi khởi động lại thì chạy tiếp
 
 function shutdown(sig) {
   console.log(`Nhận ${sig}, đang dừng…`);

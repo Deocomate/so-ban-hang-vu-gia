@@ -1,117 +1,354 @@
-// Khách Messenger: người nhắn vào Page Facebook (đến từ quảng cáo nào, đã tư vấn chưa, SĐT, ghi chú, xem lại tin nhắn)
+// Messenger của sổ: hộp thư khách nhắn vào Page (danh sách · hội thoại · hồ sơ khách), phân tích tin nhắn,
 // và kịch bản trả lời tự động theo từng quảng cáo nhắn tin (lời chào, ảnh + thông tin hàng từ Hàng hóa, câu hỏi gợi ý).
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useRpcData, useAction } from '../lib/store.jsx';
 import { money, dmyhm } from '../lib/format.js';
 import { Btn, Field, Input, TextArea, Check, Note, Table, Modal, Pill, Tabs, usePageTab, ErrorBox, Picker, Select, Search, Icon } from '../components/ui.jsx';
 
 const STATUS = { moi: ['Chưa tư vấn', 'warn'], da_tu_van: ['Đã tư vấn', 'info'], tiem_nang: ['Tiềm năng', 'good'], chot_don: ['Đã chốt đơn', 'good'], khong_phu_hop: ['Không phù hợp', 'neutral'] };
 const MODE = { tat: 'Tắt', thu: 'Thử', bat: 'Bật' };
+const WHO = { nhan_vien: 'Nhân viên', tu_dong: 'Trả lời tự động', so: 'Sổ gửi', page: 'Page' };
 const leadName = (l) => l.name || `Khách …${String(l.psid).slice(-4)}`;
 const adLabel = (l) => l.script_name || l.ad_title || (l.ad_id ? `Quảng cáo ${l.ad_id}` : '');
+const initials = (l) => (l.name ? l.name.trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase() : '#');
+const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+const isWide = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches;
+
+// "vừa xong", "5 phút", "3 giờ", "2 ngày", sau một tuần thì ngày/tháng
+function ago(iso) {
+  if (!iso) return '';
+  const m = (Date.now() - Date.parse(iso)) / 60e3;
+  if (m < 1) return 'vừa xong';
+  if (m < 60) return `${Math.floor(m)} phút`;
+  if (m < 1440) return `${Math.floor(m / 60)} giờ`;
+  if (m < 10080) return `${Math.floor(m / 1440)} ngày`;
+  const d = new Date(iso);
+  return `${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() !== new Date().getFullYear() ? `/${String(d.getFullYear()).slice(2)}` : ''}`;
+}
+const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+function dayLabel(iso) {
+  const d = new Date(iso); const t = new Date(); const y = new Date(Date.now() - 864e5);
+  if (dayKey(iso) === dayKey(t.toISOString())) return 'Hôm nay';
+  if (dayKey(iso) === dayKey(y.toISOString())) return 'Hôm qua';
+  return `${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+const hm = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+function Avatar({ l, size = 40 }) {
+  return <span className="mx-av" style={{ width: size, height: size, background: `hsl(${hue(l.psid)} 32% 42%)`, fontSize: size * 0.36 }} aria-hidden="true">{initials(l)}</span>;
+}
 
 export function FbLeadsPage(nav) {
-  const [tab, setTab] = usePageTab(nav, 'khach', ['khach', 'kich-ban']);
+  const [tab, setTab] = usePageTab(nav, 'hop-thu', ['hop-thu', 'phan-tich', 'kich-ban']);
   return (
     <>
-      <div className="page-head"><div className="grow"><h1 className="page-title">Khách Messenger</h1>
-        <div className="page-sub">Người nhắn vào Page Facebook: đến từ quảng cáo nào, đã được tư vấn chưa. Trả lời khách vẫn làm trong hộp thư Meta; nhân viên trả lời xong, khách tự chuyển sang “Đã tư vấn”.</div></div></div>
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'khach', label: 'Khách' }, { value: 'kich-ban', label: 'Kịch bản quảng cáo' }]} />
-      {tab === 'khach' ? <Leads go={nav.go} /> : <Scripts />}
+      <div className="page-head"><div className="grow"><h1 className="page-title">Messenger</h1>
+        <div className="page-sub">Khách nhắn vào Page Facebook: ai đang chờ trả lời, đến từ quảng cáo nào, đã chốt được bao nhiêu. Trả lời khách vẫn làm trong hộp thư Meta.</div></div></div>
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hop-thu', label: 'Hộp thư' }, { value: 'phan-tich', label: 'Phân tích' }, { value: 'kich-ban', label: 'Kịch bản quảng cáo' }]} />
+      {tab === 'hop-thu' ? <Inbox go={nav.go} /> : tab === 'phan-tich' ? <Analytics /> : <Scripts />}
     </>
   );
 }
 
-// ---------- Danh sách khách ----------
-function Leads({ go }) {
+// ---------- Đồng bộ tin cũ ----------
+function SyncBar({ sync, onStarted }) {
   const { can } = useApp();
-  const [status, setStatus] = useState(''); const [ad, setAd] = useState('');
-  const [q, setQ] = useState(''); const [term, setTerm] = useState('');
-  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
-  const r = useRpcData('fb_leads', { status: status || null, ad_id: ad || null, q: term });
-  const [open, setOpen] = useState(null);
-  const d = r.data;
-  const total = d ? Object.values(d.counts).reduce((a, b) => a + b, 0) : null;
-  const adOpts = useMemo(() => [{ value: '', label: 'Mọi quảng cáo' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.script_name || a.ad_title || a.ad_id} (${a.n})` })),
-    { value: 'none', label: 'Không qua quảng cáo' }], [d?.ads]);
+  const { run, busy } = useAction();
+  if (!sync?.ready) return null;
+  const running = sync.status === 'cho' || sync.status === 'dang_chay';
+  const text = sync.status === 'dang_chay' ? `Đang đồng bộ tin cũ… đã kéo ${sync.count} hội thoại`
+    : sync.status === 'cho' ? (sync.next_at ? `Tạm dừng, tự chạy tiếp lúc ${hm(sync.next_at)} · đã kéo ${sync.count} hội thoại` : 'Đang chờ đồng bộ…')
+      : sync.status === 'xong' ? `Đã đồng bộ ${sync.count} hội thoại · ${ago(sync.at)} trước`
+        : sync.status === 'loi' ? `Đồng bộ dừng: ${sync.note || 'lỗi'}` : 'Chưa kéo tin nhắn cũ của Page về sổ';
   return (
-    <div className="stack">
-      {d && !d.page_id && <Note tone="warn">Chưa nối Page Facebook với sổ.{can('owner') ? <> Vào <b>Thiết lập → Messenger</b> để nối.</> : ' Báo quản lý sổ nối Page ở Thiết lập → Messenger.'}</Note>}
-      <div className="seg">
-        {[['', 'Tất cả', total], ...Object.entries(STATUS).map(([k, [l]]) => [k, l, d?.counts[k]])].map(([k, l, n]) => (
-          <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}{n != null && <span className="tab-count">{n}</span>}</button>))}
-      </div>
-      <div className="row gap wrap">
-        <div className="grow" style={{ maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tên, SĐT, nội dung tin, ghi chú" /></div>
-        <div style={{ minWidth: 260 }}><Select value={ad} onChange={setAd} options={adOpts} /></div>
-      </div>
-      <ErrorBox error={r.error} />
-      <Table rows={d?.rows} onRow={(x) => setOpen(x.id)} empty="Chưa có khách nào khớp" columns={[
-        { key: 'n', label: 'Khách', render: (x) => <><b>{leadName(x)}</b><div className="cell-sub">{x.phone || 'Chưa có SĐT'}{x.customer_code ? ` · KH ${x.customer_code}` : ''}</div></> },
-        { key: 'a', label: 'Quảng cáo', render: (x) => (x.ad_id ? <>{adLabel(x)}<div className="cell-sub">{x.ad_id}</div></> : <span className="muted">—</span>) },
-        { key: 't', label: 'Tin cuối của khách', render: (x) => <><span className="small">{x.last_text ? x.last_text.slice(0, 90) : '—'}</span><div className="cell-sub">{x.last_in_at ? dmyhm(x.last_in_at) : dmyhm(x.first_at)} · {x.in_count} tin</div></> },
-        { key: 's', label: 'Trạng thái', render: (x) => { const [l, t] = STATUS[x.status]; return <><Pill tone={t}>{l}</Pill>{x.last_out_at && <div className="cell-sub">Trả lời {dmyhm(x.last_out_at)}</div>}</>; } },
-      ]} />
-      {d && d.total > d.rows.length && <div className="muted small">Đang hiện {d.rows.length} / {d.total} khách — lọc hoặc tìm để thu hẹp.</div>}
-      {open && <LeadModal id={open} pageId={d?.page_id} onClose={() => setOpen(null)} go={go} />}
+    <div className={`mx-sync ${sync.status === 'loi' ? 'bad' : running ? 'run' : ''}`}>
+      {running ? <span className="mx-spin" aria-hidden="true" /> : <Icon name={sync.status === 'loi' ? 'alert' : sync.status === 'xong' ? 'check' : 'history'} size={16} />}
+      <span className="grow small" title={sync.note || ''}>{text}</span>
+      {can('messenger') && !running && <Btn small icon="refresh" busy={busy} onClick={async () => { if (await run('fb_sync_start', {}, 'Đã bắt đầu đồng bộ tin cũ')) onStarted?.(); }}>
+        {sync.status === 'loi' ? 'Chạy tiếp' : sync.status === 'xong' ? 'Đồng bộ lại' : 'Đồng bộ tin cũ'}</Btn>}
     </div>
   );
 }
 
-function LeadModal({ id, pageId, onClose, go }) {
+// ---------- Hộp thư ----------
+const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
+
+function Inbox({ go }) {
   const { can } = useApp();
-  const r = useRpcData('fb_lead', { id });
-  const { run, busy } = useAction();
+  const [filter, setFilter] = useState(''); const [ad, setAd] = useState('');
+  const [q, setQ] = useState(''); const [term, setTerm] = useState('');
+  const [tick, setTick] = useState(0); const [sel, setSel] = useState(null); const [side, setSide] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  const r = useRpcData('fb_leads', { status: filter || null, ad_id: ad || null, q: term, t: tick });
+  const d = r.data;
+  const syncing = d?.sync?.status === 'cho' || d?.sync?.status === 'dang_chay';
+  useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), syncing ? 4000 : 30000); return () => clearInterval(id); }, [syncing]);
+  useEffect(() => { if (!sel && d?.rows?.length && isWide()) setSel(d.rows[0].id); }, [d, sel]);
+  const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : d.counts[k]);
+  const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.script_name || a.ad_title || a.ad_id} (${a.n})` })),
+    { value: 'none', label: 'Nhắn trực tiếp (không qua quảng cáo)' }], [d?.ads]);
+  return (
+    <div className="stack">
+      {d && !d.page_id && <Note tone="warn">Chưa nối Page Facebook với sổ.{can('owner') ? <> Vào <b>Thiết lập → Messenger</b> để nối.</> : ' Báo quản lý sổ nối Page ở Thiết lập → Messenger.'}</Note>}
+      <SyncBar sync={d?.sync} onStarted={() => setTick((x) => x + 1)} />
+      <ErrorBox error={r.error} />
+      <div className={`mx${sel ? ' has-sel' : ''}${side ? ' show-side' : ''}`}>
+        <aside className="mx-list" aria-label="Danh sách hội thoại">
+          <div className="mx-list-head">
+            <Search value={q} onChange={setQ} placeholder="Tìm tên, SĐT, nội dung, ghi chú" />
+            <div className="mx-filters" role="tablist">{FILTERS.map(([k, l]) => (
+              <button key={k} role="tab" aria-selected={filter === k} className={`chip${filter === k ? ' on' : ''}${k === 'cho_tra_loi' && count(k) ? ' hot' : ''}`} onClick={() => setFilter(k)}>
+                {l}{count(k) != null && <span className="mx-n">{count(k)}</span>}</button>))}</div>
+            {(d?.ads?.length > 0) && <Select value={ad} onChange={setAd} options={adOpts} />}
+          </div>
+          <div className="mx-items">
+            {!d && !r.error && <div className="mx-empty muted">Đang tải…</div>}
+            {d && d.rows.length === 0 && <div className="mx-empty"><Icon name="chat" size={28} /><div>{d.all ? 'Không có hội thoại khớp bộ lọc' : 'Chưa có khách nhắn vào Page'}</div>
+              {!d.all && d.sync?.ready && <div className="small muted">Bấm “Đồng bộ tin cũ” để kéo các hội thoại trước đây về sổ.</div>}</div>}
+            {d?.rows.map((l) => {
+              const [sl, tone] = STATUS[l.status]; const p = l.preview;
+              return (
+                <button key={l.id} className={`mx-item${sel === l.id ? ' on' : ''}${l.waiting ? ' wait' : ''}`} onClick={() => { setSel(l.id); setSide(false); }}>
+                  <Avatar l={l} />
+                  <span className="mx-item-main">
+                    <span className="mx-item-top"><b className="mx-name">{leadName(l)}</b><span className="mx-time">{ago(l.last_at)}</span></span>
+                    <span className="mx-snip">{p?.dir === 'out' && <span className="muted">{p.who === 'nhan_vien' || p.who === 'page' ? 'Page' : WHO[p.who] || 'Page'}: </span>}{p?.text || '—'}</span>
+                    <span className="mx-tags"><span className={`mx-st ${tone}`}>{sl}</span>{l.ad_id && <span className="mx-tag" title={adLabel(l)}>QC · {adLabel(l)}</span>}
+                      {l.customer_code && <span className="mx-tag">KH {l.customer_code}</span>}</span>
+                  </span>
+                  {l.waiting && <span className="mx-badge" title="Khách đang chờ trả lời" />}
+                </button>);
+            })}
+            {d && d.total > d.rows.length && <div className="mx-empty small muted">Đang hiện {d.rows.length}/{d.total} hội thoại. Tìm hoặc lọc để thu hẹp.</div>}
+          </div>
+        </aside>
+        {sel ? <Thread key={sel} id={sel} tick={tick} go={go} onBack={() => setSel(null)} onSide={() => setSide((x) => !x)} onDeleted={() => { setSel(null); setTick((x) => x + 1); }} />
+          : <section className="mx-conv mx-pick"><Icon name="chat" size={34} /><div>Chọn một hội thoại để xem tin nhắn</div></section>}
+      </div>
+    </div>
+  );
+}
+
+function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
+  const r = useRpcData('fb_lead', { id, t: tick });
   const l = r.data;
-  const [f, setF] = useState(null);
-  useEffect(() => { if (l) setF({ name: l.name || '', phone: l.phone || '', note: l.note || '' }); }, [l?.id, l?.phone, l?.name, l?.note]);
+  const end = useRef(null);
+  const n = l?.items.length;
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [n, id]);
+  const groups = useMemo(() => {
+    const out = [];
+    for (const m of l?.items || []) {
+      const k = dayKey(m.at);
+      if (!out.length || out.at(-1).k !== k) out.push({ k, label: dayLabel(m.at), items: [] });
+      out.at(-1).items.push(m);
+    }
+    return out;
+  }, [l?.items]);
+  if (!l) return <section className="mx-conv mx-pick">{r.error ? <ErrorBox error={r.error} /> : <span className="muted">Đang tải hội thoại…</span>}</section>;
+  const [sl, tone] = STATUS[l.status];
+  return (
+    <>
+      <section className="mx-conv" aria-label={`Hội thoại với ${leadName(l)}`}>
+        <header className="mx-conv-head">
+          <button className="mx-back" onClick={onBack} aria-label="Quay lại danh sách"><Icon name="back" size={20} /></button>
+          <Avatar l={l} size={36} />
+          <div className="grow mx-conv-title"><b>{leadName(l)}</b>
+            <div className="small muted">{[l.phone, l.ad_id ? `QC: ${adLabel(l)}` : 'Nhắn trực tiếp', `${l.in_count} tin của khách`].filter(Boolean).join(' · ')}</div></div>
+          <Pill tone={tone}>{sl}</Pill>
+          {l.page_id && <a className="btn btn-ghost btn-sm" href={`https://business.facebook.com/latest/inbox/all/?asset_id=${l.page_id}`} target="_blank" rel="noreferrer" title="Trả lời khách trong hộp thư Meta"><Icon name="ext" size={16} /><span className="mx-hide-s"> Trả lời trên Meta</span></a>}
+          <button className="btn btn-ghost btn-sm mx-side-btn" onClick={onSide} aria-label="Thông tin khách"><Icon name="info" size={18} /></button>
+        </header>
+        {l.waiting && <div className={`mx-banner ${l.window_open ? 'warn' : 'bad'}`}>
+          <Icon name="clock" size={16} /> Khách đang chờ trả lời từ {ago(l.last_in_at)} trước.
+          {!l.window_open && ' Đã quá 24 giờ: Meta chỉ cho Page nhắn lại khi khách nhắn tiếp.'}</div>}
+        <div className="mx-msgs">
+          {l.total_msgs > l.items.filter((m) => m.dir !== 'sys').length && <div className="mx-sys small">Đang hiện các tin gần nhất · tổng {l.total_msgs} tin</div>}
+          {groups.length === 0 && <div className="mx-sys">Chưa có tin nhắn nào được lưu.</div>}
+          {groups.map((g) => (
+            <div key={g.k} className="mx-day">
+              <div className="mx-day-label"><span>{g.label}</span></div>
+              {g.items.map((m, i) => {
+                if (m.dir === 'sys') return <div key={m.k} className={`mx-sys${m.err ? ' err' : ''}`}>{m.err && <Icon name="alert" size={14} />} {m.text} · {hm(m.at)}</div>;
+                const next = g.items[i + 1]; const prev = g.items[i - 1];
+                const lastOfRun = !next || next.dir !== m.dir || next.who !== m.who || Date.parse(next.at) - Date.parse(m.at) > 5 * 60e3;
+                const firstOfRun = !prev || prev.dir !== m.dir || prev.who !== m.who;
+                return (
+                  <div key={m.k} className={`mx-msg ${m.dir}${lastOfRun ? ' tail' : ''}`}>
+                    {m.dir === 'out' && firstOfRun && m.who !== 'page' && <div className="mx-who">{WHO[m.who] || 'Page'}</div>}
+                    <div className={`mx-bub${m.who === 'so' || m.who === 'tu_dong' ? ' auto' : ''}`}>{m.text || '—'}</div>
+                    {lastOfRun && <div className="mx-meta">{hm(m.at)}</div>}
+                  </div>);
+              })}
+            </div>))}
+          <div ref={end} />
+        </div>
+      </section>
+      <LeadSide l={l} go={go} onDeleted={onDeleted} />
+    </>
+  );
+}
+
+function LeadSide({ l, go, onDeleted }) {
+  const { can } = useApp();
+  const { run, busy } = useAction();
+  const id = l.id;
+  const [f, setF] = useState({ name: l.name || '', phone: l.phone || '', note: l.note || '' });
+  useEffect(() => { setF({ name: l.name || '', phone: l.phone || '', note: l.note || '' }); }, [l.id, l.name, l.phone, l.note]);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const edit = can('messenger');
+  const dirty = f.name !== (l.name || '') || f.phone !== (l.phone || '') || f.note !== (l.note || '');
   return (
-    <Modal title={l ? leadName(l) : 'Khách Messenger'} subtitle={l?.ad_id ? `Từ quảng cáo: ${adLabel(l)}` : 'Nhắn trực tiếp vào Page'} size="lg" onClose={onClose}
-      footer={<>
-        {pageId && <a className="btn btn-ghost" href={`https://business.facebook.com/latest/inbox/all/?asset_id=${pageId}`} target="_blank" rel="noreferrer"><Icon name="ext" size={17} /> Mở hộp thư Meta</a>}
-        {l && can('owner') && <Btn icon="trash" busy={busy} onClick={async () => {
+    <aside className="mx-side" aria-label="Thông tin khách">
+      <div className="mx-side-sec">
+        <div className="mx-side-title">Trạng thái</div>
+        <div className="mx-status">{Object.entries(STATUS).map(([k, [lb, tone]]) => (
+          <button key={k} className={`mx-st-btn ${tone}${l.status === k ? ' on' : ''}`} disabled={!edit || busy} aria-pressed={l.status === k}
+            onClick={() => l.status !== k && run('fb_lead_update', { id, status: k }, `Đã chuyển sang “${lb}”`)}>{lb}</button>))}</div>
+      </div>
+      <div className="mx-side-sec stack-s">
+        <Field label="Tên khách"><Input value={f.name} onChange={set('name')} disabled={!edit} /></Field>
+        <Field label="Số điện thoại" hint="Tự điền khi khách gõ SĐT trong tin"><Input value={f.phone} onChange={set('phone')} disabled={!edit} inputMode="tel" /></Field>
+        <Field label="Ghi chú"><TextArea value={f.note} onChange={set('note')} rows={3} disabled={!edit} placeholder="Ví dụ: ban thờ 2m16, hỏi cặp lộc bình lam vàng" /></Field>
+        {edit && <Btn kind="primary" small busy={busy} disabled={!dirty} onClick={() => run('fb_lead_update', { id, ...f }, 'Đã lưu')}>Lưu thông tin</Btn>}
+      </div>
+      <div className="mx-side-sec">
+        <div className="mx-side-title">Khách hàng trong sổ</div>
+        {l.customer_id
+          ? <div className="small"><b>{l.customer_code}</b> · {l.customer_name} <Btn small onClick={() => go?.('khach-hang')}>Mở</Btn></div>
+          : <div className="stack-s">
+            {l.matches.map((c) => <Btn key={c.id} small disabled={!edit} busy={busy} onClick={() => run('fb_lead_to_customer', { id, customer_id: c.id }, `Đã gắn với ${c.code}`)}>Gắn với {c.code} · {c.name}</Btn>)}
+            {edit && can('sua_khach_hang') ? <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng</Btn>
+              : !l.matches.length && <span className="small muted">Chưa gắn</span>}
+          </div>}
+      </div>
+      <div className="mx-side-sec">
+        <div className="mx-side-title">Nguồn</div>
+        <div className="small">{l.ad_id ? <>Quảng cáo <b>{adLabel(l)}</b><div className="muted">Mã {l.ad_id}{l.script_sent_at ? ` · đã gửi kịch bản ${dmyhm(l.script_sent_at)}` : ''}</div></> : 'Nhắn trực tiếp vào Page'}</div>
+        {l.ad_id && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
+        <dl className="mx-kv small">
+          <dt>Nhắn lần đầu</dt><dd>{dmyhm(l.first_at)}</dd>
+          <dt>Khách nhắn cuối</dt><dd>{l.last_in_at ? dmyhm(l.last_in_at) : '—'}</dd>
+          <dt>Page trả lời cuối</dt><dd>{l.last_out_at ? dmyhm(l.last_out_at) : 'Chưa'}</dd>
+        </dl>
+      </div>
+      {can('owner') && <div className="mx-side-sec">
+        <Btn small icon="trash" busy={busy} onClick={async () => {
           if (window.confirm(`Xóa vĩnh viễn ${leadName(l)} và toàn bộ tin nhắn đã lưu? Dùng khi khách yêu cầu xóa dữ liệu. Không khôi phục được; khách hàng trong sổ (nếu đã tạo) vẫn giữ.`)
-            && await run('fb_lead_delete', { id }, 'Đã xóa dữ liệu khách Messenger')) onClose();
-        }}>Xóa dữ liệu khách</Btn>}
-        <span className="grow" />
-        {l?.ad_id && edit && <Btn busy={busy} icon="chat" onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
-        <Btn onClick={onClose}>Đóng</Btn>
-      </>}>
+            && await run('fb_lead_delete', { id }, 'Đã xóa dữ liệu khách Messenger')) onDeleted();
+        }}>Xóa dữ liệu khách</Btn></div>}
+    </aside>
+  );
+}
+
+// ---------- Phân tích ----------
+const PERIODS = [[7, '7 ngày'], [30, '30 ngày'], [90, '90 ngày'], [365, '12 tháng']];
+const rtText = (m) => (m == null ? '—' : m < 1 ? '< 1 phút' : m < 60 ? `${Math.round(m)} phút` : m < 1440 ? `${(m / 60).toFixed(1).replace('.', ',')} giờ` : `${(m / 1440).toFixed(1).replace('.', ',')} ngày`);
+
+function Analytics() {
+  const [days, setDays] = useState(30);
+  const r = useRpcData('fb_stats', { days });
+  const s = r.data; const k = s?.kpi;
+  return (
+    <div className="stack">
+      <div className="row gap wrap">
+        <div className="seg">{PERIODS.map(([v, l]) => <button key={v} className={days === v ? 'on' : ''} onClick={() => setDays(v)}>{l}</button>)}</div>
+        <span className="small muted">Tính theo giờ Việt Nam. Tin trả lời tự động không tính vào thời gian trả lời.</span>
+      </div>
       <ErrorBox error={r.error} />
-      {!l || !f ? <div className="muted">Đang tải…</div> : (
-        <div className="stack">
-          <div className="seg">{Object.entries(STATUS).map(([k, [lb]]) => (
-            <button key={k} className={l.status === k ? 'on' : ''} disabled={!edit || busy} onClick={() => run('fb_lead_update', { id, status: k }, `Đã chuyển sang “${lb}”`)}>{lb}</button>))}</div>
-          <div className="grid-2">
-            <Field label="Tên khách"><Input value={f.name} onChange={set('name')} disabled={!edit} /></Field>
-            <Field label="Số điện thoại" hint="Tự điền khi khách gõ SĐT trong tin nhắn"><Input value={f.phone} onChange={set('phone')} disabled={!edit} inputMode="tel" /></Field>
-          </div>
-          <Field label="Ghi chú"><TextArea value={f.note} onChange={set('note')} rows={2} disabled={!edit} placeholder="Ví dụ: ban thờ 2m16, hỏi cặp lộc bình lam vàng" /></Field>
-          {edit && <div><Btn kind="primary" busy={busy} onClick={() => run('fb_lead_update', { id, ...f }, 'Đã lưu')}>Lưu</Btn></div>}
-          <div className="row gap wrap small">
-            {l.customer_id
-              ? <span>Khách hàng trong sổ: <b>{l.customer_code}</b> · {l.customer_name} <Btn small onClick={() => { onClose(); go?.('khach-hang'); }}>Mở danh sách khách hàng</Btn></span>
-              : <>
-                {l.matches.map((c) => <Btn key={c.id} small disabled={!edit} busy={busy} onClick={() => run('fb_lead_to_customer', { id, customer_id: c.id }, `Đã gắn với ${c.code}`)}>Gắn với {c.code} · {c.name}</Btn>)}
-                {edit && can('sua_khach_hang') && <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng trong sổ</Btn>}
-              </>}
-          </div>
-          <div>
-            <div className="field-label">Tin nhắn ({l.messages.length} gần nhất)</div>
-            <div className="chat-log">
-              {l.messages.length === 0 && <div className="muted small">Chưa có tin nhắn.</div>}
-              {l.messages.map((m) => (
-                <div key={m.id} className={`chat-msg ${m.kind === 'tin_khach' ? 'in' : m.kind === 'tin_page' ? 'out' : 'sys'}`}>
-                  <div>{m.text || '—'}</div>
-                  <div className="chat-meta">{dmyhm(m.received_at)}{m.note ? ` · ${m.note}` : ''}{m.result === 'loi' ? ' · gửi trả lời lỗi' : ''}</div>
-                </div>))}
-            </div>
-          </div>
+      {!s ? <div className="muted">Đang tính…</div> : <>
+        <div className="kpis">
+          <Kpi label="Khách mới" value={k.new_leads} sub={`${k.active} khách có nhắn trong kỳ`} />
+          <Kpi label="Đang chờ trả lời" value={k.waiting} sub={`${k.waiting_24h} khách còn trong 24 giờ`} alert={k.waiting > 0} />
+          <Kpi label="Tỉ lệ được trả lời" value={pct(k.reply_rate)} sub="Khách có nhắn được Page trả lời" />
+          <Kpi label="Thời gian trả lời (trung vị)" value={rtText(k.median_rt)} sub={`${pct(k.within_15)} trả lời trong 15 phút · ${k.responses} lượt`} />
+          <Kpi label="Tin nhắn" value={(k.msgs_in + k.msgs_out).toLocaleString('vi-VN')} sub={`${k.msgs_in.toLocaleString('vi-VN')} của khách · ${k.msgs_out.toLocaleString('vi-VN')} của Page`} />
+          <Kpi label="Đã chốt đơn" value={k.chot_don} sub={k.new_leads ? `${pct(k.chot_don / k.new_leads)} khách mới` : 'Đánh dấu ở hộp thư'} good />
         </div>
-      )}
-    </Modal>
+        <div className="card stack-s">
+          <div className="row gap"><b className="grow">Tin nhắn theo ngày</b>
+            <span className="legend"><span><i style={{ background: 'var(--accent)' }} />Khách nhắn</span><span><i style={{ background: 'var(--celadon)' }} />Page trả lời</span><span><i className="ln" />Khách mới</span></span></div>
+          <DailyChart series={s.series} />
+        </div>
+        <div className="grid-2 mx-ana-2">
+          <div className="card stack-s"><b>Giờ khách hay nhắn</b><div className="small muted">Ô đậm là khung giờ nhiều tin của khách: nên có người trực.</div><Heatmap heat={s.heat} /></div>
+          <div className="card stack-s"><b>Khách mới theo trạng thái</b><StatusBars status={s.status} total={k.new_leads} /></div>
+        </div>
+        <div className="card stack-s"><b>Hiệu quả theo nguồn</b>
+          <Table rows={s.ads.map((a) => ({ ...a, k: a.ad_id || 'none' }))} rowKey="k" empty="Chưa có khách mới trong kỳ" columns={[
+            { key: 't', label: 'Nguồn', render: (a) => <>{a.title}{a.ad_id && <div className="cell-sub">{a.ad_id}</div>}</> },
+            { key: 'n', label: 'Khách mới', align: 'right', render: (a) => a.n },
+            { key: 'p', label: 'Tiềm năng', align: 'right', render: (a) => a.tiem_nang },
+            { key: 'c', label: 'Chốt đơn', align: 'right', render: (a) => a.chot_don },
+            { key: 'r', label: 'Tỉ lệ chốt', align: 'right', render: (a) => pct(a.n ? a.chot_don / a.n : null) },
+          ]} />
+        </div>
+      </>}
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, alert, good }) {
+  return <div className={`kpi mx-kpi${alert ? ' alertk' : ''}${good ? ' key' : ''}`}><span className="kpi-label">{label}</span><span className="kpi-value">{value}</span><span className="kpi-sub">{sub}</span></div>;
+}
+
+function DailyChart({ series }) {
+  const W = 720; const H = 190; const P = 22;
+  const top = Math.max(4, ...series.map((x) => Math.max(x.in, x.out)));
+  const topNew = Math.max(2, ...series.map((x) => x.new));
+  const bw = (W - P) / series.length;
+  const y = (v) => H - P - (v / top) * (H - P - 8);
+  const yn = (v) => H - P - (v / topNew) * (H - P - 8);
+  const every = Math.ceil(series.length / 8);
+  const [hover, setHover] = useState(null);
+  const h = hover != null ? series[hover] : null;
+  return (
+    <div className="mx-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Số tin nhắn của khách và của Page theo ngày" onMouseLeave={() => setHover(null)}>
+        {[0.5, 1].map((f) => <line key={f} x1={P} x2={W} y1={y(top * f)} y2={y(top * f)} stroke="var(--line)" />)}
+        <text x={0} y={y(top) + 4} className="mx-axis">{top}</text>
+        {series.map((x, i) => {
+          const x0 = P + i * bw; const w = Math.max(1, bw / 2 - 1);
+          return (
+            <g key={x.d} onMouseEnter={() => setHover(i)}>
+              <rect x={x0} y={0} width={bw} height={H - P} fill={hover === i ? 'var(--surface-2)' : 'transparent'} />
+              <rect x={x0 + 1} y={y(x.in)} width={w} height={H - P - y(x.in)} fill="var(--accent)" rx="1.5" />
+              <rect x={x0 + 1 + w} y={y(x.out)} width={w} height={H - P - y(x.out)} fill="var(--celadon)" rx="1.5" />
+              {i % every === 0 && <text x={x0 + bw / 2} y={H - 6} textAnchor="middle" className="mx-axis">{x.d.slice(8)}/{x.d.slice(5, 7)}</text>}
+            </g>);
+        })}
+        <polyline fill="none" stroke="var(--gold, #c9892b)" strokeWidth="2" points={series.map((x, i) => `${P + i * bw + bw / 2},${yn(x.new)}`).join(' ')} />
+      </svg>
+      <div className="small muted mx-chart-tip">{h ? `${h.d.slice(8)}/${h.d.slice(5, 7)}: ${h.in} tin khách · ${h.out} tin Page · ${h.new} khách mới` : 'Rê chuột vào cột để xem số của từng ngày'}</div>
+    </div>
+  );
+}
+
+const WEEK = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [0, 'CN']];
+function Heatmap({ heat }) {
+  const max = Math.max(1, ...heat.flat());
+  return (
+    <div className="mx-heat" role="table" aria-label="Số tin khách theo thứ và giờ">
+      <span />{Array.from({ length: 24 }, (_, h) => <span key={h} className="mx-heat-h">{h % 3 === 0 ? h : ''}</span>)}
+      {WEEK.map(([d, lb]) => (
+        <React.Fragment key={d}>
+          <span className="mx-heat-d">{lb}</span>
+          {heat[d].map((v, h) => <span key={h} className="mx-heat-c" title={`${lb} ${h}:00–${h + 1}:00 · ${v} tin`}
+            style={{ background: v ? `color-mix(in srgb, var(--accent) ${Math.round(12 + (v / max) * 88)}%, var(--surface))` : 'var(--surface-2)' }} />)}
+        </React.Fragment>))}
+    </div>
+  );
+}
+
+function StatusBars({ status, total }) {
+  return (
+    <div className="mx-bars">{Object.entries(STATUS).map(([k, [lb, tone]]) => {
+      const v = status[k] || 0;
+      return (
+        <div key={k} className="mx-bar-row"><span className="small">{lb}</span>
+          <span className="mx-bar"><i className={tone} style={{ width: `${total ? (v / total) * 100 : 0}%` }} /></span>
+          <b className="num small">{v}</b></div>);
+    })}</div>
   );
 }
 
