@@ -254,8 +254,8 @@ export function removeTimesheet(t) {
 }
 
 // ---------- DOANH THU CHUNG CỦA NHÓM ----------
-// Doanh thu chung = doanh thu bán hàng (tiền hàng của các lần giao trong kỳ sau giảm giá, không gồm phí vận chuyển, trừ hàng trả lại
-// trong kỳ) của các đơn chưa bị đánh dấu "không tính thưởng" + phần người quản lý lương nhập tay (bán ngoài sổ…).
+// Doanh thu chung = doanh thu bán hàng (tiền hàng sau giảm giá, không gồm phí vận chuyển, trừ hàng trả lại; tính vào ngày đơn
+// giao đủ và thu đủ — xem REV_ITEMS) của các đơn chưa bị đánh dấu "không tính thưởng" + phần người quản lý lương nhập tay (bán ngoài sổ…).
 // Mỗi người được chia % doanh thu chung theo mức riêng.
 const revenueLocked = (b, d) => !!one(`select 1 from paysheets where book_id = ? and status = 'chot' and ? between period_from and period_to`, b, d);
 
@@ -290,22 +290,36 @@ export function delete_team_revenue(p) {
   return { ok: true };
 }
 
-// Doanh thu bán hàng theo đơn trong kỳ: lần giao cộng, lần trả hàng trừ (theo ngày giao / ngày trả)
-const ORDER_REVENUE = `select d.order_id, d.delivery_date as d, x.revenue as v from delivery_lines x join deliveries d on d.id = x.delivery_id
-    where d.book_id = :b and d.delivery_date between :from and :to
-  union all select r.order_id, r.return_date, -x.revenue from sales_return_lines x join sales_returns r on r.id = x.return_id
-    where r.book_id = :b and r.return_date between :from and :to`;
-const orderRevenueSql = (sel, tail = '') => `select ${sel} from (${ORDER_REVENUE.replace(/:b/g, '?1').replace(/:from/g, '?2').replace(/:to/g, '?3')}) m
-  join sales_orders o on o.id = m.order_id ${tail}`;
+// Doanh thu tính cho nhân viên (chia hoa hồng, doanh số báo cáo): hàng giao từ PAID_FROM chỉ tính khi đơn đã giao đủ và khách trả đủ,
+// vào ngày thu đủ (ngày tiền trả cộng dồn đủ tổng đơn, không sớm hơn lần giao cuối); hàng trả lại trước ngày đó trừ luôn, trả sau thì trừ
+// vào ngày trả. Hàng giao trước PAID_FROM (đã chia theo cách cũ) và hàng trả lại của nó tính theo ngày giao / ngày trả như trước.
+export const PAID_FROM = '2026-12-01';
+const REV_ITEMS = `with pay as (select doc_id, pay_date, sum(signed_amount) amt from v_alloc_signed
+    where doc_id in (select id from sales_orders where book_id = ?1) group by doc_id, pay_date),
+  cum as (select doc_id, pay_date, sum(amt) over (partition by doc_id order by pay_date) s from pay),
+  st as (select o.id order_id, max(v.last_delivery_date, coalesce((select min(c.pay_date) from cum c where c.doc_id = o.id
+      and c.s >= v.order_total - v.returned_value - 0.5), v.last_delivery_date)) settle
+    from sales_orders o join v_order_values v on v.order_id = o.id
+    where o.book_id = ?1 and o.status = 'xac_nhan' and v.delivered_qty > 0 and v.remaining_qty <= 0 and v.paid_net >= v.order_total - v.returned_value - 0.5),
+  it as (select d.order_id, x.product_id, x.qty, x.revenue, x.cogs, d.delivery_date own, d.delivery_date origin
+      from delivery_lines x join deliveries d on d.id = x.delivery_id where d.book_id = ?1 and d.delivery_date <= ?3
+    union all select r.order_id, x.product_id, -x.qty, -x.revenue, -x.cogs, r.return_date, d.delivery_date
+      from sales_return_lines x join sales_returns r on r.id = x.return_id join delivery_lines dl on dl.id = x.delivery_line_id
+      join deliveries d on d.id = dl.delivery_id where r.book_id = ?1 and r.return_date <= ?3)
+  select it.*, case when it.origin < ?4 then it.own when st.settle is not null then max(st.settle, it.own) end d
+  from it left join st on st.order_id = it.order_id`;
+const revSql = (sel, where = '', tail = {}) => `select ${sel} from (${REV_ITEMS}) m join sales_orders o on o.id = m.order_id ${tail.join ?? ''}
+  where m.d between ?2 and ?3 ${where} ${tail.rest ?? ''}`;
+const revAll = (sql, b, from, to, ...more) => all(sql, b, from, to, PAID_FROM, ...more);
 export function revenueParts(b, from, to) {
-  const sales = rnd(one(orderRevenueSql('coalesce(sum(m.v), 0) v', 'where o.no_bonus = 0'), b, from, to).v);
+  const sales = rnd(revAll(revSql('coalesce(sum(m.revenue), 0) v', 'and o.no_bonus = 0'), b, from, to)[0].v);
   const manual = rnd(one(`select coalesce(sum(amount), 0) v from team_revenues where book_id = ? and rev_date between ? and ?`, b, from, to).v);
   return { sales, manual, total: rnd(sales + manual) };
 }
 export const teamRevenue = (b, from, to) => revenueParts(b, from, to).total;
 // Từng đơn có doanh thu trong kỳ, kèm cờ không tính thưởng (để người quản lý lương chọn bỏ)
-export const revenueOrders = (b, from, to) => all(orderRevenueSql(`o.id, o.code, o.staff, o.no_bonus, c.name as customer, min(m.d) as first_date,
-  max(m.d) as last_date, sum(m.v) as revenue`, 'left join customers c on c.id = o.customer_id group by o.id order by min(m.d) desc, o.code desc'), b, from, to)
+export const revenueOrders = (b, from, to) => revAll(revSql(`o.id, o.code, o.staff, o.no_bonus, c.name as customer, min(m.d) as first_date,
+  max(m.d) as last_date, sum(m.revenue) as revenue`, '', { join: 'left join customers c on c.id = o.customer_id', rest: 'group by o.id order by min(m.d) desc, o.code desc' }), b, from, to)
   .map((r) => ({ ...r, no_bonus: !!r.no_bonus, revenue: rnd(r.revenue) }));
 
 // Đánh dấu một đơn không tính (hoặc tính lại) vào doanh thu chung chia thưởng. Đơn có lần giao / trả hàng nằm trong bảng lương đã chốt thì khóa.
@@ -314,7 +328,7 @@ export function set_order_bonus(p) {
   requirePerm(b, 'quan_ly_luong');
   const o = one(`select id, code from sales_orders where id = ? and book_id = ?`, p.order_id, b);
   if (!o) fail('Không tìm thấy đơn hàng');
-  const dates = all(`select delivery_date d from deliveries where order_id = ? union select return_date from sales_returns where order_id = ?`, o.id, o.id);
+  const dates = revAll(revSql('distinct m.d', 'and o.id = ?5'), b, '0000-01-01', '9999-12-31', o.id);
   if (dates.some((x) => revenueLocked(b, x.d))) fail(`Đơn ${o.code} có doanh thu nằm trong bảng lương đã chốt — không đổi được`);
   const off = p.exclude === true;
   run(`update sales_orders set no_bonus = ? where id = ?`, off ? 1 : 0, o.id);
@@ -347,16 +361,10 @@ export function commissionFund(c, revenue) {
 }
 export const commissionOf = (b, from, to) => commissionFund(staffSettings(b).comm, teamRevenue(b, from, to));
 
-// Doanh số của người bán (sales_orders.staff khớp tên hoặc mã nhân viên): từng dòng giao trừ dòng trả trong kỳ — dùng cho báo cáo
+// Doanh số của người bán (sales_orders.staff khớp tên hoặc mã nhân viên): dòng giao trừ dòng trả, tính theo ngày thu đủ như doanh thu chung
 function salesLines(b, emp, from, to) {
   const keys = [emp.name, emp.code].filter(Boolean).map((x) => x.trim().toLowerCase());
-  const mine = `lower(trim(coalesce(o.staff, ''))) in (${keys.map(() => '?').join(', ')})`;
-  return [
-    ...all(`select x.product_id, p.category, x.qty, x.revenue, x.cogs from delivery_lines x join deliveries d on d.id = x.delivery_id
-      join sales_orders o on o.id = d.order_id join products p on p.id = x.product_id where d.book_id = ? and d.delivery_date between ? and ? and ${mine}`, b, from, to, ...keys),
-    ...all(`select x.product_id, p.category, -x.qty as qty, -x.revenue as revenue, -x.cogs as cogs from sales_return_lines x join sales_returns r on r.id = x.return_id
-      join sales_orders o on o.id = r.order_id join products p on p.id = x.product_id where r.book_id = ? and r.return_date between ? and ? and ${mine}`, b, from, to, ...keys),
-  ];
+  return revAll(revSql('m.product_id, m.qty, m.revenue, m.cogs', `and lower(trim(coalesce(o.staff, ''))) in (${keys.map((_, i) => '?' + (i + 5)).join(', ')})`), b, from, to, ...keys);
 }
 
 // ---------- TÍNH LƯƠNG ----------

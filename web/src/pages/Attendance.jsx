@@ -540,14 +540,14 @@ function RevenueBoard({ data, onEdit }) {
       <section className="card stack-s">
         <div className="row"><b className="grow">Đơn bán có doanh thu trong tháng</b>
           {skipped.length ? <Pill tone="warn">{skipped.length} đơn không tính thưởng · {money(skipped.reduce((s, o) => s + o.revenue, 0))}</Pill> : null}</div>
-        <Table rows={data.orders} empty="Chưa có đơn nào giao trong tháng" columns={[
-          { key: 'd', label: 'Ngày giao', render: (o) => (o.first_date === o.last_date ? dmy(o.first_date) : `${dmy(o.first_date)} – ${dmy(o.last_date)}`) },
+        <Table rows={data.orders} empty="Chưa có đơn nào thu đủ tiền trong tháng" columns={[
+          { key: 'd', label: 'Ngày thu đủ', render: (o) => (o.first_date === o.last_date ? dmy(o.first_date) : `${dmy(o.first_date)} – ${dmy(o.last_date)}`) },
           { key: 'c', label: 'Đơn', render: (o) => <><div className="cell-main">{o.code}</div><div className="cell-sub">{o.customer || ''}</div></> },
           { key: 's', label: 'Người bán', render: (o) => o.staff || <span className="muted">—</span> },
           { key: 'r', label: 'Doanh thu', align: 'right', render: (o) => (o.no_bonus ? <span className="muted"><s>{money(o.revenue)}</s></span> : <b>{money(o.revenue)}</b>) },
           { key: 'b', label: 'Tính thưởng', render: (o) => <BonusCell order={o} /> },
         ]} />
-        <div className="small muted">Doanh thu = tiền hàng của các lần giao trong tháng (sau giảm giá, không gồm phí vận chuyển), trừ hàng trả lại. Bỏ chọn "Tính thưởng" để không chia đơn đó cho nhân viên; đơn trong kỳ lương đã chốt thì bị khóa.</div>
+        <div className="small muted">Doanh thu = tiền hàng (sau giảm giá, không gồm phí vận chuyển) trừ hàng trả lại, chỉ của đơn đã giao đủ và khách đã trả đủ tiền, tính vào tháng thu đủ. Đơn chưa thu đủ chưa tính. Hàng giao trước 01/12/2026 vẫn tính theo ngày giao như cũ. Bỏ chọn "Tính thưởng" để không chia đơn đó cho nhân viên; đơn trong kỳ lương đã chốt thì bị khóa.</div>
       </section>
       <div className="att-layout">
         <section className="card stack-s">

@@ -58,6 +58,10 @@ await E('Không nhập doanh thu ngày chưa tới', () => api.call('save_team_r
 await E('Doanh thu phải có số tiền', () => api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 0 }), 'số tiền');
 const tmp = await api.call('save_team_revenue', { book_id: TH, rev_date: today, amount: 999 });
 await api.call('delete_team_revenue', { book_id: TH, id: tmp.id });
+C('Đơn đã giao nhưng chưa thu tiền: chưa tính doanh thu cho nhân viên', (await api.call('att_month', { book_id: TH, month: today.slice(0, 7) })).revenue_parts.sales, 0);
+await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', fund_id: fund, party_id: kh, amount: 1000000, date: today, auto_allocate: true });
+C('Thu một phần: vẫn chưa tính', (await api.call('att_month', { book_id: TH, month: today.slice(0, 7) })).revenue_parts.sales, 0);
+await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', fund_id: fund, party_id: kh, amount: 700000, date: today, auto_allocate: true });
 C('Đặt nhanh tỷ trọng hoa hồng', (await api.call('set_commission_share', { book_id: TH, employee_id: D.id, share: 3 })).share, 3);
 const month = await api.call('att_month', { book_id: TH, month: today.slice(0, 7) });
 const ord = month.orders.find((o) => o.staff === 'nguyễn d ');

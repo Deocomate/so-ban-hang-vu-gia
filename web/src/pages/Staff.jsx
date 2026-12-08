@@ -316,7 +316,7 @@ export function StaffReport() {
         <Btn icon="dl" disabled={!rows} onClick={() => exportXlsx('bao-cao-nhan-vien.xlsx', [{ name: 'Nhân viên', rows, columns: [{ key: 'code', label: 'Mã' }, { key: 'name', label: 'Tên' },
           { key: 'orders', label: 'Số đơn' }, { key: 'revenue', label: 'Doanh số' }, ...(cost ? [{ key: 'gross_profit', label: 'Lãi gộp' }] : [])] }])}>Xuất Excel</Btn></div>
       <ErrorBox error={err} />
-      <Note>Doanh số tính theo hàng đã giao trừ hàng trả lại trong kỳ, cho người bán ghi trên đơn trùng tên hoặc mã nhân viên.</Note>
+      <Note>Doanh số chỉ tính đơn đã giao đủ và khách đã trả đủ tiền, vào ngày thu đủ (hàng giao trước 01/12/2026 tính theo ngày giao), trừ hàng trả lại, cho người bán ghi trên đơn trùng tên hoặc mã nhân viên.</Note>
       <Table rows={rows} empty="Chưa có nhân viên" foot={rows ? { r: money(rows.reduce((s, x) => s + x.revenue, 0)) } : null} columns={[
         { key: 'n', label: 'Nhân viên', render: (x) => <><div className="cell-main">{x.name}</div><div className="cell-sub">{x.code}{!x.active ? ' · đã nghỉ' : ''}</div></> },
         { key: 'o', label: 'Số đơn', align: 'right', render: (x) => x.orders },
