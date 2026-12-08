@@ -33,6 +33,7 @@ import { OrderLedger } from './OrderLedger.jsx';
 const INVOICE_STATUS = [
   { value: 'nhap', label: 'Phiếu tạm', test: (o) => o.status === 'nhap' },
   { value: 'cho_giao', label: 'Chờ giao', test: (o) => o.status === 'xac_nhan' && o.remaining_qty > 0 },
+  { value: 'xong', label: 'Hoàn thành', test: (o) => o.status === 'xac_nhan' && !(o.remaining_qty > 0) },
   { value: 'huy', label: 'Đã hủy', test: (o) => o.status === 'huy' },
 ];
 const PAY_FILTER = {
@@ -294,7 +295,6 @@ const ORDER_STATUS = [
   { value: 'nhap', label: 'Phiếu tạm', test: (o) => o.status === 'nhap' },
   { value: 'xac_nhan', label: 'Đã xác nhận', test: (o) => o.status === 'xac_nhan' && !(o.delivered_qty > 0) && o.remaining_qty > 0 },
   { value: 'dang_giao', label: 'Đang giao hàng', test: (o) => o.status === 'xac_nhan' && o.delivered_qty > 0 && o.remaining_qty > 0 },
-  { value: 'xong', label: 'Hoàn thành', test: (o) => o.status === 'xac_nhan' && !(o.remaining_qty > 0) },
   { value: 'huy', label: 'Đã hủy', test: (o) => o.status === 'huy' },
 ];
 export function SpecialPage() {
