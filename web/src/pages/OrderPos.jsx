@@ -100,7 +100,7 @@ export function OrderPos({ id, copy_id, kind: kind0, customer_id: cust0, quote_i
   const priceBooks = usePriceBooks();
   const customers = useCustomers();
   const employees = useQ('employees', [['active', 'eq', 'true']], 'name', 500);
-  const funds = useFunds(can('thu_chi'));
+  const funds = useFunds(can('thu_tien_khach'));
   const { run, busy } = useAction();
   const searchRef = useRef(null); const rootRef = useRef(null); const lastAdded = useRef(null);
   const fresh = !id && !quote_id && !copy_id;
@@ -514,7 +514,7 @@ export function OrderPos({ id, copy_id, kind: kind0, customer_id: cust0, quote_i
             <b>Khách cần trả</b><b className="r pos-due-amt">{money(total)}</b>
           </div>
 
-          {can('thu_chi') && (
+          {can('thu_tien_khach') && (
             <div className="pos-pay">
               <div className="pos-sum">
                 <span>{isDat ? 'Khách đặt cọc' : 'Khách thanh toán'}</span>

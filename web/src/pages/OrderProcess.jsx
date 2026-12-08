@@ -34,7 +34,7 @@ export function OrderProcess({ id, onClose }) {
   const customers = useCustomers();
   const products = useProducts();
   const priceBooks = usePriceBooks();
-  const canPay = can('thu_chi');
+  const canPay = can('thu_tien_khach');
   const funds = useFunds(canPay);
   const rootRef = useRef(null); const searchRef = useRef(null);
   const d = o.data?.[0];

@@ -138,7 +138,7 @@ export function PaymentForm({ id: editId, kind: kind0 = 'thu_khach', party_id: p
       (x) => `Đã lập ${def.dir === 'thu' ? 'phiếu thu' : def.dir === 'chi' ? 'phiếu chi' : 'phiếu chuyển quỹ'} ${x.code}`);
     if (r) onClose();
   };
-  const kinds = PAY_KINDS.filter((k) => !k.owner || can('owner') || k.value === kind);
+  const kinds = PAY_KINDS.filter((k) => (!k.owner || can('owner') || k.value === kind) && (can('thu_chi') || k.value === 'thu_khach'));
   if (editId && !edit) return <Modal title="Sửa phiếu" onClose={onClose}>{editQ.error ? <ErrorBox error={editQ.error} /> : <Loading />}</Modal>;
   return (
     <Modal title={edit ? `Sửa ${def?.dir === 'thu' ? 'phiếu thu' : def?.dir === 'chi' ? 'phiếu chi' : 'phiếu chuyển quỹ'} ${edit.code}` : def?.dir === 'thu' ? 'Thu tiền' : def?.dir === 'chi' ? 'Chi tiền' : 'Chuyển quỹ'} onClose={onClose} size="lg"

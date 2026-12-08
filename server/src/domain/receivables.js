@@ -168,7 +168,7 @@ export function planReceipt(book, cid, amount0, mode = 'none', manual = []) {
 }
 
 export function preview_receipt(p) {
-  requirePerm(p.book_id, 'thu_chi');
+  requirePerm(p.book_id, 'thu_tien_khach');
   return planReceipt(p.book_id, p.customer_id, p.amount, 'none');
 }
 
@@ -183,7 +183,7 @@ function applyPrepaid(book, uses) {
 // (chia tự động khó theo dõi); muốn trả cho một hóa đơn cụ thể thì thu tiền ngay từ hóa đơn đó.
 export function record_receipt(p) {
   const b = p.book_id;
-  requirePerm(b, 'thu_chi');
+  requirePerm(b, 'thu_tien_khach');
   return once(p, b, 'record_receipt', () => {
     const plan = planReceipt(b, p.customer_id, p.amount, 'none');
     if (!(plan.amount > 0)) fail('Số tiền nhận phải lớn hơn 0');
@@ -199,7 +199,7 @@ export function record_receipt(p) {
 // Lấy tiền khách trả trước còn dư trừ vào các đơn còn nợ, đơn cũ trước
 export function apply_prepaid(p) {
   const b = p.book_id;
-  requirePerm(b, 'thu_chi');
+  requirePerm(b, 'thu_tien_khach');
   return once(p, b, 'apply_prepaid', () => {
     const plan = planReceipt(b, p.customer_id, 0, 'auto');
     if (!plan.prepaid_use.length) fail('Khách không có tiền trả trước còn dư, hoặc không còn đơn nào đang nợ');

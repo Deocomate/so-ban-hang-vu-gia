@@ -51,7 +51,7 @@ function allocTarget(o, deliveryId) {
 // Mỗi giao dịch chỉ ghi một lần: mã giao dịch đã có ở phiếu thu khác (chưa hủy) thì không nhận.
 export function add_order_payment(p) {
   const o = orderFor(p); const b = o.book_id;
-  requirePerm(b, 'thu_chi');
+  requirePerm(b, 'thu_tien_khach');
   if (o.status === 'nhap') fail('Xác nhận đơn trước khi ghi nhận thanh toán');
   const purpose = p.purpose === 'coc' ? 'coc' : p.purpose === 'thanh_toan' ? 'thanh_toan' : fail('Chọn loại tiền: đặt cọc hay thanh toán thêm');
   const offset = rnd(num(p.offset)) || 0;
@@ -88,7 +88,7 @@ export function add_order_payment(p) {
 // Khách có nhiều đơn: chỉ phần phân bổ cho đơn này được tính cho đơn; phần còn lại của phiếu vẫn chưa phân bổ.
 export function allocate_receipt(p) {
   const o = orderFor(p);
-  requirePerm(o.book_id, 'thu_chi');
+  requirePerm(o.book_id, 'thu_tien_khach');
   if (o.status === 'nhap') fail('Xác nhận đơn trước khi ghi nhận thanh toán');
   const alloc = allocTarget(o, p.delivery_id);
   return once(p, o.book_id, 'allocate_receipt', () => allocateReceipt(o, nz(p.payment_id) || fail('Chưa chọn phiếu thu'), p.amount,

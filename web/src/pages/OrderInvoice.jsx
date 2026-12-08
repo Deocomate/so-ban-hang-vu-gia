@@ -36,7 +36,7 @@ export function OrderInvoiceDetail({ id, onClose }) {
         <Btn icon="order" onClick={openOrder}>Mở đơn {inv.order_code}</Btn>
         {canSell && <ConfirmBtn icon="trash" busy={busy} onConfirm={async () => { if (await run('cancel_delivery', { id }, `Đã hủy hóa đơn ${inv.code} — hàng đã nhập lại kho`)) onClose(); }}>Hủy hóa đơn</ConfirmBtn>}
         <span className="grow" />
-        {can('thu_chi') && live && inv.debt > 0 && <Btn kind="soft" icon="in" onClick={() => open('payment', { kind: 'thu_khach', party_id: inv.customer_id,
+        {can('thu_tien_khach') && live && inv.debt > 0 && <Btn kind="soft" icon="in" onClick={() => open('payment', { kind: 'thu_khach', party_id: inv.customer_id,
           alloc: { doc_type: 'hoa_don', doc_id: id, code: inv.code, amount: inv.debt } })}>Thu tiền</Btn>}
         <Btn kind="primary" icon="print" onClick={() => open('doc', { kind: 'delivery', id, type: 'hoa_don' })}>In / xuất chứng từ</Btn>
       </>}>

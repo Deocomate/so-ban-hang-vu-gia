@@ -345,7 +345,7 @@ function Shell() {
   const quick = [
     can('ban_hang') && { label: 'Tạo đơn bán', icon: 'cart', kind: 'primary', on: () => open('order-form', {}) },
     can('nhap_hang') && { label: 'Nhập hàng', icon: 'truck', on: () => open('po-form', { mode: 'nhap' }) },
-    can('thu_chi') && { label: 'Thu tiền', icon: 'in', on: () => open('payment', { kind: 'thu_khach' }) },
+    can('thu_tien_khach') && { label: 'Thu tiền', icon: 'in', on: () => open('payment', { kind: 'thu_khach' }) },
     can('thu_chi') && { label: 'Chi tiền', icon: 'out', on: () => open('payment', { kind: 'tra_ncc' }) },
   ].filter(Boolean);
   const link = (l) => {

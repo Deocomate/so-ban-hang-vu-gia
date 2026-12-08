@@ -194,8 +194,8 @@ function SupplierDetail({ type, id, onClose }) {
         {can(isKh ? 'sua_khach_hang' : 'danh_muc') && <Btn icon="edit" onClick={() => open('party', { type, id })}>Sửa thông tin</Btn>}
         <span className="grow" />
         {isKh && can('ban_hang') && <Btn icon="cart" onClick={() => open('order-form', { customer_id: id })}>Tạo đơn</Btn>}
-        {can('thu_chi') && (isKh
-          ? <><Btn kind="soft" icon="in" onClick={() => open('payment', { kind: 'thu_khach', party_id: id })}>Thu tiền</Btn>{c.prepaid > 0 && <Btn icon="out" onClick={() => open('payment', { kind: 'hoan_khach', party_id: id })}>Hoàn tiền</Btn>}</>
+        {(isKh ? can('thu_tien_khach') : can('thu_chi')) && (isKh
+          ? <><Btn kind="soft" icon="in" onClick={() => open('payment', { kind: 'thu_khach', party_id: id })}>Thu tiền</Btn>{c.prepaid > 0 && can('thu_chi') && <Btn icon="out" onClick={() => open('payment', { kind: 'hoan_khach', party_id: id })}>Hoàn tiền</Btn>}</>
           : <Btn kind="soft" icon="out" onClick={() => open('payment', { kind: 'tra_ncc', party_id: id })}>Trả tiền</Btn>)}
       </>}>
       <div className="kpis">

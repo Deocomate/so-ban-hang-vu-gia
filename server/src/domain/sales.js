@@ -285,7 +285,7 @@ export function save_sales_order(p) {
     let dep = null, dlv = null;
     const depAmt = num(p.deposit?.amount) ?? 0;
     if (depAmt > 0) {
-      requirePerm(b, 'thu_chi');
+      requirePerm(b, 'thu_tien_khach');
       dep = doPayment(b, { kind: 'thu_khach', date: d, fund_id: p.deposit.fund_id, party_id: cust.id, amount: depAmt, fee: p.deposit.fee,
         method: p.deposit.method, note: (deliverNow ? 'Thu tiền đơn ' : 'Đặt cọc đơn ') + o.code,
         allocations: [{ doc_type: 'don_ban', doc_id: o.id, amount: depAmt }] });

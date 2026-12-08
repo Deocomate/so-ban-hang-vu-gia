@@ -387,7 +387,8 @@ function HeaderEditor({ type, prof, info, setEdit }) {
 // Biên bản đối chiếu của một đơn: phiếu thu của khách còn phần chưa phân bổ (phiếu chỉ gắn với khách) đến hết ngày chốt.
 // Chọn phiếu và số tiền để phân bổ vào đơn — lưu vào chính phiếu thu đó; biên bản chỉ tính phần đã phân bổ cho đơn này.
 function ReceiptAlloc({ order, cutoff, canPay, onDone }) {
-  const open = useOpenReceipts(order.customer_id, canPay);
+  const { can } = useApp();
+  const open = useOpenReceipts(order.customer_id, canPay && can('xem_thu_chi'));
   const list = open.filter((p) => !cutoff || p.pay_date <= cutoff);
   const later = open.length - list.length;
   const { run, busy } = useAction();
@@ -633,7 +634,7 @@ export function DocDialog({ kind, id, keys, type: type0, pay, page, onClose }) {
               {type === 'hoa_don' && <div className="muted small">Nợ cũ tự tính = công nợ hiện tại của khách trừ phần của đơn này. Tổng số hộp tự tính từ quy cách đóng gói của sản phẩm (hộp lẻ tính 1 hộp).</div>}
             </SideGroup>}
             {ready && type === 'doi_chieu_tt' && data.payBase && data.o && <ReceiptAlloc order={data.o} cutoff={String(info.date_doi_chieu_tt || '').slice(0, 10)}
-              canPay={can('thu_chi')} onDone={() => setReload((x) => x + 1)} />}
+              canPay={can('thu_tien_khach')} onDone={() => setReload((x) => x + 1)} />}
             {ready && <SideGroup title="Mẫu in & khổ giấy" badge={opts.orient || opts.scale !== 1 ? 'đã chỉnh' : null}>
               {(tpls.length > 1 || can('owner')) && (
                 <Field label="Mẫu in">

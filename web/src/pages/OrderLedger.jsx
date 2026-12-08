@@ -19,7 +19,7 @@ export function OrderLedger({ order: d, pays }) {
   const { run, busy } = useAction();
   const [form, setForm] = useState(null); // 'pay' | 'can_tru_coc' | 'quyet_toan'
   const [cutoff, setCutoff] = useState(todayVN());
-  const canPay = can('thu_chi') && d.status !== 'huy' && d.status !== 'nhap';
+  const canPay = can('thu_tien_khach') && d.status !== 'huy' && d.status !== 'nhap';
   const rows = useMemo(() => receipts(pays).map((r) => ({ ...r, key: `${r.payment_id}|${r.purpose}` })), [pays]);
   const st = useMemo(() => (progress ? progressStatement({ ratio: payRatio(d), invoices: invs.data || [], pays: pays || [], adjustments: adjs.data || [], cutoff }) : null),
     [progress, d.pay_ratio, invs.data, pays, adjs.data, cutoff]);
@@ -37,7 +37,7 @@ export function OrderLedger({ order: d, pays }) {
     <>
       <Section title="Sổ công nợ của đơn" actions={canPay && <div className="row gap-s">
         <Btn small kind="primary" icon="plus" onClick={() => setForm('pay')}>Thêm đợt thanh toán</Btn>
-        {progress && <Btn small onClick={() => setForm('can_tru_coc')}>Cấn trừ tiền cọc</Btn>}
+        {progress && can('thu_chi') && <Btn small onClick={() => setForm('can_tru_coc')}>Cấn trừ tiền cọc</Btn>}
         {progress && <Btn small onClick={() => setForm('quyet_toan')}>Lập đợt quyết toán</Btn>}
       </div>}>
         <div className="small muted">{payTermLabel(d)}</div>
@@ -72,7 +72,7 @@ export function OrderLedger({ order: d, pays }) {
             {(adjs.data || []).length > 0 && <Table dense rows={adjs.data} columns={[
               { key: 'k', label: 'Cấn trừ cọc / quyết toán', render: (a) => <><b>{a.kind_label}</b><div className="cell-sub">{dmy(a.adj_date)}{a.note ? ` · ${a.note}` : ''}{a.adj_date > cutoff ? ' · sau ngày đang xem' : ''}</div></> },
               { key: 'a', label: 'Số tiền', align: 'right', render: (a) => money(a.amount) },
-              ...(canPay ? [{ key: 'x', label: '', render: (a) => <ConfirmBtn small busy={busy} onConfirm={() => delAdj(a)}>Xóa</ConfirmBtn> }] : []),
+              ...(canPay && can('thu_chi') ? [{ key: 'x', label: '', render: (a) => <ConfirmBtn small busy={busy} onConfirm={() => delAdj(a)}>Xóa</ConfirmBtn> }] : []),
             ]} />}
           </>
         ) : (
@@ -103,7 +103,9 @@ function PaymentForm({ order: d, invoices, depositLeft, onDone }) {
   const funds = useFunds();
   const { run, busy } = useAction();
   const progress = isProgress(d);
-  const open = useOpenReceipts(d.customer_id);
+  const { can } = useApp();
+  // Người chỉ được thu tiền khách không xem được danh sách phiếu thu của sổ
+  const open = useOpenReceipts(d.customer_id, can('xem_thu_chi'));
   const [f, setF] = useState({ purpose: d.delivery_count === 0 && !(d.paid_net > 0) ? 'coc' : 'thanh_toan', payment_id: '', date: todayVN(), amount: null, offset: null,
     ref_no: '', note: '', delivery_id: '', fund_id: readFund() });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));

@@ -39,7 +39,7 @@ export function CustomerDetail({ id, onClose }) {
   const nPay = L ? L.rows.filter((r) => r.type === 'thu').length : 0;
   const x = c.extra || {};
   const priceName = (settings.price_names || [])[c.price_tier - 1];
-  const payBtn = can('thu_chi') && <Btn kind="primary" icon="in" onClick={() => open('receipt', { customer_id: id, round: nPay + 1 })}>Thanh toán</Btn>;
+  const payBtn = can('thu_tien_khach') && <Btn kind="primary" icon="in" onClick={() => open('receipt', { customer_id: id, round: nPay + 1 })}>Thanh toán</Btn>;
   const orderBtn = can('ban_hang') && <Btn icon="cart" onClick={() => open('order-form', { customer_id: id })}>Tạo đơn</Btn>;
   const footer = tab === 'info' ? <>{orderBtn}<span className="grow" />{can('sua_khach_hang') && <Btn kind="primary" icon="edit" onClick={() => open('party', { type: 'kh', id })}>Cập nhật</Btn>}</>
     : tab === 'orders' ? <>{orderBtn}<span className="grow" />{payBtn}</>

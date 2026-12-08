@@ -154,7 +154,7 @@ function withFx(b, p) {
 
 export function create_payment(p) {
   const b = p.book_id;
-  requirePerm(b, 'thu_chi');
+  requirePerm(b, p.kind === 'thu_khach' ? 'thu_tien_khach' : 'thu_chi');
   if (['gop_von', 'rut_von', 'chuyen_quy'].includes(p.kind)) requirePerm(b, 'owner');
   return once(p, b, 'create_payment', () => { checkTxnDate(b, 'thu_chi', asDate(p.date) || today()); return doPayment(b, withFx(b, p)); });
 }

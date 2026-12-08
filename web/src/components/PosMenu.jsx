@@ -33,7 +33,7 @@ export function PosMenu({ screen = 'sale', onClose, onImport, keys = [] }) {
   ] : [
     can('ban_hang') && { key: 'dat-hang', icon: 'bag', label: 'Xử lý đặt hàng', on: run(() => open('pos-pick-order', { mode: 'process' })) },
     can('ban_hang') && { key: 'tra-hang', icon: 'return', label: 'Chọn hóa đơn trả hàng', on: run(() => open('pos-pick-order', { mode: 'return' })) },
-    can('thu_chi') && { key: 'phieu-thu', icon: 'contract', label: 'Lập phiếu thu', on: run(() => open('payment', { kind: 'thu_khach' })) },
+    can('thu_tien_khach') && { key: 'phieu-thu', icon: 'contract', label: 'Lập phiếu thu', on: run(() => open('payment', { kind: 'thu_khach' })) },
   ];
   if (onImport) tasks.push({ key: 'import', icon: 'file-in', label: 'Import file', on: run(() => fileRef.current?.click()) });
   const item = (x) => x && (

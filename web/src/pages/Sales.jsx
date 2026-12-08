@@ -77,7 +77,7 @@ export function SalesPage() {
     { key: 'due', label: 'Còn nợ', align: 'right', render: (o) => (o.receivable > 0 ? <span className={o.overdue_days > 0 ? 'bad strong' : 'strong'}>{money(o.receivable)}</span> : o.prepaid > 0 ? <span className="muted small">cọc {money(o.prepaid)}</span> : '') },
     { key: 'ps', label: 'Thanh toán', render: (o) => {
       const pill = <StatusPill map={PAYMENT} value={o.payment_status} />;
-      const editable = can('thu_chi') && o.status !== 'nhap' && (o.status !== 'huy' || o.payment_status === 'thua_tien');
+      const editable = can(o.payment_status === 'thua_tien' ? 'thu_chi' : 'thu_tien_khach') && o.status !== 'nhap' && (o.status !== 'huy' || o.payment_status === 'thua_tien');
       return editable ? <HoverCard label={`Thanh toán đơn ${o.code}`} trigger={pill}>{({ close }) => <QuickPayment order={o} close={close} />}</HoverCard> : pill;
     } },
   ];
@@ -198,7 +198,7 @@ async function collectAfterDelivery(rpc, order, { date, fund, code }) {
 function QuickDelivery({ order: o, close }) {
   const { open, can, rpc, toast, refresh, bookId } = useApp();
   const { run, busy } = useAction();
-  const canCollect = can('thu_chi');
+  const canCollect = can('thu_tien_khach');
   const funds = useFunds(canCollect);
   const [collect, setCollect] = useState(false);
   const [fund, setFund] = useState(readFund);
@@ -458,7 +458,7 @@ export function OrderDetail({ id, onClose }) {
           : canSell && d.status !== 'huy' && d.status !== 'nhap' && <Btn icon="receipt" onClick={() => open('contract-writer', { order_id: id })}>Soạn hợp đồng</Btn>}
         <span className="grow" />
         {canSell && d.status === 'nhap' && <Btn kind="soft" busy={busy} onClick={() => run('confirm_sales_order', { id }, (r) => (r.warnings?.length ? 'Đã xác nhận. Lưu ý: ' + r.warnings.join('; ') : 'Đã xác nhận đơn – hàng đã được giữ'))}>Xác nhận đơn</Btn>}
-        {can('thu_chi') && d.status !== 'nhap' && (d.remaining_to_pay > 0 || d.payment_status === 'thua_tien') && (
+        {can(payKind === 'thu_khach' ? 'thu_tien_khach' : 'thu_chi') && d.status !== 'nhap' && (d.remaining_to_pay > 0 || d.payment_status === 'thua_tien') && (
           <Btn kind="soft" icon={payKind === 'thu_khach' ? 'in' : 'out'} onClick={() => open('payment', { kind: payKind, party_id: d.customer_id,
             alloc: { doc_type: 'don_ban', doc_id: d.id, code: d.code, amount: payKind === 'thu_khach' ? d.remaining_to_pay : d.paid_net - d.delivered_value } })}>
             {payKind === 'thu_khach' ? (d.delivered_value === 0 ? 'Nhận cọc / thu tiền' : 'Thu tiền') : 'Hoàn tiền cho khách'}</Btn>
@@ -672,7 +672,7 @@ export function DeliverDialog({ order, onClose }) {
   const { can, settings, book, open, rpc, toast, refresh } = useApp();
   const lines = useQ('sales_order_lines', [['order_id', 'eq', order.id]], 'line_no');
   const products = useProducts();
-  const funds = useFunds(can('thu_chi'));
+  const funds = useFunds(can('thu_tien_khach'));
   const { run, busy } = useAction();
   const [qtys, setQtys] = useState({});
   const [date, setDate] = useState(todayVN());
@@ -731,7 +731,7 @@ export function DeliverDialog({ order, onClose }) {
           : <Input value={tracking} onChange={(v) => setTracking(v.toUpperCase())} placeholder={`Mã vận đơn ${carrierInfo(cr).short}…`} style={{ maxWidth: 220 }} />}
           <NumInput value={cod} onChange={setCod} placeholder="COD: tự tính = khách còn nợ" style={{ maxWidth: 230 }} aria-label="Tiền thu hộ COD" /></>}</div>
       {viaSpx && <div className="muted small">{ownCr ? 'Đơn vị khác không có mã vận đơn: chọn lái xe chở hàng, chưa có thì bấm + để thêm nhanh. ' : ''}COD để trống = số khách còn nợ sau lần giao này; nhập 0 nếu khách đã chuyển khoản. Tiền COD được theo dõi ở mục Vận chuyển cho tới khi hãng chuyển về tài khoản.</div>}
-      {can('thu_chi') && !viaSpx && <div className="row gap"><Check checked={collect} onChange={setCollect}>Thu luôn số khách còn nợ sau lần giao này</Check>
+      {can('thu_tien_khach') && !viaSpx && <div className="row gap"><Check checked={collect} onChange={setCollect}>Thu luôn số khách còn nợ sau lần giao này</Check>
         {collect && <Select value={fund} onChange={setFund} options={(funds.data || []).map((x) => ({ value: x.id, label: x.name }))} style={{ maxWidth: 220 }} />}</div>}
       {settings.allow_oversell && <div className="muted small">Sổ đang cho bán khi tồn không đủ: giao vượt thì tồn kho thành số âm.</div>}
     </Modal>

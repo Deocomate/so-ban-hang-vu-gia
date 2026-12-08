@@ -79,4 +79,14 @@ await E('Không sửa được hàng cũ', () => api.call('save_product', { book
 await E('Không xóa được hàng', () => api.call('delete_product', { id: moi.id }), 'Sửa hàng hóa');
 api.as(admin);
 
+G('Thu tiền khách (không chi, không xem sổ quỹ)');
+const thu = await api.user('thu@gomsu.vn');
+await api.call('admin_save_user', { id: thu, books: { [TH]: { access: 'staff', perms: { ban_hang: true, thu_tien_khach: true } } } });
+const quy = (await api.q('funds', TH))[0].id;
+api.as(thu);
+C('Lập được phiếu thu khách', !!(await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'thu_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 50000 })).id, true);
+await E('Không lập được phiếu chi', () => api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'hoan_khach', date: TODAY(), fund_id: quy, party_id: kh, amount: 1000 }), 'thu chi');
+await E('Không xem được sổ quỹ', () => api.q('payments', TH), 'thu chi');
+api.as(admin);
+
 finish('Phân quyền');
