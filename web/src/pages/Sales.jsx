@@ -33,7 +33,6 @@ import { OrderLedger } from './OrderLedger.jsx';
 const INVOICE_STATUS = [
   { value: 'nhap', label: 'Phiếu tạm', test: (o) => o.status === 'nhap' },
   { value: 'cho_giao', label: 'Chờ giao', test: (o) => o.status === 'xac_nhan' && o.remaining_qty > 0 },
-  { value: 'xong', label: 'Hoàn thành', test: (o) => o.status === 'xac_nhan' && !(o.remaining_qty > 0) },
   { value: 'huy', label: 'Đã hủy', test: (o) => o.status === 'huy' },
 ];
 const PAY_FILTER = {
@@ -297,7 +296,9 @@ const ORDER_STATUS = [
 ];
 export function SpecialPage() {
   const { open, can } = useApp();
-  const { data, error } = useQ('sales_orders', [['kind', 'eq', 'dat_hang']], 'created_at desc', 3000);
+  const q = useQ('sales_orders', [['kind', 'eq', 'dat_hang']], 'created_at desc', 3000);
+  // Đơn đã lập hóa đơn đủ hết hàng (hoàn thành) không hiện ở mục Đặt hàng nữa; xem ở Hóa đơn
+  const data = useMemo(() => q.data?.filter((o) => !(o.status === 'xac_nhan' && !(o.remaining_qty > 0))), [q.data]); const { error } = q;
   const [view, setView] = useState('list');
   const [showDone, setShowDone] = useState(false);
   const time = useTimeFilter('month');
@@ -347,13 +348,13 @@ export function SpecialPage() {
     { id: 'Hàng về – chờ giao', title: 'Hàng về – chờ giao' },
     { id: 'Giao một phần', title: 'Giao một phần' },
     { id: 'Đã giao đủ – chờ thu tiền', title: 'Đã giao – chờ thu tiền' },
-    ...(showDone ? [{ id: 'Hoàn tất', title: 'Hoàn tất' }, { id: 'Đã hủy', title: 'Đã hủy' }] : []),
+    ...(showDone ? [{ id: 'Đã hủy', title: 'Đã hủy' }] : []),
   ];
   return (
     <>
       <div className="page-head">
         <div className="grow"><h1 className="page-title">Đặt hàng</h1></div>
-        <Check checked={showDone} onChange={setShowDone}>Hiện đơn đã xong / đã hủy</Check>
+        <Check checked={showDone} onChange={setShowDone}>Hiện đơn đã hủy</Check>
         {viewSwitch}{createBtn}
       </div>
       <ErrorBox error={error} />
