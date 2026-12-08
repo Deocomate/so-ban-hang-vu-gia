@@ -15,7 +15,7 @@ import * as auth from './lib/auth.js';
 import { flushMailSoon } from './lib/mail.js';
 import { PERM_GROUPS } from './lib/labels.js';
 import { sepayWebhook, trackingWebhook } from './services/webhooks.js';
-import { messengerVerifyHook, messengerWebhook } from './services/messenger.js';
+import { messengerVerifyHook, messengerWebhook, flushMessengerSoon } from './services/messenger.js';
 import { flushPushSoon } from './services/push.js';
 import { backupNow } from './services/scheduler.js';
 
@@ -23,7 +23,7 @@ const MAX_BODY = 25 * 1024 * 1024;   // tệp 15 MB gửi dạng base64 (~20 MB)
 const READ_ONLY = new Set(['q', 'my_books', 'rpt_overview', 'rpt_drill', 'rpt_monthly', 'rpt_products', 'rpt_groups', 'rpt_stock', 'rpt_expenses',
   'my_notifications', 'get_doc_info', 'carrier_webhook_log', 'export_book',
   'customer_files', 'get_customer_file', 'vat_invoice_todo', 'detach_preview', 'data_archives', 'data_archive_get',
-  'altar_load', 'altar_image', 'altar_export', 'altar_quotes', 'altar_wholesale_pdf', 'messenger_settings']);
+  'altar_load', 'altar_image', 'altar_export', 'altar_quotes', 'altar_wholesale_pdf', 'messenger_settings', 'fb_leads', 'fb_lead', 'fb_scripts']);
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -108,7 +108,7 @@ async function route(req, res) {
     ctx.ip = ip;
     try {
       const result = callRpc(u.id, fn, body);
-      if (!READ_ONLY.has(fn)) { flushPushSoon(); flushMailSoon(); }
+      if (!READ_ONLY.has(fn)) { flushPushSoon(); flushMailSoon(); flushMessengerSoon(); }
       return send(res, 200, result);
     } finally { ctx.ip = null; }
   }

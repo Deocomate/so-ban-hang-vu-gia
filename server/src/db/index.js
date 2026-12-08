@@ -204,6 +204,16 @@ function widenDocInfo(db) {
   })();
 }
 
+// Kết nối Messenger lúc đầu chỉ có chế độ tắt / thử; thêm chế độ bật (tự gửi kịch bản quảng cáo)
+function widenMessengerMode(db) {
+  const t = db.prepare(`select sql from sqlite_master where type = 'table' and name = 'messenger_pages'`).get();
+  if (t.sql.includes("'bat'")) return;
+  db.transaction(() => {
+    db.exec(t.sql.replace('messenger_pages', 'messenger_pages_new').replace("('tat','thu')", "('tat','thu','bat')"));
+    db.exec(`insert into messenger_pages_new select * from messenger_pages; drop table messenger_pages; alter table messenger_pages_new rename to messenger_pages;`);
+  })();
+}
+
 // Chấm công cũ chưa nhận trạng thái "nửa ngày"; dựng lại bảng (không bảng nào trỏ tới chấm công)
 function widenTimesheetStatus(db) {
   const t = db.prepare(`select sql from sqlite_master where type = 'table' and name = 'timesheets'`).get();
@@ -305,6 +315,7 @@ function migrate(db, from) {
   widenDocInfo(db);
   widenAdjReason(db);
   widenTimesheetStatus(db);
+  widenMessengerMode(db);
   relaxSupplierReturns(db);
   if (from > 0 && from < 9) splitPurchaseModes(db);
   if (from === 1) addFourthPriceName(db);

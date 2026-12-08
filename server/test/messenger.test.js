@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 Object.assign(process.env, { NODE_ENV: 'test', JWT_SECRET: 'test-secret', DATA_DIR: path.join(os.tmpdir(), 'gomsu-messenger-test') });
 const { freshDb, makeApi, suite, finish } = await import('./harness.js');
 const { createServer } = await import('../src/http.js');
-const { repliesSettled } = await import('../src/services/messenger.js');
+const { repliesSettled, flushMessengerSoon } = await import('../src/services/messenger.js');
 
 const { G, C, E } = suite();
 freshDb();
@@ -91,5 +91,105 @@ const raw = JSON.stringify({ object: 'page', entry: [{ id: '999', messaging: [] 
 const st = (await realFetch(base, { method: 'POST', headers: { 'X-Hub-Signature-256': sign(raw) }, body: raw })).status;
 C('Page lạ: nhận 200, không thuộc sổ nào', st, 200);
 C('Sổ khác không thấy tin của sổ Vũ Gia', (await api.as(owner).call('messenger_settings', { book_id: TH })).events.length, 0);
+
+G('Kịch bản quảng cáo');
+const AD = '120000000001';
+await api.as(owner).call('import_products', { book_id: VG, rows: [
+  { sku: 'LB01', name: 'Lộc bình lam vẽ vàng H57', category: 'Lộc bình', size: 'H57', color: 'Lam vẽ vàng 24k', unit: 'Cặp', price1: 5500000 },
+  { sku: 'BH18', name: 'Bát hương rồng Ø18', category: 'Bát hương', color: 'Men lam', unit: 'Cái', price1: 550000 }] });
+await api.sql(`update products set images = ? where book_id = ? and sku = 'LB01'`, [JSON.stringify(['data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==']), VG]);
+const script = (x = {}) => ({ book_id: VG, ad_id: AD, name: 'Bộ lộc bình lam vàng', greeting: 'Dạ em chào anh/chị ạ. Mẫu anh/chị đang xem đây ạ:',
+  products: ['LB01', 'bh18'], replies: [{ q: 'Giá bao nhiêu ạ?', a: 'Dạ giá đã gồm đóng gói chống vỡ ạ.' }, { q: 'Giao hàng thế nào?', a: 'Dạ bên em giao toàn quốc ạ.' }], ...x });
+await E('Nhân viên không sửa được kịch bản', () => api.as(sale).call('fb_script_save', script()), 'Quản lý sổ');
+await E('Mã quảng cáo phải là số', () => api.as(owner).call('fb_script_save', script({ ad_id: 'abc' })), 'chữ số');
+await E('Nút câu hỏi tối đa 20 ký tự', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Câu hỏi này dài quá hai mươi ký tự', a: 'x' }] })), '20 ký tự');
+await E('Mã hàng phải có trong sổ', () => api.as(owner).call('fb_script_save', script({ products: ['KHONG_CO'] })), 'KHONG_CO');
+let sc = await api.as(owner).call('fb_script_save', script());
+const S1 = sc.scripts[0];
+C('Lưu kịch bản: mã hàng theo đúng Hàng hóa', [sc.scripts.length, S1.products, S1.replies.length, S1.active], [1, ['LB01', 'BH18'], 2, true]);
+C('Nhân viên xem được kịch bản, không sửa', (await api.as(sale).call('fb_scripts', { book_id: VG })).can_edit, false);
+await E('Một quảng cáo chỉ một kịch bản', () => api.as(owner).call('fb_script_save', script({ name: 'Trùng' })), 'đã có kịch bản');
+
+// Meta giả: phân loại theo đường dẫn
+const uploads = []; const profiles = [];
+globalThis.fetch = async (url, opts) => {
+  const u = String(url);
+  if (!u.startsWith('https://graph.facebook.com/')) return realFetch(url, opts);
+  const ok = (b) => new Response(JSON.stringify(b), { status: 200 });
+  if ((opts.method || 'GET') === 'GET') { profiles.push(u); return ok({ name: 'Nguyễn Văn An', id: '1' }); }
+  if (u.endsWith('/me/message_attachments')) { uploads.push(opts.body.get('message')); return ok({ attachment_id: `att-${uploads.length}` }); }
+  sent.push({ url: u, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
+  return graphFails ? new Response(JSON.stringify({ error: { code: 10, message: 'Không có quyền' } }), { status: 400 }) : ok({ message_id: 'm' });
+};
+const adMsg = (sender, text = 'Tôi muốn biết thêm', ad = AD) => msg(sender, text, { referral: { source: 'ADS', type: 'OPEN_THREAD', ad_id: ad, ads_context_data: { ad_title: 'Bộ đồ thờ men lam' } } });
+const sentTo = (id) => sent.filter((x) => x.body.recipient.id === id).map((x) => x.body.message);
+
+await hook(adMsg('333'));
+C('Chế độ tắt: khách bấm quảng cáo chỉ được ghi nhận, không gửi kịch bản', sentTo('333').length, 0);
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'bat' });
+await api.sql(`update fb_leads set script_sent_at = null, script_ad_id = null`);
+await hook(adMsg('333', 'Cho em hỏi mẫu này'));
+let out = sentTo('333');
+C('Bật: gửi lời chào → ảnh → thông tin từng hàng → lời kết kèm câu hỏi gợi ý',
+  out.map((m) => (m.attachment ? 'anh' : m.quick_replies ? 'ket' : m.text === script().greeting ? 'chao' : 'tt')), ['chao', 'anh', 'tt', 'tt', 'ket']);
+C('Thông tin lấy từ Hàng hóa, có giá', out[2].text, 'Lộc bình lam vẽ vàng H57\nKích thước: H57\nMen: Lam vẽ vàng 24k\nGiá: 5.500.000đ / Cặp');
+C('Ảnh tải lên Meta một lần, gửi bằng mã ảnh', [uploads.length, out[1].attachment.payload.attachment_id], [1, 'att-1']);
+C('Mọi tin sổ gửi gắn metadata riêng', out.every((m) => m.metadata === 'so-ban-hang'), true);
+C('Nút câu hỏi trỏ về đúng kịch bản', out[4].quick_replies.map((q) => [q.title, q.payload]), [['Giá bao nhiêu ạ?', `faq:${S1.id}:0`], ['Giao hàng thế nào?', `faq:${S1.id}:1`]]);
+let leads = await api.as(sale).call('fb_leads', { book_id: VG });
+let L = leads.rows.find((l) => l.psid === '333');
+C('Khách Messenger: đến từ quảng cáo, tên đọc từ Meta, chưa tư vấn', [L.ad_id, L.ad_title, L.name, L.status, L.script_name, L.in_count], [AD, 'Bộ đồ thờ men lam', 'Nguyễn Văn An', 'moi', 'Bộ lộc bình lam vàng', 2]);
+await hook(adMsg('333', 'Còn hàng không ạ'));
+C('Cùng quảng cáo trong ngày: không gửi lại kịch bản', sentTo('333').length, 5);
+await hook(adMsg('444'));
+C('Khách khác: dùng lại ảnh đã tải, không tải lại', [sentTo('444').length, uploads.length], [5, 1]);
+await hook(msg('333', 'Giá bao nhiêu ạ?', { quick_reply: { payload: `faq:${S1.id}:0` } }));
+out = sentTo('333');
+C('Khách bấm câu hỏi gợi ý: gửi câu trả lời, giữ các nút', [out.length, out[5].text, out[5].quick_replies.length], [6, 'Dạ giá đã gồm đóng gói chống vỡ ạ.', 2]);
+await hook(msg('333', 'sđt em 0912 345 678 nhé'));
+C('SĐT trong tin khách: tự điền', (await api.as(sale).call('fb_lead', { book_id: VG, id: L.id })).phone, '0912345678');
+await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: '333' }, message: { is_echo: true, metadata: 'so-ban-hang', text: 'tin tự động' } }] }] });
+C('Tin sổ tự gửi không tính là tư vấn', (await api.as(sale).call('fb_lead', { book_id: VG, id: L.id })).status, 'moi');
+await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: '333' }, message: { is_echo: true, app_id: 263902037430900, text: 'Dạ em gửi chị báo giá ạ' } }] }] });
+L = await api.as(sale).call('fb_lead', { book_id: VG, id: L.id });
+C('Nhân viên trả lời trong hộp thư Meta: tự chuyển đã tư vấn', [L.status, !!L.last_out_at], ['da_tu_van', true]);
+C('Xem lại tin nhắn của khách theo thứ tự', L.messages.filter((m) => m.kind === 'tin_khach').map((m) => m.text).slice(-2), ['Giá bao nhiêu ạ?', 'sđt em 0912 345 678 nhé']);
+
+G('Lọc, cập nhật khách');
+await E('Trạng thái lạ bị chặn', () => api.as(sale).call('fb_lead_update', { book_id: VG, id: L.id, status: 'xyz' }), 'không hợp lệ');
+await api.as(sale).call('fb_lead_update', { book_id: VG, id: L.id, status: 'tiem_nang', note: 'Ban thờ 2m16' });
+leads = await api.as(sale).call('fb_leads', { book_id: VG, status: 'tiem_nang' });
+C('Lọc theo trạng thái, đếm từng trạng thái', [leads.rows.map((l) => l.psid), leads.counts.tiem_nang, leads.counts.moi], [['333'], 1, leads.counts.moi]);
+C('Tìm không dấu theo tên', (await api.as(sale).call('fb_leads', { book_id: VG, q: 'nguyen van an' })).rows.length >= 1, true);
+C('Lọc theo quảng cáo', (await api.as(sale).call('fb_leads', { book_id: VG, ad_id: AD })).rows.map((l) => l.psid).sort(), ['333', '444']);
+C('Danh sách quảng cáo có số khách', leads.ads.find((a) => a.ad_id === AD)?.n, 2);
+const made = await api.as(owner).call('fb_lead_to_customer', { book_id: VG, id: L.id });
+const cust = (await api.sql(`select name, phone, stage from customers where id = ?`, [made.customer_id]))[0];
+C('Tạo khách hàng trong sổ từ khách Messenger', cust, { name: 'Nguyễn Văn An', phone: '0912345678', stage: 'tu_van' });
+C('Khách Messenger gắn với khách hàng', made.customer_code != null, true);
+
+G('Gửi tay, thử, lỗi');
+const sentBefore = sentTo('333').length;
+await api.as(sale).call('fb_lead_send_script', { book_id: VG, id: L.id });
+flushMessengerSoon();   // máy chủ thật: http.js đẩy hàng đợi sau mỗi lần ghi
+await repliesSettled();
+C('Nhân viên gửi lại kịch bản cho khách', sentTo('333').length - sentBefore, 5);
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'thu' });
+await hook(msg('555', `#thu ${AD}`));
+C('Chế độ thử: "<từ khóa> <mã quảng cáo>" chạy thử kịch bản', sentTo('555').length, 5);
+await hook(adMsg('666'));
+C('Chế độ thử: khách thật bấm quảng cáo không nhận kịch bản', sentTo('666').length, 0);
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'bat' });
+graphFails = true;
+await hook(adMsg('777'));
+graphFails = false;
+const L7 = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.find((l) => l.psid === '777');
+const ev7 = (await api.as(sale).call('fb_lead', { book_id: VG, id: L7.id })).messages.find((m) => m.kind === 'tin_khach');
+C('Meta báo lỗi khi gửi kịch bản: ghi lỗi, cho gửi lại lần sau', [ev7.result, L7.script_sent_at], ['loi', null]);
+await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: '888' }, recipient: { id: PAGE }, referral: { source: 'ADS', type: 'OPEN_THREAD', ad_id: AD } }] }] });
+C('Khách cũ bấm lại quảng cáo (chưa nhắn gì): vẫn gửi kịch bản', sentTo('888').length, 5);
+await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, active: false });
+await hook(adMsg('999'));
+C('Kịch bản đang tắt: không gửi', sentTo('999').length, 0);
 
 finish('Messenger');

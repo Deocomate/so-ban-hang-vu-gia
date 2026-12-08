@@ -1772,3 +1772,13 @@ body { font-size: 13px; line-height: 1.45; }
 .app-bleed .page { padding: 0; max-width: none; gap: 0; }
 .altar-frame { display: block; width: 100%; border: 0; background: var(--bg); }
 @media (max-width: 860px) { .app-bleed .page { padding: 0; } .app-bleed .bottom-nav { display: none; } }
+/* Khách Messenger: dòng tin nhắn và xem trước kịch bản */
+.chat-log { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; padding: 10px; background: var(--surface-2); border-radius: var(--r); margin-top: 6px; }
+.chat-msg { max-width: 82%; padding: 7px 10px; border-radius: 12px; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); }
+.chat-msg.in { align-self: flex-start; }
+.chat-msg.out { align-self: flex-end; background: var(--info-bg); border-color: transparent; }
+.chat-msg.sys { align-self: center; background: none; border: none; color: var(--muted); font-size: 12px; }
+.chat-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.chat-img { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.chat-chip { border: 1px solid var(--accent); color: var(--accent); border-radius: 99px; padding: 3px 10px; font-size: 12.5px; background: var(--surface); }

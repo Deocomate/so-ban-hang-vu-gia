@@ -732,14 +732,15 @@ create table if not exists carrier_webhook_log (
 create index if not exists carrier_webhook_log_idx on carrier_webhook_log (received_at desc);
 
 -- Kết nối Facebook Messenger của sổ (mỗi sổ một Page). Mã truy cập Page và khóa bí mật ứng dụng chỉ chủ sổ ghi, không bao giờ gửi về trình duyệt.
---   mode: 'tat' không trả lời gì (chỉ ghi nhật ký); 'thu' chỉ trả lời tin bắt đầu bằng từ khóa thử (khách thật không bị làm phiền)
+--   mode: 'tat' không trả lời gì (chỉ ghi nhật ký); 'thu' chỉ trả lời tin bắt đầu bằng từ khóa thử (khách thật không bị làm phiền);
+--   'bat' tự gửi kịch bản quảng cáo cho khách bấm từ quảng cáo
 create table if not exists messenger_pages (
   book_id text primary key references books(id) on delete cascade,
   page_id text unique,
   verify_token text not null,
   page_token text,
   app_secret text,
-  mode text not null default 'tat' check (mode in ('tat','thu')),
+  mode text not null default 'tat' check (mode in ('tat','thu','bat')),
   test_keyword text not null default '#thu',
   updated_at text not null
 );
@@ -757,6 +758,71 @@ create table if not exists messenger_events (
   payload text
 );
 create index if not exists messenger_events_idx on messenger_events (book_id, id desc);
+-- Kịch bản trả lời theo quảng cáo nhắn tin: khách bấm "Gửi tin nhắn" trên quảng cáo ad_id → sổ gửi lời chào, ảnh + thông tin hàng (lấy từ Hàng hóa),
+-- lời kết kèm câu hỏi gợi ý; khách bấm câu hỏi → gửi câu trả lời tương ứng
+create table if not exists fb_ad_scripts (
+  id text primary key,
+  book_id text not null references books(id) on delete cascade,
+  ad_id text not null,
+  name text not null,
+  active integer not null default 1,
+  greeting text not null,
+  products text not null default '[]',      -- mã hàng (SKU) gửi kèm ảnh, tối đa 5
+  show_price integer not null default 1,
+  closing text,
+  replies text not null default '[]',       -- [{q, a}] câu hỏi gợi ý (nút bấm) và câu trả lời
+  created_at text not null,
+  updated_at text not null
+);
+create unique index if not exists fb_ad_scripts_uq on fb_ad_scripts (book_id, ad_id);
+-- Khách nhắn vào Page (mỗi người một dòng theo PSID): đến từ quảng cáo nào, đã được tư vấn chưa, SĐT, ghi chú
+--   status: moi (chưa tư vấn) → da_tu_van (nhân viên đã trả lời, tự chuyển) → tiem_nang / chot_don / khong_phu_hop (nhân viên chọn)
+create table if not exists fb_leads (
+  id text primary key,
+  book_id text not null references books(id) on delete cascade,
+  page_id text,
+  psid text not null,
+  name text,
+  ad_id text,
+  ad_title text,
+  status text not null default 'moi' check (status in ('moi','da_tu_van','tiem_nang','chot_don','khong_phu_hop')),
+  phone text,
+  note text,
+  customer_id text references customers(id) on delete set null,
+  first_at text not null,
+  last_in_at text,
+  last_out_at text,
+  last_text text,
+  in_count integer not null default 0,
+  script_ad_id text,
+  script_sent_at text,
+  updated_at text not null
+);
+create unique index if not exists fb_leads_uq on fb_leads (book_id, psid);
+create index if not exists fb_leads_recent_idx on fb_leads (book_id, last_in_at desc);
+-- Hàng đợi tin sổ gửi qua Messenger (kịch bản, câu trả lời gợi ý, tin thử)
+create table if not exists fb_outbox (
+  id integer primary key autoincrement,
+  book_id text not null references books(id) on delete cascade,
+  lead_id text references fb_leads(id) on delete cascade,
+  psid text not null,
+  kind text not null check (kind in ('script','faq','test','profile')),
+  ref text,
+  event_id integer,
+  status text not null default 'cho' check (status in ('cho','dang_gui','da_gui','loi')),
+  note text,
+  created_at text not null,
+  sent_at text
+);
+create index if not exists fb_outbox_status_idx on fb_outbox (status, id);
+-- Ảnh hàng hóa đã tải lên Meta (dùng lại attachment_id, không tải lại mỗi lần gửi)
+create table if not exists fb_attachments (
+  book_id text not null references books(id) on delete cascade,
+  k text not null,
+  attachment_id text not null,
+  created_at text not null,
+  primary key (book_id, k)
+);
 
 -- ---------- THÔNG TIN RIÊNG CỦA CHỨNG TỪ IN ----------
 create table if not exists doc_info (

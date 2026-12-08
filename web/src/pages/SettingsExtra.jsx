@@ -184,7 +184,7 @@ export function MessengerSettings() {
       <Section title="Nối Page Facebook với sổ">
         <ol className="small steps-list">
           <li>Tạo ứng dụng ở developers.facebook.com (loại Business), thêm trường hợp sử dụng <b>Messenger</b> và kết nối Page.</li>
-          <li>Ở phần Webhook của ứng dụng: dán <b>Địa chỉ nhận</b> và <b>Mã xác minh</b> dưới đây, rồi đăng ký các mục <code>messages</code>, <code>message_echoes</code>, <code>messaging_postbacks</code>.</li>
+          <li>Ở phần Webhook của ứng dụng: dán <b>Địa chỉ nhận</b> và <b>Mã xác minh</b> dưới đây, rồi đăng ký các mục <code>messages</code>, <code>message_echoes</code>, <code>messaging_postbacks</code>, <code>messaging_referrals</code>.</li>
           <li>Tạo mã truy cập cho Page, chép <b>khóa bí mật ứng dụng</b> (Cài đặt ứng dụng → Thông tin cơ bản), dán cả hai vào các ô dưới đây rồi bấm Lưu.</li>
           <li>Bật chế độ thử, rồi nhắn vào Page một tin bắt đầu bằng từ khóa thử. Nhật ký bên dưới hiện tin nhận được và kết quả trả lời.</li>
         </ol>
@@ -199,9 +199,12 @@ export function MessengerSettings() {
         <div className="seg">
           <button className={d.mode === 'tat' ? 'on' : ''} disabled={busy} onClick={() => save({ mode: 'tat' })}>Tắt</button>
           <button className={d.mode === 'thu' ? 'on' : ''} disabled={busy} onClick={() => save({ mode: 'thu' })}>Thử</button>
+          <button className={d.mode === 'bat' ? 'on' : ''} disabled={busy} onClick={() => save({ mode: 'bat' })}>Bật</button>
         </div>
-        <div className="small">{d.mode === 'thu'
-          ? <>Chỉ trả lời tin bắt đầu bằng <b>{d.test_keyword}</b> (không phân biệt hoa thường). Tin của khách thật chỉ được ghi nhật ký, không ai bị làm phiền.</>
+        <div className="small">{d.mode === 'bat'
+          ? <>Khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản sẽ tự nhận lời chào, ảnh và thông tin hàng (sửa ở <b>Khách hàng → Kịch bản quảng cáo</b>). Tin khác để nhân viên trả lời trong hộp thư Meta. Khi ứng dụng Meta chưa được duyệt quyền <code>pages_messaging</code>, Meta chỉ cho gửi tới người có vai trò trong ứng dụng.</>
+          : d.mode === 'thu'
+          ? <>Chỉ trả lời tin bắt đầu bằng <b>{d.test_keyword}</b> (không phân biệt hoa thường). Gõ <b>{d.test_keyword} &lt;mã quảng cáo&gt;</b> để thử kịch bản của quảng cáo đó. Tin của khách thật chỉ được ghi lại, không ai bị làm phiền.</>
           : 'Không trả lời tin nào, chỉ ghi nhật ký.'}</div>
         <Field label="Từ khóa thử"><Input value={f.test_keyword} onChange={set('test_keyword')} style={{ maxWidth: 200 }} /></Field>
       </Section>

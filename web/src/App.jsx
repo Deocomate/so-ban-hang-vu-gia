@@ -28,6 +28,7 @@ import { PriceBookPage, DriversPage, SalesReturnsPage } from './pages/Catalog.js
 import { QuotesPage } from './pages/Quotes.jsx';
 import { AltarPage } from './pages/Altar.jsx';
 import { ContractsPage } from './pages/Contracts.jsx';
+import { FbLeadsPage } from './pages/FbLeads.jsx';
 import { TaxPage, InputInvoicesPage } from './pages/Tax.jsx';
 import { Login, LinkPage, ForcePassword, isLinkPage } from './pages/Account.jsx';
 import { DocStandalone, readDocPage } from './pages/Documents.jsx';
@@ -65,6 +66,7 @@ const PAGES = [
   { id: 'khach-hang', label: 'Khách hàng', icon: 'users', comp: (p) => <PartiesPage type="kh" {...p} /> },
   { id: 'nha-cung-cap', label: 'Nhà cung cấp', icon: 'kiln', perm: ['xem_nhap_hang', 'danh_muc', 'xem_thu_chi', 'xem_chi_phi', 'xem_bao_cao'], comp: (p) => <PartiesPage type="ncc" {...p} /> },
   { id: 'nhom-khach', label: 'Nhóm khách hàng', icon: 'group', comp: CustomerGroupsPage },
+  { id: 'khach-fb', label: 'Khách Messenger', icon: 'chat', perm: 'xem_ban_hang', comp: FbLeadsPage },
   { id: 'thu-chi', label: 'Sổ quỹ', icon: 'cash', perm: 'xem_thu_chi', comp: CashPage },
   { id: 'tien-ve', label: 'Tiền về tài khoản', icon: 'bank', perm: 'xem_thu_chi', comp: BankPage },
   { id: 'chi-phi', label: 'Chi phí vận hành', icon: 'receipt', perm: 'xem_chi_phi', comp: ExpensesPage },
@@ -101,7 +103,8 @@ const MENU = [
       { id: 'do-tho', sub: 'tpl-lam', label: 'Ban thờ lam' }, { id: 'do-tho', sub: 'tpl-hoang-tho', label: 'Ban thờ hoàng thổ' }, { id: 'do-tho', sub: 'tpl-hoang-tho-vang', label: 'Ban thờ hoàng thổ vẽ vàng' },
       { id: 'do-tho', sub: 'tpl-ran', label: 'Ban thờ rạn' }, { id: 'do-tho', sub: 'tpl-ran-vang', label: 'Ban thờ rạn vẽ vàng' }] },
   ] },
-  { label: 'Khách hàng', icon: 'users', groups: [{ title: 'Khách hàng', items: ['khach-hang', 'nhom-khach', 'khuyen-mai'] }] },
+  { label: 'Khách hàng', icon: 'users', groups: [{ title: 'Khách hàng', items: ['khach-hang', 'nhom-khach', 'khuyen-mai'] },
+    { title: 'Messenger', items: ['khach-fb', { id: 'khach-fb', sub: 'kich-ban', label: 'Kịch bản quảng cáo' }] }] },
   { label: 'Mua hàng', icon: 'truck', groups: [
     { title: 'Nhà cung cấp', items: ['nha-cung-cap', 'hoa-don-vao'] },
     { title: 'Mua hàng', items: ['nhap-hang', 'tra-nhap', 'dat-hang-nhap'] },
