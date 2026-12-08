@@ -56,6 +56,7 @@ let s = await settings();
 C('Lần đầu mở: tạo sẵn mã xác minh, chế độ tắt, chưa có mã truy cập', [!!s.verify_token, s.mode, s.has_page_token, s.has_app_secret, s.test_keyword], [true, 'tat', false, false, '#thu']);
 await E('Nhân viên không xem được', () => api.as(sale).call('messenger_settings', { book_id: VG }), 'Quản lý sổ');
 await E('Chưa đủ thông tin thì không bật chế độ thử', () => api.as(owner).call('messenger_save', { book_id: VG, page_id: PAGE, mode: 'thu' }), 'Cần đủ');
+await E('Mã Page dán nhầm khóa bí mật bị chặn', () => api.as(owner).call('messenger_save', { book_id: VG, page_id: PAGE, page_token: 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6' }), 'khóa bí mật');
 await E('Page ID phải là số', () => api.as(owner).call('messenger_save', { book_id: VG, page_id: 'abc' }), 'chữ số');
 s = await api.as(owner).call('messenger_save', { book_id: VG, page_id: PAGE, page_token: TOKEN, app_secret: SECRET, mode: 'thu' });
 C('Lưu xong: báo đã có mã nhưng không trả mã về', [s.mode, s.has_page_token, s.has_app_secret, JSON.stringify(s).includes(TOKEN) || JSON.stringify(s).includes(SECRET)], ['thu', true, true, false]);

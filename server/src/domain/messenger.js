@@ -54,6 +54,9 @@ export function messenger_save(p) {
   if (!keyword || keyword.length > 30) fail('Từ khóa thử cần 1–30 ký tự');
   const pageToken = str(p.page_token) || r.page_token;
   const appSecret = str(p.app_secret) || r.app_secret;
+  // Mã truy cập Page của Meta dài (bắt đầu "EAA"); khóa bí mật ứng dụng là 32 ký tự 0-9a-f — hay bị dán nhầm ô
+  const newToken = str(p.page_token);
+  if (newToken && (newToken === appSecret || /^[0-9a-f]{32}$/i.test(newToken))) fail('Ô "Mã truy cập Page" đang là khóa bí mật ứng dụng. Dán mã truy cập của Page (chuỗi dài bắt đầu bằng EAA)');
   if (mode !== 'tat' && (!pageId || !pageToken || !appSecret)) fail('Cần đủ Page ID, mã truy cập Page và khóa bí mật ứng dụng trước khi bật trả lời');
   run(`update messenger_pages set page_id = ?, page_token = ?, app_secret = ?, mode = ?, test_keyword = ?, verify_token = ?, updated_at = ? where book_id = ?`,
     pageId, pageToken, appSecret, mode, keyword, p.new_verify_token ? newVerifyToken() : r.verify_token, nowIso(), b);
