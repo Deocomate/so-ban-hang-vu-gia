@@ -26,7 +26,7 @@ export function agingText(d) {
 }
 
 export function DebtQuickPay({ doc: d, isKh, close }) {
-  const { open, bookId } = useApp();
+  const { open, bookId, can } = useApp();
   const funds = useFunds();
   const pays = useQ('doc_payments', [['doc_id', 'eq', d.doc_id]], 'pay_date desc', 3);
   const { run, busy } = useAction();
@@ -60,7 +60,8 @@ export function DebtQuickPay({ doc: d, isKh, close }) {
   const submit = async () => {
     if (!ok || busy) return;
     store.set(QUICK_FUND_KEY, fund);
-    const tab = print ? reserveTab() : null;
+    // Người chỉ được thu tiền khách (không xem phiếu thu chi) thì không mở phiếu in
+    const tab = print && can('xem_thu_chi') ? reserveTab() : null;
     const r = await run('create_payment', {
       kind: isKh ? 'thu_khach' : 'tra_ncc', date, fund_id: fund, party_id: d.party_id, amount: amt, method: meth,
       note: note.trim() || null, allocations: [{ doc_type: d.doc_type, doc_id: d.doc_id, amount: amt }],
@@ -123,7 +124,7 @@ export function DebtQuickPay({ doc: d, isKh, close }) {
       <Btn kind="primary" icon={isKh ? 'in' : 'out'} busy={busy} disabled={!ok} onClick={submit}>
         {verb} {amt > 0 ? money(amt) + ' đ' : ''} và lưu</Btn>
       <div className="row gap dq-foot">
-        <Check checked={print} onChange={(v) => { setPrint(v); store.set(PRINT_KEY, v ? '1' : '0'); }}>Mở phiếu để in</Check>
+        {can('xem_thu_chi') && <Check checked={print} onChange={(v) => { setPrint(v); store.set(PRINT_KEY, v ? '1' : '0'); }}>Mở phiếu để in</Check>}
         <span className="grow" />
         <button type="button" className="link-btn small" onClick={openFull}>Phiếu đầy đủ…</button>
       </div>

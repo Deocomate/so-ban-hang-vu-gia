@@ -118,7 +118,7 @@ export function SalesPage() {
 export const QUICK_FUND_KEY = 'gomsu.quick_fund';
 export const readFund = () => { try { return localStorage.getItem(QUICK_FUND_KEY) || ''; } catch (e) { return ''; } };
 function QuickPayment({ order: o, close }) {
-  const { open, bookId } = useApp();
+  const { open, bookId, can } = useApp();
   const funds = useFunds();
   const { run, busy } = useAction();
   const refund = o.payment_status === 'thua_tien';
@@ -139,11 +139,13 @@ function QuickPayment({ order: o, close }) {
   const submit = async () => {
     if (!(amt > 0) || tooMuch || !fund) return;
     try { localStorage.setItem(QUICK_FUND_KEY, fund); } catch (e) { /* bỏ qua */ }
-    const tab = reserveTab();
+    // Người chỉ được thu tiền khách (không xem phiếu thu chi): thu xong chỉ cập nhật trạng thái đơn, không mở phiếu in
+    const tab = can('xem_thu_chi') ? reserveTab() : null;
     const r = await run('create_payment', { kind, date: todayVN(), fund_id: fund, party_id: o.customer_id, amount: amt,
       allocations: [{ doc_type: o.doc_type || 'don_ban', doc_id: o.doc_id || o.id, amount: amt }] }, (x) => `${refund ? 'Đã hoàn' : 'Đã thu'} ${money(amt)} đ – phiếu ${x.code}`);
-    if (!r) { tab.cancel(); return; }
+    if (!r) { tab?.cancel(); return; }
     close();
+    if (!tab) return;
     // Phiếu thu / chi theo mẫu mở ở tab mới để sửa thông tin và tải PDF
     const doc = { kind: 'payment', id: r.id, type: 'phieu_thu' };
     if (!tab.go({ book: bookId, ...doc })) open('doc', doc);
@@ -232,6 +234,7 @@ function QuickDelivery({ order: o, close }) {
       } catch (e) { toast('Đã giao nhưng chưa thu được tiền: ' + e.message, 'err'); } finally { setCollecting(false); }
     }
     close();
+    if (!can('xem_thu_chi')) pay = null;
     const doc = { kind: 'delivery', id: r.id, type: pay ? 'phieu_thu' : 'bien_ban', pay: pay?.id };
     if (!tab.go({ book: bookId, ...doc })) open('doc', doc);
   };
@@ -708,6 +711,7 @@ export function DeliverDialog({ order, onClose }) {
       } catch (e) { toast('Đã giao nhưng chưa tạo được vận đơn: ' + e.message, 'err'); }
     }
     // Có thu tiền thì mở luôn phiếu thu theo mẫu (cùng hộp thoại với biên bản, hóa đơn của đợt giao) để sửa và xuất PDF
+    if (!can('xem_thu_chi')) pay = null;
     onClose(); open('doc', { kind: 'delivery', id: r.id, type: pay ? 'phieu_thu' : 'bien_ban', pay: pay?.id });
   };
   return (
