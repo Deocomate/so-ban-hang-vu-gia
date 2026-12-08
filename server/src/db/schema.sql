@@ -1079,6 +1079,19 @@ create table if not exists paysheet_lines (
   expense_id text references expenses(id)    -- khoản chi phí "Lương" tạo khi chốt; trả lương = trả khoản này
 );
 
+-- Ứng trước lương và khoản trừ lương (mua hàng của cửa hàng, làm hỏng hàng…): mỗi lần một dòng, trừ vào lương của kỳ chứa ngày ghi
+create table if not exists pay_deductions (
+  id text primary key,
+  book_id text not null references books(id) on delete cascade,
+  employee_id text not null references employees(id) on delete cascade,
+  ded_date text not null,
+  kind text not null default 'ung_truoc' check (kind in ('ung_truoc','khau_tru')),
+  amount real not null check (amount > 0),
+  note text,
+  created_by text, created_at text not null
+);
+create index if not exists pay_deductions_emp_idx on pay_deductions (employee_id, ded_date);
+
 -- ---------- NHẬT KÝ CHỈNH SỬA ----------
 create table if not exists audit_log (
   id integer primary key autoincrement,

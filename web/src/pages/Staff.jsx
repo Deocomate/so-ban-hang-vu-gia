@@ -194,7 +194,7 @@ export function PaysheetNewForm({ onClose }) {
         <Field label="Từ ngày"><DateInput value={r.from} onChange={(v) => setR((s) => ({ ...s, from: v }))} /></Field>
         <Field label="Đến ngày"><DateInput value={r.to} onChange={(v) => setR((s) => ({ ...s, to: v }))} /></Field>
       </div>
-      <Note>Lương tính cho tất cả nhân viên đang làm việc: lương theo công hoặc theo giờ (+ live, phụ cấp fanpage) + hoa hồng theo tỷ trọng trên quỹ của kỳ + ăn trưa. Bảng lương tạm tính có thể tính lại khi bổ sung chấm công hoặc doanh thu.</Note>
+      <Note>Lương tính cho tất cả nhân viên đang làm việc: lương theo công hoặc theo giờ (+ live, phụ cấp fanpage) + hoa hồng theo tỷ trọng trên quỹ của kỳ + ăn trưa − ứng trước / khoản trừ trong kỳ. Bảng lương tạm tính có thể tính lại khi bổ sung chấm công hoặc doanh thu.</Note>
     </Modal>
   );
 }
@@ -209,6 +209,10 @@ const breakdownText = (b) => [
   b.lunch_amount ? `ăn trưa ${b.lunch_days} ngày` : '', b.adjust_note ? `ghi chú: ${b.adjust_note}` : '',
 ].filter(Boolean).join(' · ');
 
+// Ứng trước / khoản trừ của dòng bảng lương: từng lần một (thêm ở Bảng chấm công › tên nhân viên)
+const DED_LABEL = { ung_truoc: 'Ứng trước', khau_tru: 'Khoản trừ' };
+const dedText = (list) => (list || []).map((d) => `${DED_LABEL[d.kind]} ${dmy(d.ded_date)}: ${money(d.amount)}${d.note ? ` (${d.note})` : ''}`).join('; ');
+
 export function PaysheetDetail({ id, onClose }) {
   const { open, can } = useApp();
   const s = useQ('paysheets', [['id', 'eq', id]]);
@@ -218,13 +222,13 @@ export function PaysheetDetail({ id, onClose }) {
   const ps = s.data?.[0];
   const tam = ps?.status === 'tam';
   const cols = [{ key: 'employee_code', label: 'Mã NV' }, { key: 'employee_name', label: 'Tên' }, { key: 'base', label: 'Lương chính' }, { key: 'ot', label: 'Live' },
-    { key: 'commission', label: 'Hoa hồng' }, { key: 'allowance', label: 'Phụ cấp (ăn trưa, fanpage)' }, { key: 'adjust', label: 'Cộng/trừ thêm' }, { key: 'total', label: 'Tổng lương' }, { key: 'paid', label: 'Đã trả' }, { key: 'unpaid', label: 'Còn cần trả' }];
+    { key: 'commission', label: 'Hoa hồng' }, { key: 'allowance', label: 'Phụ cấp (ăn trưa, fanpage)' }, { key: 'deduction', label: 'Ứng trước / khoản trừ' }, { key: 'deduction_detail', label: 'Chi tiết ứng / trừ' }, { key: 'adjust', label: 'Cộng/trừ thêm' }, { key: 'total', label: 'Tổng lương' }, { key: 'paid', label: 'Đã trả' }, { key: 'unpaid', label: 'Còn cần trả' }];
   return (
     <Modal title={ps ? `${ps.code} · ${ps.name}` : 'Bảng lương'} subtitle={ps ? `Kỳ ${dmy(ps.period_from)} – ${dmy(ps.period_to)} · ${ps.status_label}` : ''} onClose={onClose} size="xl"
       footer={ps && <>
         {ps.status !== 'huy' && <ConfirmBtn kind="danger" icon="x" busy={busy} onConfirm={() => run('cancel_paysheet', { id }, 'Đã hủy bảng lương')}>Hủy bảng lương</ConfirmBtn>}
         <span className="grow" />
-        <Btn icon="dl" onClick={() => exportXlsx(`${ps.code}.xlsx`, [{ name: ps.code, rows: lines.data || [], columns: cols }])}>Xuất Excel</Btn>
+        <Btn icon="dl" onClick={() => exportXlsx(`${ps.code}.xlsx`, [{ name: ps.code, rows: (lines.data || []).map((l) => ({ ...l, deduction_detail: dedText(l.breakdown?.deductions) })), columns: cols }])}>Xuất Excel</Btn>
         {tam && <Btn icon="refresh" busy={busy} onClick={() => run('recalc_paysheet', { id }, 'Đã tính lại')}>Tính lại</Btn>}
         {tam && <ConfirmBtn kind="primary" busy={busy} onConfirm={() => run('close_paysheet', { id }, 'Đã chốt bảng lương')}>Chốt bảng lương</ConfirmBtn>}
       </>}>
@@ -233,7 +237,7 @@ export function PaysheetDetail({ id, onClose }) {
         <div className="kpi"><span className="kpi-label">Đã trả</span><span className="kpi-value">{money(ps.paid)}</span></div>
         <div className="kpi"><span className="kpi-label">Còn cần trả</span><span className="kpi-value">{money(ps.unpaid)}</span></div>
       </div>}
-      {tam && <Note>Tạm tính: bổ sung chấm công rồi bấm “Tính lại”. Chốt bảng lương sẽ ghi chi phí “Lương” cho từng người (nhóm Nhân sự) và khóa chấm công trong kỳ.</Note>}
+      {tam && <Note>Tạm tính: bổ sung chấm công rồi bấm “Tính lại”. Ứng trước / khoản trừ thêm ở Bảng chấm công › tên nhân viên, tự cập nhật vào đây. Chốt bảng lương sẽ ghi chi phí “Lương” cho từng người (nhóm Nhân sự) và khóa chấm công trong kỳ.</Note>}
       <ErrorBox error={lines.error} />
       <Table rows={lines.data} empty="Không có nhân viên" foot={lines.data ? { t: money(lines.data.reduce((x, l) => x + l.total, 0)) } : null} columns={[
         { key: 'n', label: 'Nhân viên', render: (l) => <><div className="cell-main">{l.employee_name}</div><div className="cell-sub">{breakdownText(l.breakdown || {})}</div></> },
@@ -241,6 +245,8 @@ export function PaysheetDetail({ id, onClose }) {
         { key: 'o', label: 'Live', align: 'right', render: (l) => money(l.ot) },
         { key: 'h', label: 'Hoa hồng', align: 'right', render: (l) => money(l.commission + l.bonus) },
         { key: 'a', label: 'Phụ cấp', align: 'right', render: (l) => money(l.allowance) },
+        { key: 'd', label: 'Ứng / trừ', align: 'right', render: (l) => (l.deduction ? <><span className="bad">{money(-l.deduction)}</span>
+          {(l.breakdown?.deductions || []).map((d) => <div key={d.id} className="cell-sub">{DED_LABEL[d.kind]} {dmy(d.ded_date)}: {money(d.amount)}{d.note ? ` · ${d.note}` : ''}</div>)}</> : '—') },
         { key: 'j', label: 'Cộng/trừ thêm', align: 'right', render: (l) => (edit?.id === l.id
           ? <div className="row gap-s" style={{ justifyContent: 'flex-end' }}><NumInput value={edit.adjust} onChange={(v) => setEdit((e) => ({ ...e, adjust: v }))} style={{ maxWidth: 120 }} />
             <Input value={edit.note} onChange={(v) => setEdit((e) => ({ ...e, note: v }))} placeholder="Lý do" style={{ maxWidth: 120 }} />

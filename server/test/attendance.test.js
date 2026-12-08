@@ -1,5 +1,6 @@
 // Kiểm thử: nhân viên tự chấm công theo ngày (đủ công, nửa ngày, nghỉ), hoa hồng trong lương tạm tính, quyền xem công và lương theo tháng
 import { freshDb, makeApi, suite, finish, TODAY, daysAgo } from './harness.js';
+import { addDays } from '../src/lib/context.js';
 
 const { G, C, E } = suite();
 freshDb();
@@ -39,6 +40,9 @@ await api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: toda
 const m1 = await api.call('att_month', { book_id: TH, month });
 const t1 = m1.entries.find((t) => t.work_date === today);
 C('Dòng tự chấm: đủ công, lương tháng không lưu giờ vào', [t1.status, t1.check_in, t1.self_marked], ['di_lam', null, 1]);
+C('Ngày mới chấm mặc định không tính ăn trưa', t1.no_lunch, 1);
+await api.call('att_save_day', { book_id: TH, employee_id: L.id, work_date: today, status: 'di_lam', lunch: true });
+C('Nhân viên không tự bật ăn trưa', (await api.call('att_month', { book_id: TH, month })).entries.find((t) => t.work_date === today).no_lunch, 1);
 await E('Không tự chấm ở sổ không phải thành viên', () => api.call('att_save_day', { book_id: VG, employee_id: L.id, work_date: today, status: 'di_lam' }), 'không có quyền');
 
 G('Nhân viên chỉ xem và chấm của mình');
@@ -165,7 +169,18 @@ C('Mức riêng của nhân viên', lunchOf(R).summary.lunch_amount, 50000);
 C('Nhân viên không hưởng ăn trưa', lunchOf(X).summary.lunch_amount, 0);
 C('Ăn trưa cộng vào lương tạm tính', lunchOf(K).pay.lunch, 60000);
 C('Bảng công trả mức ăn trưa chung', lm.settings.lunch_rate, 30000);
+
+G('Ứng trước và phiếu lương theo tháng đang xem');
+await api.call('save_pay_deduction', { book_id: TH, employee_id: L.id, ded_date: wdays[0], kind: 'ung_truoc', amount: 200000, note: 'Ứng lần 1' });
+await api.call('save_pay_deduction', { book_id: TH, employee_id: L.id, ded_date: wdays[1], kind: 'ung_truoc', amount: 150000 });
+await api.call('create_paysheet', { book_id: TH, name: 'Lương tháng trước', from: `${pm}-01`, to: addDays(`${month}-01`, -1) });
 api.as(lan);
+await E('Nhân viên không tự ghi ứng trước', () => api.call('save_pay_deduction', { book_id: TH, employee_id: L.id, ded_date: wdays[0], amount: 1 }), 'Quản lý lương');
+const lp = await api.call('att_month', { book_id: TH, month: pm });
+const me = lp.employees.find((e) => e.id === L.id);
+C('Nhân viên thấy từng lần ứng của mình, trừ vào lương tạm tính', [me.pay.deductions.map((x) => x.amount), me.pay.deduction], [[200000, 150000], 350000]);
+C('Phiếu lương tháng trước hiện ở tháng trước, có chi tiết ứng', [lp.payslips.map((x) => x.name), lp.payslips[0].deduction, lp.payslips[0].breakdown.deductions.length], [['Lương tháng trước'], 350000, 2]);
+C('Tháng này chỉ hiện phiếu lương của tháng này', (await api.call('att_month', { book_id: TH, month })).payslips.every((x) => x.period_from >= `${month}-01`), true);
 await E('Nhân viên không đổi thiết lập lương', () => api.call('save_staff_settings', { book_id: TH, settings: { std_days: 26, lunch_rate: 99999 } }), 'Quản lý lương');
 
 finish('Chấm công tự phục vụ · quyền xem công/lương');

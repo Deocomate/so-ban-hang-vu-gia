@@ -40,8 +40,8 @@ C('Bỏ qua ca, giờ vào / ra và làm thêm', [t1.shift_id, t1.check_in, t1.o
 await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: d1, status: 'di_lam', lunch: false });
 C('Mỗi người một dòng mỗi ngày', (await api.q('timesheets', TH, [['employee_id', 'eq', A.id], ['work_date', 'eq', d1]])).length, 1);
 await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: daysAgo(4), status: 'nghi_khong_phep' });
-for (const d of [daysAgo(3), daysAgo(2)]) await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: d, status: 'di_lam' });
-await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: daysAgo(1), status: 'nua_ngay' });
+for (const d of [daysAgo(3), daysAgo(2)]) await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: d, status: 'di_lam', lunch: true });
+await api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: daysAgo(1), status: 'nua_ngay', lunch: true });
 for (const d of [d0, d1]) await api.call('save_timesheet', { book_id: TH, employee_id: B.id, work_date: d, status: 'di_lam' });
 await api.call('save_timesheet', { book_id: TH, employee_id: B.id, work_date: daysAgo(4), status: 'nghi_phep' });
 await api.call('save_timesheet', { book_id: TH, employee_id: Cc.id, work_date: d0, status: 'nua_ngay' });
@@ -90,6 +90,19 @@ await api.call('adjust_paysheet_line', { book_id: TH, id: la.id, adjust: 875000 
 await api.call('recalc_paysheet', { book_id: TH, id: ps.id });
 const la2 = await line(ps.id, A.code);
 C('Tính lại giữ khoản cộng tay', [la2.adjust, la2.total, la2.breakdown.adjust_note], [875000 - lunchA, 2000000, 'Thưởng chuyên cần']);
+// Ứng trước / khoản trừ: từng lần một dòng, tự cập nhật bảng lương tạm tính, hiện chi tiết
+const u1 = await api.call('save_pay_deduction', { book_id: TH, employee_id: A.id, ded_date: d1, kind: 'ung_truoc', amount: 300000, note: 'Ứng tiền mặt' });
+await api.call('save_pay_deduction', { book_id: TH, employee_id: A.id, ded_date: daysAgo(2), kind: 'khau_tru', amount: 100000, note: 'Mua dép' });
+const laD = await line(ps.id, A.code);
+C('Ứng / trừ tự trừ vào bảng lương tạm tính, giữ từng dòng', [laD.deduction, laD.total, laD.breakdown.deductions.map((x) => [x.kind, x.amount, x.note])],
+  [400000, 1600000, [['ung_truoc', 300000, 'Ứng tiền mặt'], ['khau_tru', 100000, 'Mua dép']]]);
+await api.call('save_pay_deduction', { book_id: TH, id: u1.id, employee_id: A.id, ded_date: d1, kind: 'ung_truoc', amount: 500000 });
+C('Sửa số tiền ứng', [(await line(ps.id, A.code)).deduction, (await line(ps.id, A.code)).total], [600000, 1400000]);
+await api.call('recalc_paysheet', { book_id: TH, id: ps.id });
+C('Tính lại vẫn trừ ứng / trừ và giữ cộng tay', [(await line(ps.id, A.code)).deduction, (await line(ps.id, A.code)).total], [600000, 1400000]);
+await E('Ứng phải có số tiền', () => api.call('save_pay_deduction', { book_id: TH, employee_id: A.id, ded_date: d1, amount: 0 }), 'số tiền');
+for (const x of (await line(ps.id, A.code)).breakdown.deductions) await api.call('delete_pay_deduction', { book_id: TH, id: x.id });
+C('Xóa ứng / trừ: lương về như cũ', [(await line(ps.id, A.code)).deduction, (await line(ps.id, A.code)).total], [0, 2000000]);
 await api.call('close_paysheet', { book_id: TH, id: ps.id });
 const sheet = await api.one('paysheets', TH, [['id', 'eq', ps.id]]);
 C('Chốt: tổng và còn phải trả', [sheet.status_label, sheet.total, sheet.unpaid], ['Đã chốt', 3090000, 3090000]);
@@ -97,6 +110,7 @@ const exA = await api.one('expenses', TH, [['id', 'eq', (await line(ps.id, A.cod
 C('Chốt sinh chi phí Lương nhóm Nhân sự', [exA.category, exA.expense_group, exA.amount], ['Lương', 'Nhân sự', 2000000]);
 await E('Không sửa chấm công trong kỳ đã chốt', () => api.call('save_timesheet', { book_id: TH, employee_id: A.id, work_date: d1, status: 'nghi_phep' }), 'đã chốt');
 await E('Không sửa doanh thu trong kỳ đã chốt', () => api.call('delete_team_revenue', { book_id: TH, id: rv.id }), 'đã chốt');
+await E('Không ghi ứng trước vào kỳ đã chốt', () => api.call('save_pay_deduction', { book_id: TH, employee_id: A.id, ded_date: d1, amount: 100000 }), 'đã chốt');
 await E('Không đổi tính thưởng của đơn trong kỳ đã chốt', () => api.call('set_order_bonus', { book_id: TH, order_id: ord.id, exclude: false }), 'đã chốt');
 await api.call('create_payment', { book_id: TH, request_id: rid(), kind: 'chi_phi', fund_id: fund, amount: 2000000, date: today, allocations: [{ doc_type: 'chi_phi', doc_id: exA.id, amount: 2000000 }] });
 const la3 = await line(ps.id, A.code);

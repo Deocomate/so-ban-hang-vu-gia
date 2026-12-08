@@ -10,7 +10,7 @@ import { setMembership } from './books.js';
 import { inviteUser, resendInvite } from '../lib/auth.js';
 import { config } from '../config.js';
 
-// lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm T2–T6 (đủ công hoặc nửa ngày, có tick ăn trưa); 0 = không hỗ trợ.
+// lunch_rate: hỗ trợ ăn trưa mỗi ngày đi làm T2–T6 (đủ công hoặc nửa ngày, có tick ăn trưa — mặc định không tick); 0 = không hỗ trợ.
 // live_day_rate / live_night_rate: đ/giờ live trưa / tối cho người lương theo giờ.
 // comm: quỹ hoa hồng = tổng từng mốc: phần doanh thu từ mốc này đến mốc kế × tỷ lệ của mốc (tiers: [{from, rate}], mốc đầu từ 0);
 // trần = cap_pct% × lãi đóng góp (doanh thu × (100% − giá vốn − quảng cáo − hỏng/hủy − biến phí khác)).
@@ -226,7 +226,7 @@ export function writeTimesheet(b, p) {
   if (lockedDay(e.id, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
   const working = WORK_STATUSES.includes(status);
   const f = { status, check_in: h.check_in, check_out: h.check_out, ot_hours: 0, late_minutes: 0, early_minutes: 0, note: p.note ?? null,
-    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch === false ? 1 : 0, hours: hourly ? h.hours : dayHours(status),
+    self_marked: e.user_id && e.user_id === ctx.uid ? 1 : 0, no_lunch: working && p.lunch !== true ? 1 : 0, hours: hourly ? h.hours : dayHours(status),
     live: JSON.stringify(h.live), page_duty: h.page_duty };
   // Mỗi người một dòng mỗi ngày (dòng cũ có ca vẫn được dùng lại)
   const ex = one(`select id from timesheets where employee_id = ? and work_date = ? order by shift_id is not null limit 1`, e.id, d);
@@ -399,7 +399,8 @@ function hourPay(st, pay, ts, from, to) {
 }
 
 // Cột của dòng bảng lương: base = lương chính (theo công hoặc theo giờ), ot = tiền live, commission = hoa hồng,
-// allowance = ăn trưa + phụ cấp fanpage (bonus / deduction luôn 0; cộng / trừ tay ghi ở adjust).
+// allowance = ăn trưa + phụ cấp fanpage, deduction = ứng trước + khoản trừ ghi trong kỳ (từng lần ở detail.deductions);
+// bonus luôn 0; cộng / trừ tay khi duyệt bảng lương ghi ở adjust.
 export function calcPay(b, emp, from, to) {
   const st = staffSettings(b); const pay = cleanPay(json(emp.pay));
   const ts = all(`select * from timesheets where employee_id = ? and work_date between ? and ?`, emp.id, from, to);
@@ -429,8 +430,65 @@ export function calcPay(b, emp, from, to) {
     base = h.base; live = h.live_day + h.live_night; page = h.page;
     Object.assign(detail, { hourly: pay.hourly, ...h, base: undefined });
   }
-  const r = { base, ot: live, bonus: 0, commission, allowance: lunch + page, deduction: 0 };
-  return { ...r, total: r.base + r.ot + r.commission + r.allowance, detail };
+  const deductions = deductionsOf(emp.id, from, to);
+  detail.deductions = deductions;
+  const r = { base, ot: live, bonus: 0, commission, allowance: lunch + page, deduction: rnd(deductions.reduce((s, x) => s + x.amount, 0)) };
+  return { ...r, total: r.base + r.ot + r.commission + r.allowance - r.deduction, detail };
+}
+
+// ---------- ỨNG TRƯỚC / KHOẢN TRỪ LƯƠNG ----------
+// Mỗi lần ứng (hoặc mỗi khoản trừ) một dòng, trừ vào lương của kỳ chứa ngày ghi; bảng lương hiện từng dòng.
+export const DED_KINDS = { ung_truoc: 'Ứng trước', khau_tru: 'Khoản trừ' };
+const deductionsOf = (employeeId, from, to) => all(`select id, ded_date, kind, amount, note from pay_deductions
+  where employee_id = ? and ded_date between ? and ? order by ded_date, created_at`, employeeId, from, to);
+
+// Bảng lương tạm tính đang chứa ngày này: cập nhật luôn phần ứng / trừ của người đó (không phải bấm "Tính lại")
+function syncOpenSheets(b, employeeId, dates) {
+  const sheets = all(`select s.period_from, s.period_to, l.id, l.deduction from paysheet_lines l join paysheets s on s.id = l.paysheet_id
+    where s.book_id = ? and s.status = 'tam' and l.employee_id = ?`, b, employeeId).filter((s) => dates.some((d) => d >= s.period_from && d <= s.period_to));
+  for (const s of sheets) {
+    const list = deductionsOf(employeeId, s.period_from, s.period_to);
+    const ded = rnd(list.reduce((t, x) => t + x.amount, 0));
+    run(`update paysheet_lines set deduction = ?, total = total + ? - ?, breakdown = json_set(breakdown, '$.deductions', json(?)) where id = ?`,
+      ded, s.deduction, ded, JSON.stringify(list), s.id);
+  }
+}
+
+export function save_pay_deduction(p) {
+  const b = p.book_id;
+  requirePerm(b, 'quan_ly_luong');
+  const e = one(`select id from employees where id = ? and book_id = ?`, p.employee_id, b);
+  if (!e) fail('Không tìm thấy nhân viên');
+  const d = asDate(p.ded_date);
+  if (!d) fail('Chọn ngày');
+  const kind = DED_KINDS[p.kind] ? p.kind : 'ung_truoc';
+  const amount = rnd(num(p.amount) ?? 0);
+  if (!(amount > 0)) fail('Nhập số tiền');
+  if (lockedDay(e.id, d)) fail('Ngày này đã nằm trong bảng lương đã chốt');
+  let id = nz(p.id); const dates = [d];
+  if (id) {
+    const old = one(`select * from pay_deductions where id = ? and book_id = ?`, id, b);
+    if (!old) fail('Không tìm thấy khoản ứng / trừ');
+    if (old.employee_id !== e.id) fail('Không đổi được nhân viên của khoản ứng / trừ');
+    if (lockedDay(e.id, old.ded_date)) fail('Khoản này đã nằm trong bảng lương đã chốt');
+    run(`update pay_deductions set ded_date = ?, kind = ?, amount = ?, note = ? where id = ?`, d, kind, amount, trimNz(p.note), id);
+    dates.push(old.ded_date);
+  } else {
+    id = uuid();
+    insert('pay_deductions', { id, book_id: b, employee_id: e.id, ded_date: d, kind, amount, note: trimNz(p.note), created_by: ctx.uid, created_at: nowIso() });
+  }
+  syncOpenSheets(b, e.id, dates);
+  return { id };
+}
+
+export function delete_pay_deduction(p) {
+  const r = one(`select * from pay_deductions where id = ?`, p.id);
+  if (!r) fail('Không tìm thấy khoản ứng / trừ');
+  requirePerm(r.book_id, 'quan_ly_luong');
+  if (lockedDay(r.employee_id, r.ded_date)) fail('Khoản này đã nằm trong bảng lương đã chốt');
+  run(`delete from pay_deductions where id = ?`, r.id);
+  syncOpenSheets(r.book_id, r.employee_id, [r.ded_date]);
+  return { ok: true };
 }
 
 // ---------- BẢNG LƯƠNG ----------

@@ -1504,6 +1504,8 @@ i.f-self { background: var(--accent-2); color: var(--accent); }
 .btn.att-big { min-height: 52px; padding: 0 28px; font-size: 16px; }
 .att-total { font-size: 20px; color: var(--accent); }
 .att-payline { gap: 12px; padding: 4px 0; border-top: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+button.att-ded { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-top: 1px dashed var(--line); cursor: pointer; }
+button.att-ded:hover { background: var(--accent-2); }
 @media (max-width: 600px) {
   .att-grid { gap: 3px; }
   .att-cell { min-height: 58px; padding: 4px; border-radius: 8px; }

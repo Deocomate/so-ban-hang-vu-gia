@@ -6,7 +6,7 @@
 // Dùng chung bản ghi chấm công với bảng lương: chốt bảng lương thì ngày trong kỳ bị khóa với tất cả mọi người.
 import { ctx, fail, one, all, nz, today, json, addDays, addMonths, inList } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
-import { calcPay, writeTimesheet, removeTimesheet, staffSettings, revenueParts, revenueOrders, commissionOf } from './staff.js';
+import { calcPay, WORK_STATUSES, writeTimesheet, removeTimesheet, staffSettings, revenueParts, revenueOrders, commissionOf } from './staff.js';
 
 // Hồ sơ nhân viên của người đang đăng nhập trong sổ này (nếu có)
 export const myEmployee = (b) => one(`select * from employees where book_id = ? and user_id = ? and active = 1 order by created_at limit 1`, b, ctx.uid);
@@ -45,7 +45,7 @@ export function att_month(p) {
   const revenues = owner ? all(`select id, rev_date, amount, note from team_revenues where book_id = ? and rev_date between ? and ? order by rev_date desc, created_at desc`, b, from, to) : [];
   const orders = owner ? revenueOrders(b, from, to) : [];
   const parts = owner || me ? revenueParts(b, from, to) : null;
-  const PAY_ONLY = ['rate', 'hourly', 'revenue', 'share', 'fund', 'cap', 'fund_paid', 'capped', 'page_rate', 'page_base', 'page_off', 'page', 'live_day', 'live_night', 'lunch_amount'];
+  const PAY_ONLY = ['rate', 'hourly', 'revenue', 'share', 'fund', 'cap', 'fund_paid', 'capped', 'page_rate', 'page_base', 'page_off', 'page', 'live_day', 'live_night', 'lunch_amount', 'deductions'];
   const people = emps.map((e) => {
     const c = calcPay(b, e, from, to);
     const mine = entries.filter((t) => t.employee_id === e.id);
@@ -58,12 +58,14 @@ export function att_month(p) {
       opts: { live: !!json(e.pay).live, page: !!json(e.pay).page },
       summary,
       pay: showPay ? { type: c.detail.type, rate: c.detail.rate, hourly: c.detail.hourly ?? null, base: c.base, live: c.ot, commission: c.commission,
-        lunch: c.detail.lunch_amount, page: c.detail.page ?? 0, total: c.total } : null,
+        lunch: c.detail.lunch_amount, page: c.detail.page ?? 0, deduction: c.deduction, deductions: c.detail.deductions, total: c.total } : null,
     };
   });
+  // Phiếu lương của tháng đang xem (kỳ lương giao với tháng), không lẫn bảng lương tháng khác
   const payslips = me ? all(`select l.id, s.code, s.name, s.period_from, s.period_to, s.status, l.base, l.ot, l.bonus, l.commission, l.allowance, l.deduction, l.adjust,
       l.total, l.paid, l.unpaid, l.breakdown
-    from v_paysheet_lines l join paysheets s on s.id = l.paysheet_id where l.employee_id = ? and s.status <> 'huy' order by s.period_from desc limit 12`, me.id)
+    from v_paysheet_lines l join paysheets s on s.id = l.paysheet_id where l.employee_id = ? and s.status <> 'huy' and s.period_from <= ? and s.period_to >= ?
+    order by s.period_from desc`, me.id, to, from)
     .map((x) => ({ ...x, breakdown: json(x.breakdown) })) : [];
   const st = staffSettings(b);
   return {
@@ -85,8 +87,8 @@ export function att_save_day(p) {
     if (prev) removeTimesheet(prev);
     return { removed: !!prev };
   }
-  // Nhân viên không tự đổi tick ăn trưa (ảnh hưởng tiền lương): giữ nguyên như quản lý đã chấm
-  const keepLunch = prev ? !prev.no_lunch : true;
+  // Nhân viên không tự đổi tick ăn trưa (ảnh hưởng tiền lương): giữ nguyên như quản lý đã chấm; ngày mới mặc định không tick
+  const keepLunch = !!prev && WORK_STATUSES.includes(prev.status) && !prev.no_lunch;
   const lunch = self || typeof p.lunch !== 'boolean' ? keepLunch : p.lunch;
   return writeTimesheet(b, { employee_id: p.employee_id, work_date: d, status: p.status, note: p.note ?? prev?.note ?? null, lunch,
     check_in: p.check_in, check_out: p.check_out, live: p.live, page_duty: p.page_duty });

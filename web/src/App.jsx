@@ -128,21 +128,25 @@ function readHash() { const [id, sub = ''] = (location.hash || '').replace('#', 
 // Menu thả xuống: bấm để mở (máy tính rê chuột cũng mở); bấm ra ngoài hoặc Esc để đóng.
 // Rê chuột phải dừng một nhịp mới mở (lướt qua nút bên cạnh thì không đổi menu); rời chuột cũng chờ một nhịp mới đóng.
 // Chỉ một menu hiện tại một thời điểm: mở menu khác thì menu cũ tắt ngay, không chạy hiệu ứng đóng.
+// Rê chuột theo từng lần rê (pointerType 'mouse'), không theo kiểu màn hình: máy có màn cảm ứng nhưng dùng chuột vẫn tự đóng khi rời chuột.
+// Trạng thái mở giữ trong ref (cập nhật ngay khi mở / đóng) để lần rời chuột ngay sau khi menu vừa mở không đọc nhầm trạng thái cũ.
 const DD_ENTER_MS = 110; const DD_LEAVE_MS = 240; const DD_EXIT_MS = 130;
 let activeDropdown = null; // ref tới hàm đóng của menu đang mở
 function Dropdown({ label, icon, active, align = 'left', className = '', btnClass = 'mnav', menuClass = '', noCaret, children }) {
   const [phase, setPhase] = useState('closed'); // closed → open → closing → closed
   const [side, setSide] = useState(align);
-  const menuRef = useRef(null); const ref = useRef(null); const timer = useRef(null); const closeRef = useRef(null);
+  const menuRef = useRef(null); const ref = useRef(null); const timer = useRef(null); const closeRef = useRef(null); const openRef = useRef(false);
   const show = phase === 'open';
   const close = () => {
     clearTimeout(timer.current);
+    openRef.current = false;
     setPhase((v) => (v === 'open' ? 'closing' : v));
     timer.current = setTimeout(() => setPhase('closed'), DD_EXIT_MS);
     if (activeDropdown === closeRef) activeDropdown = null;
   };
   closeRef.current = () => {
     clearTimeout(timer.current);
+    openRef.current = false;
     setPhase('closed');
     if (activeDropdown === closeRef) activeDropdown = null;
   };
@@ -150,16 +154,20 @@ function Dropdown({ label, icon, active, align = 'left', className = '', btnClas
     clearTimeout(timer.current);
     if (activeDropdown && activeDropdown !== closeRef) activeDropdown.current();
     activeDropdown = closeRef;
+    openRef.current = true;
     setPhase('open');
   };
-  const hoverIn = () => {
+  const mouse = (e) => e.pointerType === 'mouse';
+  const hoverIn = (e) => {
+    if (!mouse(e)) return;
     clearTimeout(timer.current);
     if (phase === 'closing') openNow();
-    else if (!show) timer.current = setTimeout(openNow, DD_ENTER_MS);
+    else if (!openRef.current) timer.current = setTimeout(openNow, DD_ENTER_MS);
   };
-  const hoverOut = () => {
+  const hoverOut = (e) => {
+    if (!mouse(e)) return;
     clearTimeout(timer.current);
-    if (show) timer.current = setTimeout(close, DD_LEAVE_MS);
+    if (openRef.current) timer.current = setTimeout(close, DD_LEAVE_MS);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   // Thanh menu có thể xuống dòng: căn lại menu con nếu tràn khỏi mép màn hình
@@ -177,10 +185,11 @@ function Dropdown({ label, icon, active, align = 'left', className = '', btnClas
     document.addEventListener('mousedown', h); window.addEventListener('keydown', k);
     return () => { document.removeEventListener('mousedown', h); window.removeEventListener('keydown', k); };
   }, [show]);
-  const hover = typeof window !== 'undefined' && window.matchMedia?.('(hover: hover)').matches;
+  // Bấm bằng chuột: luôn mở (rê chuột đã mở sẵn); chạm: bấm lần nữa để đóng
+  const lastPointer = useRef('mouse');
   return (
-    <div className={`dd ${className}`} ref={ref} onMouseEnter={hover ? hoverIn : undefined} onMouseLeave={hover ? hoverOut : undefined}>
-      <button type="button" className={`${btnClass}${active ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={show} onClick={() => (hover || !show ? openNow() : close())}>
+    <div className={`dd ${className}`} ref={ref} onPointerEnter={hoverIn} onPointerLeave={hoverOut} onPointerDown={(e) => { lastPointer.current = e.pointerType; }}>
+      <button type="button" className={`${btnClass}${active ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={show} onClick={() => (lastPointer.current === 'mouse' || !show ? openNow() : close())}>
         {icon && <Icon name={icon} size={17} />}{label}{!noCaret && <Icon name="down" size={14} className="dd-caret" />}
       </button>
       {phase !== 'closed' && <div ref={menuRef} className={`dd-menu dd-${side} ${menuClass}${show ? '' : ' closing'}`} role="menu" onClick={close}>{children}</div>}
