@@ -435,6 +435,17 @@ function AdStats({ ad }) {
   return <dl className="mx-kv small">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>;
 }
 // Thẻ quảng cáo: ảnh, tên, chiến dịch › nhóm quảng cáo, trạng thái, nội dung, số liệu, liên kết mở trên Facebook
+// Liên kết mở bài quảng cáo trên Facebook và quảng cáo trong Trình quản lý quảng cáo
+function AdLinks({ ad }) {
+  return (
+    <div className="row gap wrap small">
+      {ad.post_id && <a href={`https://www.facebook.com/${ad.post_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Bài quảng cáo</a>}
+      <a href={`https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${ad.ad_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Trình quản lý quảng cáo</a>
+      <span className="muted">ID {ad.ad_id}</span>
+    </div>
+  );
+}
+
 function AdCard({ ad, full }) {
   return (
     <div className="mx-ad">
@@ -450,11 +461,7 @@ function AdCard({ ad, full }) {
       {ad.name && ad.title && ad.title !== ad.name && <div className="small"><span className="muted">Khách thấy: </span>{ad.title}</div>}
       {ad.body && <div className={`small mx-ad-body${full ? '' : ' clamp'}`}>{ad.body}</div>}
       <AdStats ad={ad} />
-      <div className="row gap wrap small">
-        {ad.post_id && <a href={`https://www.facebook.com/${ad.post_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Bài quảng cáo</a>}
-        <a href={`https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${ad.ad_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Trình quản lý quảng cáo</a>
-        <span className="muted">ID {ad.ad_id}</span>
-      </div>
+      <AdLinks ad={ad} />
       {!ad.from_meta && <div className="small muted">Chưa có chi tiết từ Trình quản lý quảng cáo (cần mã đọc quảng cáo ở Thiết lập → Messenger).</div>}
     </div>
   );
@@ -702,7 +709,8 @@ function ScriptForm({ script, ads = [], onClose }) {
             <h4><span className="kb-sec-n">1</span>Quảng cáo</h4>
             {ads.length > 0 && <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
               getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} />}
-            {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span className="mx-ell"><b>{adName(ad)}</b><span className="small muted mx-ell">{[ad.campaign_name, `ID ${ad.ad_id}`].filter(Boolean).join(' · ')}</span></span></div>}
+            {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span><b className="mx-ell">{adName(ad)}</b>
+              {ad.campaign_name && <span className="small muted mx-ell">{ad.campaign_name}</span>}<AdLinks ad={ad} /></span></div>}
             <div className="grid-2">
               <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Bộ lộc bình lam vàng" /></Field>
               <Field label="Mã quảng cáo (Ad ID)" required hint={ads.length ? 'Tự điền khi chọn quảng cáo ở trên' : 'Chép từ Trình quản lý quảng cáo → cột ID quảng cáo'}>
