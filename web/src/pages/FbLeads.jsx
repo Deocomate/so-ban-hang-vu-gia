@@ -707,7 +707,7 @@ function NodeEdit({ nodes, node, index, onChange, onNew, onSel, onDelete }) {
   return (
     <div className="stack">
       <div className="row gap">
-        <div className="grow"><Field label={index === 0 ? 'Tên bước (bước đầu, gửi khi khách bấm quảng cáo)' : 'Tên bước (chỉ để bạn dễ nhận ra)'}>
+        <div className="grow"><Field label={index === 0 ? 'Tên bước (bước đầu, gửi trước tiên)' : 'Tên bước (chỉ để bạn dễ nhận ra)'}>
           <Input value={node.title} onChange={(title) => set({ title })} maxLength={60} placeholder={index === 0 ? 'Bắt đầu' : 'Ví dụ: Hỏi kích thước ban thờ'} /></Field></div>
         {index > 0 && <Btn small icon="trash" onClick={onDelete} title="Xóa bước này">Xóa bước</Btn>}
       </div>
