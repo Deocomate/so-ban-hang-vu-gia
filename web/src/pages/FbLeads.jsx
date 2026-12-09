@@ -601,7 +601,7 @@ function ImagePick({ images, onChange }) {
   );
 }
 
-function StepList({ steps, onChange, max }) {
+function StepList({ steps, onChange, max, hint = 'Ví dụ: Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị mẫu anh/chị đang xem nhé:' }) {
   const upd = (i, v) => onChange(steps.map((s, j) => (j === i ? { ...s, ...v } : s)));
   const move = (i, d) => { const a = [...steps]; [a[i], a[i + d]] = [a[i + d], a[i]]; onChange(a); };
   return (
@@ -621,7 +621,7 @@ function StepList({ steps, onChange, max }) {
           {s.type === 'image' ? <ImagePick images={s.images} onChange={(images) => upd(i, { images })} /> : (
             <div className="kb-text">
               <TextArea value={s.text} onChange={(text) => upd(i, { text })} rows={Math.min(8, Math.max(2, s.text.split('\n').length + Math.floor(s.text.length / 70)))} maxLength={2000}
-                placeholder={i === 0 ? 'Ví dụ: Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị mẫu anh/chị đang xem nhé:' : 'Nội dung tin nhắn'} />
+                placeholder={i === 0 ? hint : 'Nội dung tin nhắn'} />
               {s.text.length > 1500 && <span className="kb-count">{s.text.length}/2000</span>}
             </div>)}
         </div>))}
@@ -729,7 +729,7 @@ function ScriptForm({ script, ads = [], onClose }) {
                   </div>
                   {on && <div className="stack-s">
                     <Field label="Chữ trên nút" hint={`${r.q.length}/20 ký tự, Messenger cắt nút dài hơn`}><Input value={r.q} onChange={(q) => setReply(r.k, { q })} maxLength={20} placeholder="Ví dụ: Giá bao nhiêu ạ?" /></Field>
-                    <StepList steps={r.steps} onChange={(steps) => setReply(r.k, { steps })} max={MAX_REPLY_STEPS} />
+                    <StepList steps={r.steps} onChange={(steps) => setReply(r.k, { steps })} max={MAX_REPLY_STEPS} hint="Ví dụ: Dạ giá đã gồm đóng gói chống vỡ và giao tận nhà ạ." />
                   </div>}
                 </div>);
             })}
