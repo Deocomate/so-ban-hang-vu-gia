@@ -303,6 +303,9 @@ C('Đọc xong: có ảnh và ảnh nhỏ, hết chờ', [img.atts, !!img.pendin
 C('Ảnh hết hạn: đọc lại lần nữa', (await api.as(sale).call('fb_media_load', { book_id: VG, id: th.id, again: true })).queued, 1);
 flushMessengerSoon(); await repliesSettled();
 
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '9001', 'ev:99', 'out', 'nhan_vien', '[image, fallback]', '2026-11-01T06:00:00.000Z')`, [VG]);
+C('Tin ghi kiểu cũ "[image, fallback]" hiện bằng tiếng Việt', (await thread('9001')).items.find((m) => m.k && m.at === '2026-11-01T06:00:00.000Z').text, '[Ảnh] [Chia sẻ]');
+
 G('Quảng cáo của Page');
 let ads = await api.as(mkt).call('fb_scripts', { book_id: VG });
 C('Quảng cáo khách đã bấm có trong danh sách, kèm tiêu đề khách thấy', [ads.ads.find((a) => a.ad_id === AD)?.title, ads.ads_sync.ready], ['Bộ đồ thờ men lam', false]);

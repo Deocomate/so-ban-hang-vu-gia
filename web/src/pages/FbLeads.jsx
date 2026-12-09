@@ -274,7 +274,7 @@ function LeadSide({ l, go, onDeleted }) {
         <div className="mx-side-title">Nguồn</div>
         {l.ad_id ? <AdCard ad={l.ad || { ad_id: l.ad_id, title: l.ad_title }} /> : <div className="small">Nhắn trực tiếp vào Page</div>}
         {l.script_name && <div className="small">Kịch bản: <b>{l.script_name}</b>{l.script_sent_at ? ` · đã gửi ${dmyhm(l.script_sent_at)}` : ''}</div>}
-        {l.ad_id && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
+        {l.ad_id && l.script_name && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
         <dl className="mx-kv small">
           <dt>Nhắn lần đầu</dt><dd>{dmyhm(l.first_at)}</dd>
           <dt>Khách nhắn cuối</dt><dd>{l.last_in_at ? dmyhm(l.last_in_at) : '—'}</dd>
@@ -440,7 +440,7 @@ function AdCard({ ad, full }) {
             {ad.account_name && <span className="mx-tag" title="Tài khoản quảng cáo">{ad.account_name}</span>}</span>
         </div>
       </div>
-      {ad.title && ad.title !== ad.name && <div className="small"><span className="muted">Khách thấy: </span>{ad.title}</div>}
+      {ad.name && ad.title && ad.title !== ad.name && <div className="small"><span className="muted">Khách thấy: </span>{ad.title}</div>}
       {ad.body && <div className={`small mx-ad-body${full ? '' : ' clamp'}`}>{ad.body}</div>}
       <AdStats ad={ad} />
       <div className="row gap wrap small">

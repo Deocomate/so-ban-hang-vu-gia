@@ -104,6 +104,12 @@ function webhookAtts(msg) {
   }
   return out;
 }
+// Tin webhook ghi trước đây chỉ có loại tệp tiếng Anh ("[image, image]", "[fallback]") → chữ tiếng Việt như tin mới
+const OLD_TYPES = { image: 'image', video: 'video', audio: 'audio', file: 'file', sticker: 'sticker', fallback: 'share', template: 'share', share: 'share' };
+export function niceText(t) {
+  const m = /^\[([a-z_]+(?:, [a-z_]+)*)\]$/.exec(t || '');
+  return m ? attText(m[1].split(', ').map((x) => ({ type: OLD_TYPES[x] || 'file' }))) : t;
+}
 const describe = (msg) => msg.text ?? (msg.attachments?.length ? attText(webhookAtts(msg)) || '[Tệp]' : '');
 
 // Số điện thoại Việt Nam trong tin khách gõ (0xx… hoặc +84…), trả về dạng 0xxxxxxxxx
@@ -378,7 +384,7 @@ export function fb_leads(p) {
   // Tin cuối cùng của mỗi hội thoại (của khách hoặc của Page) cho dòng xem trước
   const last = new Map(all(`select m.psid, m.dir, m.who, m.text from fb_messages m
     join (select psid, max(id) as mx from fb_messages where book_id = ? group by psid) t on t.mx = m.id`, b).map((m) => [m.psid, m]));
-  for (const l of shown) { const m = last.get(l.psid); l.preview = m ? { dir: m.dir, who: m.who, text: m.text } : l.last_text ? { dir: 'in', text: l.last_text } : null; }
+  for (const l of shown) { const m = last.get(l.psid); l.preview = m ? { dir: m.dir, who: m.who, text: niceText(m.text) } : l.last_text ? { dir: 'in', text: l.last_text } : null; }
   const page = one(`select page_id from messenger_pages where book_id = ?`, b);
   return { rows: shown, total: rows.length, all: all_.length, counts, waiting: nWaiting, ads, page_id: page?.page_id || null, sync: syncState(b) };
 }
@@ -402,7 +408,7 @@ export function fb_lead(p) {
       const atts = json(m.attachments, null);
       // Tin kéo về trước đây chỉ ghi "[Ảnh]": chưa đọc đính kèm → giao diện nhờ máy chủ đọc lại (fb_media_load)
       const pending = !atts && !!m.mid && !m.mid.startsWith('ev:') && /^\[.*\]$/.test(m.text || '');
-      return { k: `m${m.id}`, dir: m.dir, who: m.who, text: m.text, at: m.created_at, atts: atts?.length ? atts : null, ...(pending || m.media_want ? { pending: true } : {}) };
+      return { k: `m${m.id}`, dir: m.dir, who: m.who, text: niceText(m.text), at: m.created_at, atts: atts?.length ? atts : null, ...(pending || m.media_want ? { pending: true } : {}) };
     }),
     ...evs.map((e) => ({ k: `e${e.id}`, dir: 'sys', err: e.result === 'loi', at: e.received_at,
       text: e.kind === 'tin_khach' ? `Trả lời tự động không gửi được${e.note ? `: ${e.note}` : ''}` : [e.text, e.note].filter(Boolean).join(' · ') })),

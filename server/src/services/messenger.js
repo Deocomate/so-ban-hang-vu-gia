@@ -22,6 +22,7 @@ export function messengerWebhook(headers, raw) {
 }
 
 // ---------- Hàng đợi ----------
+const MEDIA_PARALLEL = 8;   // đọc ảnh của một hội thoại: 8 tin một lượt
 let flushing = null; let again = false;
 export function flushMessengerSoon() {
   if (flushing) { again = true; return flushing; }
@@ -39,7 +40,7 @@ export function flushMessengerSoon() {
         for (;;) {
           const items = callService(mediaTake, { limit: 40 });
           if (!items.length) break;
-          for (const it of items) await runMedia(it);
+          for (let i = 0; i < items.length; i += MEDIA_PARALLEL) await Promise.all(items.slice(i, i + MEDIA_PARALLEL).map(runMedia));
         }
       } while (again);
     } catch (e) { console.error(new Date().toISOString(), 'messenger outbox', e); }
