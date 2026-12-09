@@ -408,7 +408,8 @@ export function fb_lead(p) {
       const atts = json(m.attachments, null);
       // Tin kéo về trước đây chỉ ghi "[Ảnh]": chưa đọc đính kèm → giao diện nhờ máy chủ đọc lại (fb_media_load)
       const pending = !atts && !!m.mid && !m.mid.startsWith('ev:') && /^\[.*\]$/.test(m.text || '');
-      return { k: `m${m.id}`, dir: m.dir, who: m.who, text: niceText(m.text), at: m.created_at, atts: atts?.length ? atts : null, ...(pending || m.media_want ? { pending: true } : {}) };
+      return { k: `m${m.id}`, dir: m.dir, who: m.who, text: niceText(m.text), at: m.created_at, atts: atts?.length ? atts : null,
+        ...(pending || m.media_want ? { pending: true } : {}), ...(m.media_want ? { queued: true } : {}) };
     }),
     ...evs.map((e) => ({ k: `e${e.id}`, dir: 'sys', err: e.result === 'loi', at: e.received_at,
       text: e.kind === 'tin_khach' ? `Trả lời tự động không gửi được${e.note ? `: ${e.note}` : ''}` : [e.text, e.note].filter(Boolean).join(' · ') })),

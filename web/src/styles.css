@@ -1931,3 +1931,4 @@ body { font-size: 13px; line-height: 1.45; }
 .mx-src { display: flex; gap: 10px; align-items: center; }
 .mx-side .mx-ad .mx-kv { margin: 0; }
 @media (max-width: 899px) { .mx-ads { grid-template-columns: 1fr; } }
+button.mx-att-wait { background: var(--surface); font: inherit; font-size: 13px; cursor: pointer; }

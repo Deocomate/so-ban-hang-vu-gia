@@ -337,7 +337,12 @@ function migrate(db, from) {
   if (from > 0 && from < 23) seedFbAds(db);
   db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);
   db.exec(`update messenger_pages set ads_status = 'cho' where ads_status = 'dang_chay'`);
-  db.exec(`update fb_messages set media_want = 1 where media_want = 2`);   // máy chủ khởi động lại giữa chừng: chạy tiếp
+  db.exec(`update fb_messages set media_want = 1 where media_want = 2`);
+  // Khách Messenger chưa có tên: xếp đọc tên (máy gửi đọc trong hội thoại của Page)
+  db.exec(`insert into fb_outbox (book_id, lead_id, psid, kind, created_at)
+    select l.book_id, l.id, l.psid, 'profile', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') from fb_leads l join messenger_pages m on m.book_id = l.book_id
+    where l.name is null and m.page_token is not null
+      and not exists (select 1 from fb_outbox o where o.lead_id = l.id and o.kind = 'profile' and o.status in ('cho', 'dang_gui'))`);   // máy chủ khởi động lại giữa chừng: chạy tiếp
   dropEmptyStaffRevenues(db);
   syncEmployeeCodes(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);

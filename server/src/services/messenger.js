@@ -84,7 +84,7 @@ async function runJob(j) {
   try {
     if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token, j.secret);
     for (const s of j.steps) {
-      if (s.profile) { name = await fetchName(j.token, j.psid); continue; }
+      if (s.profile) { name = await fetchName(j.token, j.psid, j.page_id); continue; }
       if (s.image) {
         let id = s.image.attachment_id;
         if (!id) { id = await uploadImage(j.token, s.image); attachments.push({ k: s.image.k, attachment_id: id }); }
@@ -129,7 +129,20 @@ async function uploadImage(token, img) {
 }
 
 // Tên khách (cần tính năng Business Asset User Profile Access); không đọc được thì bỏ qua
-async function fetchName(token, psid) {
+// Tên khách: lấy trong người tham gia hội thoại của Page (đủ với quyền nhắn tin của Page); không được thì hỏi hồ sơ khách
+// (cần tính năng Business Asset User Profile Access)
+async function fetchName(token, psid, pageId) {
+  if (pageId) {
+    try {
+      const q = new URLSearchParams({ platform: 'messenger', user_id: psid, fields: 'participants' });
+      const b = await graph(`/${encodeURIComponent(pageId)}/conversations?${q}`, { token, method: 'GET' });
+      const n = (b.data?.[0]?.participants?.data || []).find((x) => String(x.id) === String(psid))?.name;
+      if (n) return n;
+    } catch { /* hỏi hồ sơ khách */ }
+  }
+  return fetchProfileName(token, psid);
+}
+async function fetchProfileName(token, psid) {
   try { return (await graph(`/${encodeURIComponent(psid)}?fields=name`, { token, method: 'GET' })).name || null; } catch { return null; }
 }
 
@@ -169,7 +182,7 @@ function scheduleSync() {
 const isoTime = (t) => new Date(String(t || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toISOString();
 
 // Đính kèm của tin đọc qua Graph API → [{type, url, preview, name}] (cùng dạng với tin webhook)
-const MSG_FIELDS = 'id,message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data,video_data},shares{link,name,description}';
+const MSG_FIELDS = 'id,message,from,created_time,sticker,attachments.limit(50){mime_type,name,file_url,image_data,video_data},shares{link,name,description}';
 function convAtts(m) {
   const out = [];
   if (m.sticker) out.push({ type: 'sticker', url: m.sticker });

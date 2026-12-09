@@ -139,8 +139,9 @@ function Inbox({ go }) {
 }
 
 // Ảnh, video, ghi âm, tệp, nhãn dán, liên kết trong tin
-function Atts({ m, loading, onBroken }) {
-  if (!m.atts) return loading ? <div className="mx-att-wait"><span className="mx-spin" aria-hidden="true" /> Đang tải {m.text || 'tệp'}…</div> : null;
+function Atts({ m, loading, onBroken, onRetry }) {
+  if (!m.atts) return loading ? <div className="mx-att-wait"><span className="mx-spin" aria-hidden="true" /> Đang tải {m.text || 'tệp'}…</div>
+    : <button className="mx-att-wait" onClick={onRetry} title="Tải lại ảnh từ Meta"><Icon name="refresh" size={14} /> {m.text || 'Tệp'} · bấm để tải lại</button>;
   return (
     <div className="mx-atts">{m.atts.map((a, i) => {
       if ((a.type === 'image' || a.type === 'sticker') && a.url) return (
@@ -156,29 +157,34 @@ function Atts({ m, loading, onBroken }) {
   );
 }
 
-const MEDIA_POLLS = 12;
+const MEDIA_POLLS = 40; const MEDIA_TRIES = 3;
 function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
   const { rpc } = useApp();
   const [k, setK] = useState(0);
   const r = useRpcData('fb_lead', { id, t: tick, k });
   const l = r.data;
   const end = useRef(null);
-  // Tin ảnh chưa đọc (kéo về trước đây chỉ có chữ "[Ảnh]") hoặc ảnh hết hạn: nhờ máy chủ đọc lại từ Meta rồi tải lại vài lần
-  const asked = useRef({}); const polls = useRef(0);
+  // Tin ảnh chưa đọc (kéo về trước đây chỉ có chữ "[Ảnh]") hoặc ảnh hết hạn: nhờ máy chủ đọc lại từ Meta, tải lại hội thoại tới khi xong;
+  // đọc lỗi (Meta bận) thì tự thử lại tối đa 3 lần, sau đó để nút "bấm để tải lại"
+  const tries = useRef(0); const polls = useRef(0); const again = useRef(false); const busyLoad = useRef(false);
   const pend = !!l?.items.some((m) => m.pending);
-  const load = (again) => {
-    const key = again ? 'again' : 'load';
-    if (asked.current[key]) return;
-    asked.current[key] = true; polls.current = 0;
-    rpc('fb_media_load', { id, again }).then((x) => { if (x?.queued) setK((v) => v + 1); }).catch(() => {});
+  const queued = !!l?.items.some((m) => m.queued);
+  const load = (all) => {
+    if (busyLoad.current) return;
+    busyLoad.current = true; polls.current = 0;
+    rpc('fb_media_load', { id, again: all }).then((x) => { if (x?.queued) setK((v) => v + 1); }).catch(() => {}).finally(() => { busyLoad.current = false; });
   };
-  useEffect(() => { if (pend) load(false); }, [pend]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!pend || polls.current >= MEDIA_POLLS) return undefined;
+    if (pend && !queued && tries.current < MEDIA_TRIES) { tries.current += 1; load(false); }
+  }, [l]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!queued || polls.current >= MEDIA_POLLS) return undefined;
     const t = setTimeout(() => { polls.current += 1; setK((v) => v + 1); }, 2500);
     return () => clearTimeout(t);
-  }, [pend, k]);
-  const loading = pend && polls.current < MEDIA_POLLS;
+  }, [queued, k]);
+  const loading = queued || (pend && tries.current < MEDIA_TRIES);
+  const broken = () => { if (!again.current) { again.current = true; load(true); } };
+  const retry = () => { tries.current = 0; load(false); };
   const n = l?.items.length;
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [n, id]);
   const groups = useMemo(() => {
@@ -219,11 +225,11 @@ function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
                 const lastOfRun = !next || next.dir !== m.dir || next.who !== m.who || Date.parse(next.at) - Date.parse(m.at) > 5 * 60e3;
                 const firstOfRun = !prev || prev.dir !== m.dir || prev.who !== m.who;
                 const media = !!(m.atts || m.pending);
-                const showText = !!m.text && !(media && PLACEHOLDER.test(m.text) && (m.atts || loading));
+                const showText = !!m.text && !(media && PLACEHOLDER.test(m.text));
                 return (
                   <div key={m.k} className={`mx-msg ${m.dir}${lastOfRun ? ' tail' : ''}`}>
                     {m.dir === 'out' && firstOfRun && m.who !== 'page' && <div className="mx-who">{WHO[m.who] || 'Page'}</div>}
-                    {media && <Atts m={m} loading={loading} onBroken={() => load(true)} />}
+                    {media && <Atts m={m} loading={loading} onBroken={broken} onRetry={retry} />}
                     {(showText || !media) && <div className={`mx-bub${m.who === 'so' || m.who === 'tu_dong' ? ' auto' : ''}`}>{m.text || '—'}</div>}
                     {lastOfRun && <div className="mx-meta">{hm(m.at)}</div>}
                   </div>);

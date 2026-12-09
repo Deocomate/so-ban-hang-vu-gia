@@ -46,6 +46,10 @@ let failConvAfter = null;
 function graphGet(u, auth) {
   const parts = u.pathname.split('/').filter(Boolean);   // ['v23.0', id, edge]
   const after = u.searchParams.get('after') || '';
+  if (parts[2] === 'conversations' && u.searchParams.get('user_id')) {
+    const id = u.searchParams.get('user_id');
+    return { body: { data: Object.values(GRAPH_GET.conversations).flatMap((p) => p.data).filter((c) => c.participants.data.some((x) => x.id === id && x.name)) } };
+  }
   if (parts[2] === 'conversations') {
     if (failConvAfter === after) { failConvAfter = null; return { status: 400, body: { error: { code: 613, message: 'Calls to this api have exceeded the rate limit.' } } }; }
     return { body: GRAPH_GET.conversations[after] || { data: [] } };
@@ -305,6 +309,11 @@ flushMessengerSoon(); await repliesSettled();
 
 await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '9001', 'ev:99', 'out', 'nhan_vien', '[image, fallback]', '2026-11-01T06:00:00.000Z')`, [VG]);
 C('Tin ghi kiểu cũ "[image, fallback]" hiện bằng tiếng Việt', (await thread('9001')).items.find((m) => m.k && m.at === '2026-11-01T06:00:00.000Z').text, '[Ảnh] [Chia sẻ]');
+
+await api.sql(`update fb_leads set name = null where psid = '9002'`);
+await api.sql(`insert into fb_outbox (book_id, lead_id, psid, kind, created_at) select book_id, id, psid, 'profile', '2026-12-09T00:00:00Z' from fb_leads where psid = '9002'`);
+flushMessengerSoon(); await repliesSettled();
+C('Tên khách đọc trong hội thoại của Page (không cần duyệt quyền hồ sơ)', (await api.sql(`select name from fb_leads where psid = '9002'`))[0].name, 'Lê Văn Mới');
 
 G('Quảng cáo của Page');
 let ads = await api.as(mkt).call('fb_scripts', { book_id: VG });
