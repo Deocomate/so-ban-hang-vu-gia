@@ -496,7 +496,7 @@ export function OrderDetail({ id, onClose }) {
         {canSell && isDat && d.status !== 'huy' && <Btn icon="order" onClick={() => { onClose(); open('invoice-to-order', { order_id: id }); }}
           title="Gắn các hóa đơn đã lập trước của khách vào đơn này: hàng đã giao trừ vào phần còn phải giao">Gắn hóa đơn</Btn>}
         {/* Hàng lấy từ nhà cung cấp để bán: lập phiếu nhập sẵn các mặt hàng của hóa đơn, đơn giá = giá vốn; chọn nhà cung cấp, còn nợ thì vào công nợ nhà cung cấp */}
-        {can('nhap_hang') && !isDat && d.status !== 'huy' && d.status !== 'nhap' && <Btn icon="box" onClick={() => { onClose(); open('po-form', { mode: 'nhap', sales_order_id: id, cost_basis: 'avg',
+        {can('nhap_hang') && !isDat && d.status !== 'huy' && d.status !== 'nhap' && <Btn icon="box" onClick={() => { onClose(); open('po-form', { mode: 'nhap', sales_order_id: id, cost_basis: 'avg', order_date: d.order_date,
           lines: (lines.data || []).filter((l) => l.product_id && Number(l.qty) > 0).map((l) => ({ product_id: l.product_id, qty: Number(l.qty) })) }); }}
           title="Lập phiếu nhập hàng từ nhà cung cấp cho các mặt hàng của hóa đơn này, đơn giá lấy theo giá vốn">Lập phiếu nhập hàng</Btn>}
         {canSell && d.delivered_value > 0 && <Btn icon="return" onClick={() => open('return', { order: d })}>Trả hàng</Btn>}

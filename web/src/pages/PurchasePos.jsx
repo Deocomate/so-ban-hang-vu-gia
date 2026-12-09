@@ -179,7 +179,7 @@ function PayBox({ label, amount, onAmount, full, fundId, onFund, method, onMetho
 }
 
 // ===================== PHIẾU NHẬP HÀNG / ĐẶT HÀNG NHẬP =====================
-export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order_id, supplier_id: sup0, lines: lines0, product_id, cost_basis, onClose }) {
+export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order_id, supplier_id: sup0, lines: lines0, product_id, cost_basis, order_date: date0, onClose }) {
   const { settings, open, can, rpc, toast } = useApp();
   const products = useProducts();
   const suppliers = useSuppliers();
@@ -190,7 +190,7 @@ export function PurchasePos({ id, copy_id, mode: mode0, kind: kind0, sales_order
   const src = id || copy_id;
   const [loaded, setLoaded] = useState(!src);
   const [f, setF] = useState({
-    mode: mode0 || (kind0 === 'dat_sx' || sales_order_id ? 'dat' : 'nhap'), kind: kind0 || 'mua_san', supplier_id: sup0 || '', order_date: todayVN(), expected_date: '',
+    mode: mode0 || (kind0 === 'dat_sx' || sales_order_id ? 'dat' : 'nhap'), kind: kind0 || 'mua_san', supplier_id: sup0 || '', order_date: date0 || todayVN(), expected_date: '',
     sales_order_id: sales_order_id || '', prod_step: '', invoice_no: '', discount: 0, note: '', status: 'xac_nhan', code: '', status0: null,
     lines: (lines0 || []).map((l) => ({ key: ++seq, product_id: l.product_id, qty: l.qty, unit_price: l.unit_cost ?? null, discount: 0, conv: 1, note: '', sales_order_line_id: l.sales_order_line_id || null })),
     pay: { amount: null, fund_id: '', method: 'Chuyển khoản' },
