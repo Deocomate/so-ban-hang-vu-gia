@@ -81,20 +81,21 @@ function SyncBar({ sync, onStarted }) {
 }
 
 // ---------- Hộp thư ----------
-const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
+const QUIET = [['1', 'Khách im từ 1 ngày'], ['3', 'Khách im từ 3 ngày'], ['7', 'Khách im từ 7 ngày'], ['30', 'Khách im từ 30 ngày']];
+const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ['cham_soc', 'Cần chăm sóc lại'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
 
 function Inbox({ go }) {
   const { can } = useApp();
-  const [filter, setFilter] = useState(''); const [ad, setAd] = useState('');
+  const [filter, setFilter] = useState(''); const [ad, setAd] = useState(''); const [quiet, setQuiet] = useState('1');
   const [q, setQ] = useState(''); const [term, setTerm] = useState('');
   const [tick, setTick] = useState(0); const [sel, setSel] = useState(null); const [side, setSide] = useState(false);
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
-  const r = useRpcData('fb_leads', { status: filter || null, ad_id: ad || null, q: term, t: tick });
+  const r = useRpcData('fb_leads', { status: filter || null, ad_id: ad || null, q: term, quiet: Number(quiet), t: tick });
   const d = r.data;
   const syncing = d?.sync?.status === 'cho' || d?.sync?.status === 'dang_chay';
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), syncing ? 4000 : 30000); return () => clearInterval(id); }, [syncing]);
   useEffect(() => { if (!sel && d?.rows?.length && isWide()) setSel(d.rows[0].id); }, [d, sel]);
-  const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : d.counts[k]);
+  const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : k === 'cham_soc' ? d.care : d.counts[k]);
   const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.ad_name || a.ad_title || a.script_name || a.ad_id} (${a.n})` })),
     { value: 'none', label: 'Nhắn trực tiếp (không qua quảng cáo)' }], [d?.ads]);
   return (
@@ -107,8 +108,9 @@ function Inbox({ go }) {
           <div className="mx-list-head">
             <Search value={q} onChange={setQ} placeholder="Tìm tên, SĐT, nội dung, ghi chú" />
             <div className="mx-filters" role="tablist">{FILTERS.map(([k, l]) => (
-              <button key={k} role="tab" aria-selected={filter === k} className={`chip${filter === k ? ' on' : ''}${k === 'cho_tra_loi' && count(k) ? ' hot' : ''}`} onClick={() => setFilter(k)}>
+              <button key={k} role="tab" aria-selected={filter === k} className={`chip${filter === k ? ' on' : ''}${(k === 'cho_tra_loi' || k === 'cham_soc') && count(k) ? ' hot' : ''}`} onClick={() => setFilter(k)}>
                 {l}{count(k) != null && <span className="mx-n">{count(k)}</span>}</button>))}</div>
+            {filter === 'cham_soc' && <Select value={quiet} onChange={setQuiet} options={QUIET.map(([v, lb]) => ({ value: v, label: lb }))} />}
             {(d?.ads?.length > 0) && <Select value={ad} onChange={setAd} options={adOpts} />}
           </div>
           <div className="mx-items">
@@ -124,7 +126,8 @@ function Inbox({ go }) {
                     <span className="mx-item-top"><b className="mx-name">{leadName(l)}</b><span className="mx-time">{ago(l.last_at)}</span></span>
                     <span className="mx-snip">{p?.dir === 'out' && <span className="muted">{p.who === 'nhan_vien' || p.who === 'page' ? 'Page' : WHO[p.who] || 'Page'}: </span>}{p?.text || '—'}</span>
                     <span className="mx-tags"><span className={`mx-st ${tone}`}>{sl}</span>{l.ad_id && <span className="mx-tag" title={adLabel(l)}>QC · {adLabel(l)}</span>}
-                      {l.customer_code && <span className="mx-tag">KH {l.customer_code}</span>}</span>
+                      {l.customer_code && <span className="mx-tag">KH {l.customer_code}</span>}
+                      {l.care && <span className="mx-tag care" title="Page nhắn cuối, khách chưa trả lời">Khách im {ago(l.quiet_at)}</span>}</span>
                   </span>
                   {l.waiting && <span className="mx-badge" title="Khách đang chờ trả lời" />}
                 </button>);
@@ -160,7 +163,8 @@ function Atts({ m, loading, onBroken, onRetry }) {
 
 const MEDIA_POLLS = 40; const MEDIA_TRIES = 3;
 function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
-  const { rpc } = useApp();
+  const { rpc, can } = useApp();
+  const { run, busy } = useAction();
   const [k, setK] = useState(0);
   const r = useRpcData('fb_lead', { id, t: tick, k });
   const l = r.data;
@@ -214,6 +218,10 @@ function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
         {l.waiting && <div className={`mx-banner ${l.window_open ? 'warn' : 'bad'}`}>
           <Icon name="clock" size={16} /> Khách đang chờ trả lời từ {ago(l.last_in_at)} trước.
           {!l.window_open && ' Đã quá 24 giờ: Meta chỉ cho Page nhắn lại khi khách nhắn tiếp.'}</div>}
+        {l.care && <div className="mx-banner info">
+          <Icon name="bell" size={16} /><span className="grow">Page nhắn cuối {ago(l.quiet_at)} trước, khách chưa trả lời: nên hỏi lại để tư vấn thêm.
+            {l.agent_open ? ` Nhân viên còn nhắn được trong hộp thư Meta tới ${dmyhm(l.agent_until)}.` : ` Đã quá 7 ngày từ tin cuối của khách nên Meta không cho nhắn lại${l.phone ? `: gọi ${l.phone}` : ''}.`}</span>
+          {can('messenger') && <Btn small busy={busy} onClick={async () => { if (await run('fb_lead_care', { id }, 'Đã ghi nhận chăm sóc lại')) setK((x) => x + 1); }}>Đã chăm sóc</Btn>}</div>}
         <div className="mx-msgs">
           {l.total_msgs > l.items.filter((m) => m.dir !== 'sys').length && <div className="mx-sys small">Đang hiện các tin gần nhất · tổng {l.total_msgs} tin</div>}
           {groups.length === 0 && <div className="mx-sys">Chưa có tin nhắn nào được lưu.</div>}

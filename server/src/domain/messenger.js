@@ -406,7 +406,7 @@ export function outboxDone({ id, ok, note, attachments = [], name }) {
 
 // ---------- Khách Messenger (nhân viên bán hàng) ----------
 const leadCols = `l.id, l.psid, l.name, l.ad_id, l.ad_title, l.status, l.phone, l.note, l.customer_id, l.first_at, l.last_in_at, l.last_out_at,
-  l.last_text, l.in_count, l.script_ad_id, l.script_sent_at, l.choices, s.name as script_name, c.code as customer_code, c.name as customer_name,
+  l.last_text, l.in_count, l.script_ad_id, l.script_sent_at, l.choices, l.care_at, s.name as script_name, c.code as customer_code, c.name as customer_name,
   a.name as ad_name, a.image_url as ad_image, a.campaign_name as ad_campaign, a.status as ad_status`;
 const leadJoin = `from fb_leads l left join fb_ad_scripts s on s.book_id = l.book_id and s.ad_id = l.ad_id left join customers c on c.id = l.customer_id
   left join fb_ads a on a.book_id = l.book_id and a.ad_id = l.ad_id`;
@@ -414,6 +414,20 @@ const leadJoin = `from fb_leads l left join fb_ad_scripts s on s.book_id = l.boo
 const waiting = (l) => !!l.last_in_at && (!l.last_out_at || l.last_in_at > l.last_out_at);
 const lastAt = (l) => [l.last_in_at, l.last_out_at, l.first_at].filter(Boolean).sort().pop();
 const WINDOW_MS = 24 * 3600e3;   // Meta chỉ cho Page nhắn khách trong 24 giờ kể từ tin cuối của khách
+const AGENT_MS = 7 * 24 * 3600e3;   // nhân viên trả lời trong hộp thư Meta: tối đa 7 ngày kể từ tin cuối của khách
+// Cần chăm sóc lại: Page (nhân viên, sổ hoặc trả lời tự động) là người nhắn cuối, khách im lặng từ quietDays ngày trở lên,
+// khách chưa chốt đơn / không phù hợp, và chưa đánh dấu "đã chăm sóc" sau tin cuối đó
+export const QUIET_DAYS = [1, 3, 7, 30];
+const CARE_SKIP = ['chot_don', 'khong_phu_hop'];
+function careOf(l, m, quietMs, now = Date.now()) {
+  l.quiet_at = m?.dir === 'out' ? m.created_at : null;
+  l.care = !!l.quiet_at && !!l.last_in_at && !CARE_SKIP.includes(l.status) && now - Date.parse(l.quiet_at) >= quietMs && (!l.care_at || l.care_at < l.quiet_at);
+  return l.care;
+}
+const quietMsOf = (p) => (QUIET_DAYS.includes(Number(p.quiet)) ? Number(p.quiet) : 1) * 24 * 3600e3;
+const lastMsgs = (b, psid) => new Map(all(`select m.psid, m.dir, m.who, m.text, m.created_at from fb_messages m
+    join (select psid, max(created_at) as mx from fb_messages where book_id = ?${psid ? ' and psid = ?' : ''} group by psid) t on t.psid = m.psid and t.mx = m.created_at
+    where m.book_id = ?`, ...(psid ? [b, psid, b] : [b, b])).map((m) => [m.psid, m]));
 
 function syncState(b) {
   const r = one(`select page_id, page_token, sync_status, sync_note, sync_at, sync_count, sync_next_at from messenger_pages where book_id = ?`, b);
@@ -425,25 +439,25 @@ export function fb_leads(p) {
   const b = p.book_id;
   requirePerm(b, 'xem_messenger');
   const all_ = all(`select ${leadCols} ${leadJoin} where l.book_id = ?`, b);
-  for (const l of all_) { l.waiting = waiting(l); l.last_at = lastAt(l); }
+  // Tin cuối cùng của mỗi hội thoại (của khách hoặc của Page): dòng xem trước và lọc "cần chăm sóc lại"
+  const last = lastMsgs(b);
+  const quietMs = quietMsOf(p);
+  for (const l of all_) { l.waiting = waiting(l); l.last_at = lastAt(l); careOf(l, last.get(l.psid), quietMs); }
   all_.sort((x, y) => (y.last_at || '').localeCompare(x.last_at || ''));
   const counts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]));
-  let nWaiting = 0;
-  for (const l of all_) { counts[l.status]++; if (l.waiting) nWaiting++; }
+  let nWaiting = 0; let nCare = 0;
+  for (const l of all_) { counts[l.status]++; if (l.waiting) nWaiting++; if (l.care) nCare++; }
   const ads = all(`select l.ad_id, max(l.ad_title) as ad_title, count(*) as n, max(s.name) as script_name, max(a.name) as ad_name
     from fb_leads l left join fb_ad_scripts s on s.book_id = l.book_id and s.ad_id = l.ad_id left join fb_ads a on a.book_id = l.book_id and a.ad_id = l.ad_id
     where l.book_id = ? and l.ad_id is not null group by l.ad_id order by n desc`, b);
   const q = fold(str(p.q));
-  const rows = all_.filter((l) => (!p.status || (p.status === 'cho_tra_loi' ? l.waiting : l.status === p.status))
+  const rows = all_.filter((l) => (!p.status || (p.status === 'cho_tra_loi' ? l.waiting : p.status === 'cham_soc' ? l.care : l.status === p.status))
     && (!p.ad_id || (p.ad_id === 'none' ? !l.ad_id : l.ad_id === p.ad_id))
     && (!q || [l.name, l.phone, l.last_text, l.note, l.ad_title, l.ad_name, l.psid].some((x) => fold(x).includes(q))));
   const shown = rows.slice(0, 400);
-  // Tin cuối cùng của mỗi hội thoại (của khách hoặc của Page) cho dòng xem trước
-  const last = new Map(all(`select m.psid, m.dir, m.who, m.text from fb_messages m
-    join (select psid, max(id) as mx from fb_messages where book_id = ? group by psid) t on t.mx = m.id`, b).map((m) => [m.psid, m]));
   for (const l of shown) { const m = last.get(l.psid); l.preview = m ? { dir: m.dir, who: m.who, text: niceText(m.text) } : l.last_text ? { dir: 'in', text: l.last_text } : null; }
   const page = one(`select page_id from messenger_pages where book_id = ?`, b);
-  return { rows: shown, total: rows.length, all: all_.length, counts, waiting: nWaiting, ads, page_id: page?.page_id || null, sync: syncState(b) };
+  return { rows: shown, total: rows.length, all: all_.length, counts, waiting: nWaiting, care: nCare, ads, page_id: page?.page_id || null, sync: syncState(b) };
 }
 
 function leadOf(b, id) {
@@ -476,7 +490,9 @@ export function fb_lead(p) {
     ? all(`select id, code, name, phone from customers where book_id = ? and replace(replace(replace(coalesce(phone, ''), ' ', ''), '.', ''), '-', '') like ? limit 5`, b, `%${tail}%`) : [];
   const page = one(`select page_id from messenger_pages where book_id = ?`, b);
   const ad = l.ad_id ? one(`select * from fb_ads where book_id = ? and ad_id = ?`, b, l.ad_id) : null;
-  return { ...l, choices: json(l.choices, null) || [], ad: ad && adOut(ad), waiting: waiting(l), window_open: !!l.last_in_at && Date.now() - Date.parse(l.last_in_at) < WINDOW_MS,
+  careOf(l, lastMsgs(b, l.psid).get(l.psid), quietMsOf(p));
+  const agentUntil = l.last_in_at ? new Date(Date.parse(l.last_in_at) + AGENT_MS).toISOString() : null;
+  return { ...l, agent_until: agentUntil, agent_open: !!agentUntil && agentUntil > nowIso(), choices: json(l.choices, null) || [], ad: ad && adOut(ad), waiting: waiting(l), window_open: !!l.last_in_at && Date.now() - Date.parse(l.last_in_at) < WINDOW_MS,
     items, total_msgs: one(`select count(*) as n from fb_messages where book_id = ? and psid = ?`, b, l.psid).n,
     matches, page_id: page?.page_id || null, can_send: can(b, 'messenger') };
 }
@@ -523,6 +539,16 @@ export function fb_lead_delete(p) {
 }
 
 // Nhân viên gửi (lại) kịch bản của quảng cáo cho khách
+// Nhân viên đã chăm sóc lại khách (nhắn lại / gọi điện): bỏ khỏi danh sách "cần chăm sóc lại" cho tới lần Page nhắn cuối tiếp theo
+export function fb_lead_care(p) {
+  const b = p.book_id;
+  requirePerm(b, 'messenger');
+  const l = leadOf(b, p.id);
+  const now = nowIso();
+  update('fb_leads', { id: l.id }, { care_at: now, updated_at: now });
+  return { ok: true };
+}
+
 export function fb_lead_send_script(p) {
   const b = p.book_id;
   requirePerm(b, 'messenger');

@@ -403,4 +403,25 @@ C('Phân tích 90 ngày: chuỗi ngày, bản đồ giờ, tỉ lệ trả lời
 C('Phân tích: khách theo quảng cáo', fst.ads.some((a) => a.ad_id === AD), true);
 await E('Thủ kho không xem phân tích', () => api.as(kho).call('fb_stats', { book_id: VG }), 'chưa được cấp quyền');
 
+G('Khách cần chăm sóc lại');
+const ago_ = (d) => new Date(Date.now() - d * 86400e3).toISOString();
+const care = async (psid, quiet) => { const r = await api.as(sale).call('fb_leads', { book_id: VG, status: 'cham_soc', ...(quiet ? { quiet } : {}) }); return [r.care, r.rows.some((l) => l.psid === psid)]; };
+await api.sql(`insert into fb_leads (id, book_id, psid, name, status, first_at, last_in_at, last_out_at, in_count, updated_at) values ('care1', ?, '5050', 'Khách im lặng', 'da_tu_van', ?, ?, ?, 1, ?)`, [VG, ago_(4), ago_(4), ago_(2), ago_(2)]);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '5050', 'cc1', 'in', 'khach', 'Bàn thờ 1m97 giá sao ạ', ?), (?, '5050', 'cc2', 'out', 'nhan_vien', 'Dạ cho em xin SĐT ạ', ?)`, [VG, ago_(4), VG, ago_(2)]);
+C('Page nhắn cuối, khách im 2 ngày: vào danh sách chăm sóc lại', (await care('5050'))[1], true);
+C('Chọn im lặng từ 3 ngày: chưa tới', (await care('5050', 3))[1], false);
+const c1 = await api.as(sale).call('fb_lead', { book_id: VG, id: 'care1' });
+C('Hồ sơ khách: cần chăm sóc, mốc tin cuối của Page, còn nhắn được trên Meta', [c1.care, c1.quiet_at.slice(0, 10), c1.agent_open], [true, ago_(2).slice(0, 10), true]);
+await api.as(sale).call('fb_lead_care', { book_id: VG, id: 'care1' });
+C('Bấm đã chăm sóc: rời danh sách', (await care('5050'))[1], false);
+await api.sql(`update fb_leads set care_at = ? where id = 'care1'`, [ago_(1.8)]);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '5050', 'cc3', 'out', 'nhan_vien', 'Anh/chị còn quan tâm mẫu ban thờ không ạ', ?)`, [VG, ago_(1.5)]);
+C('Page nhắn lại mà khách vẫn im: quay lại danh sách', (await care('5050'))[1], true);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '5050', 'cc4', 'in', 'khach', 'Để mình xem đã', ?)`, [VG, ago_(1.2)]);
+C('Khách trả lời: không còn cần chăm sóc lại', (await care('5050'))[1], false);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '5050', 'cc5', 'out', 'nhan_vien', 'Dạ vâng ạ', ?)`, [VG, ago_(1.1)]);
+await api.sql(`update fb_leads set status = 'chot_don' where id = 'care1'`);
+C('Khách đã chốt đơn: không nhắc chăm sóc', (await care('5050'))[1], false);
+await E('Thủ kho không đánh dấu được', () => api.as(kho).call('fb_lead_care', { book_id: VG, id: 'care1' }), 'chưa được cấp quyền');
+
 finish('Messenger');
