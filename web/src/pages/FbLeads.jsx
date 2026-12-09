@@ -281,6 +281,7 @@ function LeadSide({ l, go, onDeleted }) {
         <div className="mx-side-title">Nguồn</div>
         {l.ad_id ? <AdCard ad={l.ad || { ad_id: l.ad_id, title: l.ad_title }} /> : <div className="small">Nhắn trực tiếp vào Page</div>}
         {l.script_name && <div className="small">Kịch bản: <b>{l.script_name}</b>{l.script_sent_at ? ` · đã gửi ${dmyhm(l.script_sent_at)}` : ''}</div>}
+        {l.choices?.length > 0 && <div className="small"><span className="muted">Khách đã chọn: </span>{l.choices.map((c) => c.q).join(' › ')}</div>}
         {l.ad_id && l.script_name && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
         <dl className="mx-kv small">
           <dt>Nhắn lần đầu</dt><dd>{dmyhm(l.first_at)}</dd>
@@ -523,7 +524,7 @@ function Scripts() {
       {d && d.mode !== 'bat' && <Note tone="warn">Page đang ở chế độ <b>{MODE[d.mode]}</b>: kịch bản chưa tự gửi cho khách bấm quảng cáo. Bật ở <b>Thiết lập → Messenger</b>.
         {d.mode === 'thu' && <> Để thử, nhắn vào Page “<b>#thu</b> &lt;mã quảng cáo&gt;”.</>}</Note>}
       {s && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
-      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi lần lượt các tin bạn soạn (chữ, ảnh), mỗi tin cách nhau vài giây kèm “đang soạn tin…” như người thật; tin cuối kèm các nút câu hỏi. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
+      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi bước đầu của kịch bản: các tin bạn soạn (chữ, ảnh), mỗi tin cách nhau vài giây kèm “đang soạn tin…” như người thật, rồi các nút cho khách chọn; khách bấm nút nào sổ gửi tiếp bước của nút đó, có thể xin SĐT để gửi báo giá. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
       <div className="row gap wrap">
         <div style={{ flex: '1 1 260px', maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tìm tên quảng cáo, chiến dịch, nội dung, ID" /></div>
         <div className="mx-filters">{AD_FILTERS.map(([k, l]) => (
@@ -532,6 +533,13 @@ function Scripts() {
         {d?.can_edit && <Btn kind="primary" icon="plus" onClick={() => setForm({})}>Thêm kịch bản</Btn>}
       </div>
       {!d && !r.error && <div className="muted">Đang tải…</div>}
+      {d && <button className="mx-ad-card kb-general" onClick={() => (d.can_edit ? setForm(d.scripts.find((x) => x.id === d.page_script?.id) || { ad_id: 'page' }) : null)} disabled={!d.can_edit && !d.page_script}>
+        <span className="kb-general-ico"><Icon name="chat" size={26} /></span>
+        <span className="mx-ad-main"><b className="mx-ad-name">Kịch bản chung: khách nhắn thẳng vào Page</b>
+          <span className="small muted">Gửi cho khách nhắn vào Page lần đầu mà không qua quảng cáo: hỏi khách cần gì, rẽ nhánh theo lựa chọn, xin SĐT để gửi báo giá.</span>
+          <span className={`mx-ad-script${d.page_script ? (d.page_script.active ? ' on' : ' off') : ''}`}>
+            {d.page_script ? `Kịch bản: ${d.page_script.name}${d.page_script.active ? '' : ' (đang tắt)'}` : d.can_edit ? 'Chưa có kịch bản · bấm để soạn' : 'Chưa có kịch bản'}</span></span>
+      </button>}
       {d && shown.length === 0 && <div className="mx-empty"><Icon name="chat" size={28} /><div>{ads.length ? 'Không có quảng cáo khớp bộ lọc' : 'Chưa có quảng cáo nào'}</div></div>}
       <div className="mx-ads">{shown.map((a) => (
         <button key={a.ad_id} className="mx-ad-card" onClick={() => open(a)}>
@@ -556,10 +564,9 @@ function Scripts() {
 
 // ---------- Soạn kịch bản: chuỗi tin (chữ, ảnh) có thời gian chờ + các nút câu hỏi, xem trước như Messenger ----------
 const DELAYS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
-const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_IMAGES = 10; const MAX_REPLIES = 10;
+const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_IMAGES = 10;
 const say = (text = '', delay = 2) => ({ k: uid(), type: 'text', text, delay });
 const pics = (delay = 2) => ({ k: uid(), type: 'image', images: [], delay });
-const blankReply = () => ({ k: uid(), q: '', steps: [say('', 1)] });
 // Thời gian chờ như người gõ: tin dài chờ lâu hơn (khoảng 25 ký tự / giây), ảnh 2 giây
 const autoDelay = (s, i) => (i === 0 ? 0 : s.type === 'image' ? 2 : Math.min(8, Math.max(1, Math.round(s.text.length / 25))));
 const filled = (s) => (s.type === 'image' ? s.images.length > 0 : !!s.text.trim());
@@ -643,10 +650,103 @@ function StepList({ steps, onChange, max, hint = 'Ví dụ: Dạ Gốm Vũ Gia x
   );
 }
 
-// Khung xem trước: khách nhận gì, cách nhau bao lâu; bấm nút câu hỏi để xem câu trả lời
-function Phone({ steps, replies, natural, onAsk }) {
-  const [asked, setAsked] = useState(null);
-  const shown = replies.filter((r) => r.q.trim());
+// ---------- Kịch bản rẽ nhánh: các bước, mỗi bước có nút cho khách chọn dẫn sang bước khác ----------
+const MAX_NODES = 40;
+const nodeId = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const newNode = (title = '', text = '') => ({ id: nodeId(), title, steps: [say(text, 1)], buttons: [], ask: null, after: null });
+const btn = (q = '', to = '') => ({ k: uid(), q, to });
+const nodeName = (n, i) => n.title.trim() || (i === 0 ? 'Bắt đầu' : 'Bước chưa đặt tên');
+
+// Cây các bước theo nút bấm, bắt đầu từ bước đầu; bước chưa có nút nào dẫn tới xếp riêng
+function outline(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const seen = new Set(); const rows = [];
+  const walk = (n, depth, via) => {
+    if (!n) return;
+    if (seen.has(n.id)) { rows.push({ n, depth, via, again: true }); return; }
+    seen.add(n.id); rows.push({ n, depth, via });
+    for (const b of n.buttons) if (b.to) walk(byId.get(b.to), depth + 1, b.q || 'Nút chưa đặt tên');
+    if (n.ask === 'phone' && n.after) walk(byId.get(n.after), depth + 1, 'Khách gửi SĐT');
+  };
+  walk(nodes[0], 0, null);
+  return { rows, loose: nodes.filter((n) => !seen.has(n.id)) };
+}
+
+function FlowTree({ nodes, sel, onSel, onAdd }) {
+  const { rows, loose } = outline(nodes);
+  const idx = new Map(nodes.map((n, i) => [n.id, i]));
+  const item = (n, depth, via, again, key) => (
+    <button type="button" key={key} className={`kb-node${n.id === sel ? ' on' : ''}${again ? ' again' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onSel(n.id)}>
+      {via && <span className="kb-via">↳ {via}</span>}
+      <span className="kb-node-t">{again ? '↺ ' : ''}{nodeName(n, idx.get(n.id))}{n.ask === 'phone' ? ' · xin SĐT' : ''}</span>
+    </button>);
+  return (
+    <div className="kb-tree">
+      {rows.map((r, i) => item(r.n, r.depth, r.via, r.again, `r${i}`))}
+      {loose.length > 0 && <><div className="kb-tree-sep small muted">Chưa có nút nào dẫn tới</div>{loose.map((n) => item(n, 0, null, false, n.id))}</>}
+      {nodes.length < MAX_NODES && <Btn small icon="plus" onClick={onAdd}>Thêm bước</Btn>}
+    </div>
+  );
+}
+
+// Chọn bước tiếp theo cho một nút (hoặc tạo bước mới mang tên nút)
+function NextPick({ nodes, value, onChange, onNew, empty = 'Chọn bước tiếp theo…', self }) {
+  return (
+    <select className="inp kb-next" value={value || ''} onChange={(e) => (e.target.value === '+' ? onNew() : onChange(e.target.value))}>
+      <option value="">{empty}</option>
+      {nodes.map((n, i) => n.id !== self && <option key={n.id} value={n.id}>{nodeName(n, i)}</option>)}
+      {nodes.length < MAX_NODES && <option value="+">+ Tạo bước mới</option>}
+    </select>
+  );
+}
+
+function NodeEdit({ nodes, node, index, onChange, onNew, onSel, onDelete }) {
+  const set = (v) => onChange({ ...node, ...v });
+  const setBtn = (k, v) => set({ buttons: node.buttons.map((b) => (b.k === k ? { ...b, ...v } : b)) });
+  const newFor = (k, title) => { const n = onNew(title); setBtn(k, { to: n.id }); };
+  return (
+    <div className="stack">
+      <div className="row gap">
+        <div className="grow"><Field label={index === 0 ? 'Tên bước (bước đầu, gửi khi khách bấm quảng cáo)' : 'Tên bước (chỉ để bạn dễ nhận ra)'}>
+          <Input value={node.title} onChange={(title) => set({ title })} maxLength={60} placeholder={index === 0 ? 'Bắt đầu' : 'Ví dụ: Hỏi kích thước ban thờ'} /></Field></div>
+        {index > 0 && <Btn small icon="trash" onClick={onDelete} title="Xóa bước này">Xóa bước</Btn>}
+      </div>
+      <div><div className="field-label">Tin gửi ở bước này</div>
+        <StepList steps={node.steps} onChange={(steps) => set({ steps })} max={index === 0 ? MAX_STEPS : MAX_REPLY_STEPS}
+          hint={index === 0 ? undefined : 'Ví dụ: Dạ bên em có 3 cỡ ban thờ chung cư ạ, anh/chị xem ảnh nhé:'} /></div>
+      <div className="kb-btns">
+        <div className="field-label">Nút cho khách chọn <span className="muted">(hiện dưới tin cuối, tối đa 10 nút, mỗi nút ≤ 20 ký tự)</span></div>
+        {node.buttons.map((b) => (
+          <div key={b.k} className="kb-btn-row">
+            <span className="kb-btn-q"><Input value={b.q} onChange={(q) => setBtn(b.k, { q })} maxLength={20} placeholder="Ví dụ: Men lam" /></span>
+            <span className="kb-arrow">→</span>
+            <NextPick nodes={nodes} value={b.to} self={node.id} onChange={(to) => setBtn(b.k, { to })} onNew={() => newFor(b.k, b.q)} />
+            <button type="button" className="icon-btn" disabled={!b.to} title="Mở bước này" aria-label="Mở bước này" onClick={() => onSel(b.to)}><Icon name="chev" size={15} /></button>
+            <button type="button" className="icon-btn" title="Bỏ nút" aria-label="Bỏ nút" onClick={() => set({ buttons: node.buttons.filter((x) => x.k !== b.k) })}><Icon name="trash" size={15} /></button>
+          </div>))}
+        {node.buttons.length < 10 && <div><Btn small icon="plus" onClick={() => set({ buttons: [...node.buttons, btn()] })}>Thêm nút</Btn></div>}
+      </div>
+      <div className="kb-ask">
+        <Check checked={node.ask === 'phone'} onChange={(on) => set({ ask: on ? 'phone' : null, after: on ? node.after : null })}>
+          Xin số điện thoại: thêm nút “Gửi số điện thoại” của Messenger, khách cũng có thể tự gõ số</Check>
+        {node.ask === 'phone' && <div className="row gap wrap small">
+          <span>Khách gửi SĐT xong thì gửi bước</span>
+          <NextPick nodes={nodes} value={node.after} self={node.id} empty="Không gửi gì thêm" onChange={(after) => set({ after: after || null })}
+            onNew={() => { const n = onNew('Cảm ơn khách'); set({ after: n.id }); }} />
+        </div>}
+        {node.ask === 'phone' && <div className="small muted">Sổ tự ghi SĐT vào khách, chuyển khách sang “Tiềm năng”.</div>}
+      </div>
+    </div>
+  );
+}
+
+// Khung xem trước: đi thử kịch bản như khách, bấm nút để sang nhánh
+function Phone({ nodes, natural, onAt }) {
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const [path, setPath] = useState([]);   // [{id, said}] said: chữ khách bấm / gửi trước bước đó
+  const trail = [{ id: nodes[0]?.id, said: null }, ...path].filter((x) => byId.has(x.id));
+  const last = byId.get(trail[trail.length - 1]?.id);
+  const go = (id, said) => { setPath((p) => [...p, { id, said }]); onAt?.(id); };
   const flow = (list) => list.filter(filled).map((s) => (
     <React.Fragment key={s.k}>
       {s.delay > 0 && <div className="kb-wait"><span className="kb-dots"><i /><i /><i /></span>{waitText(s.delay, natural)}</div>}
@@ -654,21 +754,28 @@ function Phone({ steps, replies, natural, onAsk }) {
         ? <div className={`kb-pics n${Math.min(s.images.length, 3)}`}>{s.images.map((im) => (im.src ? <img key={im.k} src={im.src} alt="" /> : <span key={im.k} className="kb-pic-miss"><Icon name="image" size={16} /></span>))}</div>
         : <div className="kb-bub">{s.text}</div>}
     </React.Fragment>));
-  const total = (list) => list.filter(filled).reduce((n, s) => n + s.delay, 0);
-  const r = asked != null ? shown[asked] : null;
-  const chips = shown.length > 0 && <div className="kb-chips">{shown.map((x, i) => (
-    <button type="button" key={x.k} className={`kb-chip${asked === i ? ' on' : ''}`} onClick={() => { setAsked(i); onAsk?.(x.k); }}>{x.q}</button>))}</div>;
+  const chips = last && (last.buttons.some((b) => b.q.trim() && b.to) || last.ask === 'phone') && (
+    <div className="kb-chips">
+      {last.ask === 'phone' && <button type="button" className="kb-chip" onClick={() => (last.after ? go(last.after, '0912 345 678') : setPath((p) => [...p, { id: '__end', said: '0912 345 678' }]))}>
+        <Icon name="phone" size={12} /> Gửi số điện thoại</button>}
+      {last.buttons.filter((b) => b.q.trim() && b.to).map((b) => <button type="button" key={b.k} className="kb-chip" onClick={() => go(b.to, b.q)}>{b.q}</button>)}
+    </div>);
+  const ended = path.length > 0 && path[path.length - 1].id === '__end';
   return (
     <div className="kb-phone">
-      <div className="kb-phone-head"><span className="kb-ava">VG</span><span><b>Gốm Vũ Gia</b><span className="small muted">Khách bấm “Gửi tin nhắn” trên quảng cáo</span></span></div>
+      <div className="kb-phone-head"><span className="kb-ava">VG</span><span className="grow"><b>Gốm Vũ Gia</b><span className="small muted">Bấm nút để đi thử từng nhánh</span></span>
+        {path.length > 0 && <Btn small kind="ghost" icon="refresh" onClick={() => { setPath([]); onAt?.(nodes[0]?.id); }}>Làm lại</Btn>}</div>
       <div className="kb-phone-body">
-        {steps.some(filled) ? flow(steps) : <div className="small muted kb-empty">Soạn tin bên trái, tin sẽ hiện ở đây.</div>}
-        {!r && chips}
-        {r && <><div className="kb-bub in">{r.q}</div>{flow(r.steps)}{chips}</>}
+        {trail.map((t, i) => (
+          <React.Fragment key={i}>
+            {t.said && <div className="kb-bub in">{t.said}</div>}
+            {flow(byId.get(t.id).steps)}
+          </React.Fragment>))}
+        {ended && <div className="kb-bub in">0912 345 678</div>}
+        {!ended && chips}
+        {last && !nodes[0].steps.some(filled) && <div className="small muted kb-empty">Soạn tin bên trái, tin sẽ hiện ở đây.</div>}
       </div>
-      <div className="kb-phone-foot small muted">
-        Khách nhận đủ sau {waitText(total(steps), natural)}{r ? ` · câu “${r.q}”: ${waitText(total(r.steps), natural)}` : ''}{shown.length ? ' · bấm nút để xem câu trả lời' : ''}
-      </div>
+      <div className="kb-phone-foot small muted">Bước này khách nhận đủ sau {waitText((last?.steps || []).filter(filled).reduce((n, s) => n + s.delay, 0), natural)}</div>
     </div>
   );
 }
@@ -677,74 +784,70 @@ function ScriptForm({ script, ads = [], onClose }) {
   const { rpc } = useApp();
   const { run, busy } = useAction();
   const adItems = useMemo(() => ads.map((a) => ({ ...a, id: a.ad_id, code: a.ad_id })), [ads]);
-  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || '', active: s.active !== false, natural: s.natural !== false,
-    steps: s.steps ? withKeys(s.steps) : [say('Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị mẫu anh/chị đang xem nhé:', 0), pics(2),
-      say('Anh/chị cho em xin kích thước ban thờ để em tư vấn mẫu vừa nhất ạ.', 3)],
-    replies: s.replies ? s.replies.map((r) => ({ k: uid(), q: r.q, steps: withKeys(r.steps) })) : [blankReply()] });
+  const general = script.ad_id === 'page';
+  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || (general ? 'Kịch bản chung' : ''), active: s.active !== false, natural: s.natural !== false,
+    nodes: s.nodes ? s.nodes.map((n) => ({ ...n, steps: withKeys(n.steps), buttons: (n.buttons || []).map((b) => btn(b.q, b.to)) }))
+      : [{ ...newNode('Bắt đầu'), id: 'start', steps: [say('Dạ Gốm Vũ Gia xin chào anh/chị ạ. Anh/chị đang quan tâm dòng sản phẩm nào để em tư vấn ạ?', 0)] }] });
   const [f, setF] = useState(() => (script.id ? null : init(script)));
   const [err, setErr] = useState(null);
-  const [open, setOpen] = useState(null);
+  const [sel, setSel] = useState(null);
   useEffect(() => {
     if (!script.id) return;
     rpc('fb_script_get', { id: script.id }).then((s) => setF(init(s))).catch(setErr);
   }, [script.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const setReply = (key, v) => setF((x) => ({ ...x, replies: x.replies.map((r) => (r.k === key ? { ...r, ...v } : r)) }));
-  const save = async () => {
-    const replies = f.replies.filter((r) => r.q.trim() || r.steps.some(filled)).map((r) => ({ q: r.q.trim(), steps: stepsOut(r.steps) }));
-    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, steps: stepsOut(f.steps), replies }, 'Đã lưu kịch bản')) onClose();
+  const cur = f && (f.nodes.find((n) => n.id === sel) || f.nodes[0]);
+  const idx = f ? f.nodes.indexOf(cur) : 0;
+  const putNode = (n) => setF((x) => ({ ...x, nodes: x.nodes.map((y) => (y.id === n.id ? n : y)) }));
+  // Tạo bước mới (từ nút / bước sau SĐT): thêm vào cuối, trả về để gắn vào nút; không chuyển sang bước mới để soạn tiếp các nút còn lại
+  const addNode = (title = '') => { const n = newNode(title.trim().slice(0, 60)); setF((x) => ({ ...x, nodes: [...x.nodes, n] })); return n; };
+  const delNode = () => {
+    if (!window.confirm(`Xóa bước “${nodeName(cur, idx)}”? Các nút đang dẫn tới bước này sẽ cần chọn lại bước tiếp theo.`)) return;
+    setF((x) => ({ ...x, nodes: x.nodes.filter((n) => n.id !== cur.id).map((n) => ({ ...n, after: n.after === cur.id ? null : n.after,
+      buttons: n.buttons.map((b) => (b.to === cur.id ? { ...b, to: '' } : b)) })) }));
+    setSel(null);
   };
-  const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách bấm quảng cáo này sẽ không còn nhận tin tự động.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
+  const save = async () => {
+    const nodes = f.nodes.map((n) => ({ id: n.id, title: n.title, ask: n.ask, after: n.after, steps: stepsOut(n.steps),
+      buttons: n.buttons.filter((b) => b.q.trim() || b.to).map((b) => ({ q: b.q.trim(), to: b.to })) }));
+    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes }, 'Đã lưu kịch bản')) onClose();
+  };
+  const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách sẽ không còn nhận tin tự động theo kịch bản này.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
   const ad = f && ads.find((a) => a.ad_id === f.ad_id.trim());
   const pickAd = (id) => setF((x) => ({ ...x, ad_id: id, name: x.name || adName(ads.find((a) => a.ad_id === id) || { ad_id: id }).slice(0, 100) }));
   return (
-    <Modal title={script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" onClose={onClose}
+    <Modal title={general ? 'Kịch bản chung: khách nhắn thẳng vào Page' : script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" className="kb-modal" onClose={onClose}
       footer={f && <><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" />
         <Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
       <ErrorBox error={err} />
       {!f && !err && <div className="muted">Đang mở kịch bản…</div>}
-      {f && <div className="kb-edit">
-        <div className="stack">
-          <section className="kb-sec">
-            <h4><span className="kb-sec-n">1</span>Quảng cáo</h4>
+      {f && <div className="stack">
+        <section className="kb-sec">
+          <h4><span className="kb-sec-n">1</span>{general ? 'Khi nào gửi' : 'Quảng cáo'}</h4>
+          {general ? <div className="small">Gửi bước đầu cho khách <b>nhắn vào Page lần đầu</b> mà không qua quảng cáo (khách bấm quảng cáo thì nhận kịch bản của quảng cáo đó).</div> : <>
             {ads.length > 0 && <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
               getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} />}
             {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span><b className="mx-ell">{adName(ad)}</b>
               {ad.campaign_name && <span className="small muted mx-ell">{ad.campaign_name}</span>}<AdLinks ad={ad} /></span></div>}
-            <div className="grid-2">
-              <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Bộ lộc bình lam vàng" /></Field>
-              <Field label="Mã quảng cáo (Ad ID)" required hint={ads.length ? 'Tự điền khi chọn quảng cáo ở trên' : 'Chép từ Trình quản lý quảng cáo → cột ID quảng cáo'}>
-                <Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>
+          </>}
+          <div className="grid-2">
+            <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Tư vấn ban thờ men lam" /></Field>
+            {!general && <Field label="Mã quảng cáo (Ad ID)" required hint={ads.length ? 'Tự điền khi chọn quảng cáo ở trên' : 'Chép từ Trình quản lý quảng cáo → cột ID quảng cáo'}>
+              <Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>}
+          </div>
+          <Check checked={f.natural} onChange={set('natural')}>Gửi tự nhiên như người thật: hiện “đang soạn tin…” khi chờ, thời gian chờ lệch ngẫu nhiên một chút</Check>
+        </section>
+        <section className="kb-sec">
+          <h4><span className="kb-sec-n">2</span>Các bước hội thoại<span className="grow" /><span className="small muted">{f.nodes.length}/{MAX_NODES} bước</span></h4>
+          <div className="small muted">Mỗi bước gửi vài tin rồi hiện nút cho khách chọn; mỗi nút dẫn sang một bước khác. Ví dụ: Bắt đầu (hỏi dòng men) → Men lam → Hỏi kích thước ban thờ → Xin SĐT → Cảm ơn.</div>
+          <div className="kb-flow">
+            <FlowTree nodes={f.nodes} sel={cur.id} onSel={setSel} onAdd={() => setSel(addNode().id)} />
+            <div className="kb-node-edit">
+              <NodeEdit key={cur.id} nodes={f.nodes} node={cur} index={idx} onChange={putNode} onNew={addNode} onSel={setSel} onDelete={delNode} />
             </div>
-          </section>
-          <section className="kb-sec">
-            <h4><span className="kb-sec-n">2</span>Tin gửi khi khách bấm quảng cáo<span className="grow" /><span className="small muted">{f.steps.length}/{MAX_STEPS} tin</span></h4>
-            <StepList steps={f.steps} onChange={set('steps')} max={MAX_STEPS} />
-            <Check checked={f.natural} onChange={set('natural')}>Gửi tự nhiên như người thật: hiện “đang soạn tin…” khi chờ, thời gian chờ lệch ngẫu nhiên một chút</Check>
-          </section>
-          <section className="kb-sec">
-            <h4><span className="kb-sec-n">3</span>Nút câu hỏi gợi ý<span className="grow" /><span className="small muted">{f.replies.length}/{MAX_REPLIES} nút</span></h4>
-            <div className="small muted">Hiện dưới tin cuối cùng. Khách bấm nút nào, sổ gửi chuỗi tin trả lời của nút đó.</div>
-            {f.replies.map((r, i) => {
-              const on = open === r.k || (open == null && i === 0);
-              return (
-                <div key={r.k} className={`kb-reply${on ? ' on' : ''}`}>
-                  <div className="kb-reply-head">
-                    <span className="kb-chip static">{r.q.trim() || `Nút ${i + 1}`}</span>
-                    <span className="small muted grow">{r.steps.filter(filled).length} tin trả lời</span>
-                    <button type="button" className="icon-btn" aria-label={on ? 'Thu gọn' : 'Mở'} onClick={() => setOpen(on ? '' : r.k)}><Icon name={on ? 'upc' : 'down'} size={15} /></button>
-                    <button type="button" className="icon-btn" aria-label="Bỏ nút này" title="Bỏ nút này" onClick={() => set('replies')(f.replies.filter((x) => x.k !== r.k))}><Icon name="trash" size={15} /></button>
-                  </div>
-                  {on && <div className="stack-s">
-                    <Field label="Chữ trên nút" hint={`${r.q.length}/20 ký tự, Messenger cắt nút dài hơn`}><Input value={r.q} onChange={(q) => setReply(r.k, { q })} maxLength={20} placeholder="Ví dụ: Giá bao nhiêu ạ?" /></Field>
-                    <StepList steps={r.steps} onChange={(steps) => setReply(r.k, { steps })} max={MAX_REPLY_STEPS} hint="Ví dụ: Dạ giá đã gồm đóng gói chống vỡ và giao tận nhà ạ." />
-                  </div>}
-                </div>);
-            })}
-            {f.replies.length < MAX_REPLIES && <div><Btn small icon="plus" onClick={() => { const r = blankReply(); setF((x) => ({ ...x, replies: [...x.replies, r] })); setOpen(r.k); }}>Thêm nút câu hỏi</Btn></div>}
-          </section>
-        </div>
-        <div className="kb-side"><div className="field-label">Khách sẽ nhận</div><Phone steps={f.steps} replies={f.replies} natural={f.natural} onAsk={setOpen} /></div>
+            <div className="kb-side"><div className="field-label">Khách sẽ nhận</div><Phone nodes={f.nodes} natural={f.natural} onAt={setSel} /></div>
+          </div>
+        </section>
       </div>}
     </Modal>
   );

@@ -1987,3 +1987,28 @@ button.mx-att-wait { background: var(--surface); font: inherit; font-size: 13px;
 @keyframes kb-dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .kb-dots i { animation: none; } }
 .kb-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+/* Kịch bản rẽ nhánh: cây các bước | soạn bước | xem trước */
+.modal.kb-modal { max-width: min(1320px, 96vw); width: min(1320px, 96vw); }
+.kb-flow { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .kb-flow { grid-template-columns: 200px minmax(0, 1fr); } .kb-flow .kb-side { grid-column: 1 / -1; position: static; } }
+@media (max-width: 700px) { .kb-flow { grid-template-columns: 1fr; } }
+.kb-tree { display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); position: sticky; top: 0; max-height: 70vh; overflow-y: auto; }
+.kb-tree > .btn { margin-top: 6px; align-self: flex-start; }
+.kb-node { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; border-radius: 8px; padding: 6px 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.kb-node:hover { background: var(--surface); }
+.kb-node.on { background: var(--accent); color: var(--accent-ink); }
+.kb-node.on .kb-via { color: inherit; opacity: .8; }
+.kb-node.again { opacity: .7; }
+.kb-node-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.kb-via { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.kb-tree-sep { padding: 8px 8px 2px; }
+.kb-node-edit { min-width: 0; }
+.kb-btns { display: flex; flex-direction: column; gap: 6px; }
+.kb-btn-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(140px, 1.2fr) auto auto; gap: 6px; align-items: center; }
+.kb-arrow { color: var(--muted); }
+.kb-next { width: 100%; }
+.kb-ask { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.kb-ask .kb-next { width: auto; min-width: 200px; }
+.kb-general { width: 100%; border-style: dashed; }
+.kb-general:disabled { cursor: default; }
+.kb-general-ico { width: 76px; height: 76px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-2); color: var(--accent); flex: none; }

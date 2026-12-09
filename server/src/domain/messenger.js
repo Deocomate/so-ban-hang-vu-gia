@@ -2,9 +2,11 @@
 //  - Kết nối: chủ sổ nối Page (Page ID, mã truy cập Page, khóa bí mật ứng dụng Meta). Mã truy cập, khóa bí mật chỉ ghi, không trả về trình duyệt.
 //  - Webhook (/api/hooks/messenger): mọi người nhắn vào Page thành "khách Messenger" (fb_leads): đến từ quảng cáo nào, tin cuối, SĐT trong tin,
 //    trạng thái tư vấn. Nhân viên trả lời trong hộp thư Meta → tự chuyển "đã tư vấn"; tin do sổ gửi mang metadata riêng nên không tính.
-//  - Kịch bản quảng cáo (fb_ad_scripts): khách bấm "Gửi tin nhắn" trên quảng cáo ad_id → sổ gửi lần lượt chuỗi tin tự soạn (chữ, ảnh tải lên),
-//    mỗi tin chờ vài giây và hiện "đang soạn tin…" cho giống người thật; tin cuối kèm nút câu hỏi gợi ý, khách bấm nút → gửi chuỗi tin trả lời
-//    của nút đó. Việc gửi đi qua hàng đợi fb_outbox (services/messenger.js gửi).
+//  - Kịch bản nhắn tin (fb_ad_scripts): khách bấm "Gửi tin nhắn" trên quảng cáo ad_id (hoặc nhắn thẳng vào Page lần đầu: kịch bản chung,
+//    ad_id = 'page') → sổ gửi bước đầu của kịch bản. Mỗi bước là chuỗi tin tự soạn (chữ, ảnh tải lên), mỗi tin chờ vài giây và hiện
+//    "đang soạn tin…" cho giống người thật; tin cuối kèm các nút cho khách chọn, mỗi nút dẫn sang một bước khác (rẽ nhánh). Bước "xin SĐT"
+//    thêm nút gửi số điện thoại của Messenger; khách gửi SĐT → ghi vào khách, gửi bước tiếp theo. Lựa chọn của khách ghi vào fb_leads.choices.
+//    Việc gửi đi qua hàng đợi fb_outbox (services/messenger.js gửi).
 //  - Chế độ của Page: tắt (chỉ ghi nhận) · thử (chỉ trả lời tin bắt đầu bằng từ khóa thử; "<từ khóa> <mã quảng cáo>" chạy thử kịch bản) · bật.
 import crypto from 'node:crypto';
 import { fail, one, all, run, insert, update, uuid, nowIso } from '../lib/context.js';
@@ -17,7 +19,9 @@ const MODES = ['tat', 'thu', 'bat'];
 export const LEAD_STATUSES = ['moi', 'da_tu_van', 'tiem_nang', 'chot_don', 'khong_phu_hop'];
 const SCRIPT_REPEAT_MS = 24 * 3600e3;   // cùng một quảng cáo: gửi lại kịch bản cho một khách tối đa mỗi ngày một lần
 const MAX_REPLIES = 10; const QR_TITLE = 20; const TEXT_MAX = 2000;
-const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_IMAGES = 10; const MAX_DELAY = 60; const IMG_MAX = 8_000_000;   // ký tự base64 (~6 MB)
+const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_NODES = 40; const NODE_ID = /^[A-Za-z0-9_-]{1,24}$/;
+export const PAGE_SCRIPT = 'page';   // kịch bản chung: khách nhắn thẳng vào Page lần đầu (không qua quảng cáo)
+const WAIT_PHONE_MS = 24 * 3600e3; const MAX_IMAGES = 10; const MAX_DELAY = 60; const IMG_MAX = 8_000_000;   // ký tự base64 (~6 MB)
 
 const newVerifyToken = () => crypto.randomBytes(24).toString('base64url');
 const clip = (s, n) => (s == null ? null : String(s).slice(0, n));
@@ -148,7 +152,7 @@ function touchLead(page, psid, { text, ref, incoming, status } = {}) {
   let l = getLead(page.book_id, psid);
   if (!l) {
     insert('fb_leads', { id: uuid(), book_id: page.book_id, page_id: page.page_id, psid, status: status || 'moi', first_at: now, updated_at: now });
-    l = getLead(page.book_id, psid);
+    l = { ...getLead(page.book_id, psid), fresh: true };
     if (page.page_token) queue(page, l, 'profile', null, null);   // đọc tên khách (không nhắn gì cho khách)
   }
   const set = { updated_at: now };
@@ -195,7 +199,52 @@ function queueScript(page, lead, adId, eventId, force = false) {
   if (!sc || (!sc.active && !force)) return false;
   if (!force && lead.script_ad_id === String(adId) && lead.script_sent_at && Date.now() - Date.parse(lead.script_sent_at) < SCRIPT_REPEAT_MS) return false;
   update('fb_leads', { id: lead.id }, { script_ad_id: String(adId), script_sent_at: nowIso() });
+  const full = one(`select * from fb_ad_scripts where id = ?`, sc.id);
+  waitFor(lead, full, flowOf(full).nodes[0]);
   return queue(page, lead, 'script', sc.id, eventId);
+}
+
+// Bước xin SĐT: nhớ khách đang được hỏi SĐT (tin khách gửi có SĐT trong 24 giờ tới → gửi bước tiếp theo); bước khác thì thôi chờ
+function waitFor(lead, sc, node) {
+  update('fb_leads', { id: lead.id }, node?.ask === 'phone' ? { script_wait: `${sc.id}:${node.id}`, script_wait_at: nowIso() } : { script_wait: null, script_wait_at: null });
+}
+
+// Ghi lựa chọn của khách (nút đã bấm) để nhân viên biết khách quan tâm gì
+function addChoice(lead, q) {
+  const list = json(getLead(lead.book_id, lead.psid)?.choices, null) || [];
+  list.push({ q: clip(q, 60), at: nowIso() });
+  update('fb_leads', { id: lead.id }, { choices: JSON.stringify(list.slice(-30)) });
+}
+
+// Khách bấm một nút của kịch bản: "faq:<kịch bản>:<bước>:<nút>" (kiểu cũ "faq:<kịch bản>:<số thứ tự câu hỏi>")
+function faqPayload(page, lead, payload, eventId) {
+  if (page.mode === 'tat' || typeof payload !== 'string' || !payload.startsWith('faq:')) return false;
+  const [scId, a, b] = payload.slice(4).split(':');
+  const sc = one(`select * from fb_ad_scripts where book_id = ? and id = ?`, page.book_id, scId);
+  if (!sc) return false;
+  const { nodes } = flowOf(sc);
+  const btn = b == null ? { q: nodes.find((n) => n.id === `r${a}`)?.title, to: `r${a}` } : nodes.find((n) => n.id === a)?.buttons?.[Number(b)];
+  const to = btn && nodes.find((n) => n.id === btn.to);
+  if (!to) return false;
+  if (btn.q) addChoice(lead, btn.q);
+  waitFor(lead, sc, to);
+  return queue(page, lead, 'faq', `${sc.id}:${to.id}`, eventId);
+}
+
+// Khách đang được hỏi SĐT gửi tin có SĐT (gõ hoặc bấm nút số điện thoại của Messenger): ghi SĐT, gửi bước tiếp theo của kịch bản
+function phoneGiven(page, lead, text, eventId) {
+  if (page.mode === 'tat' || !lead.script_wait || Date.now() - Date.parse(lead.script_wait_at || 0) > WAIT_PHONE_MS) return false;
+  const phone = findPhone(text);
+  if (!phone) return false;
+  const [scId, nodeId] = lead.script_wait.split(':');
+  const sc = one(`select * from fb_ad_scripts where book_id = ? and id = ?`, page.book_id, scId);
+  const node = sc && flowOf(sc).nodes.find((n) => n.id === nodeId);
+  update('fb_leads', { id: lead.id }, { phone, script_wait: null, script_wait_at: null, status: ['moi', 'da_tu_van'].includes(lead.status) ? 'tiem_nang' : lead.status });
+  addChoice(lead, `Để lại SĐT ${phone}`);
+  const next = node?.after && flowOf(sc).nodes.find((n) => n.id === node.after);
+  if (!next) return true;
+  waitFor(lead, sc, next);
+  return queue(page, lead, 'faq', `${sc.id}:${next.id}`, eventId);
 }
 
 // Tin bắt đầu bằng từ khóa thử: "<từ khóa>" → tin trả lời thử; "<từ khóa> <mã quảng cáo>" → chạy thử kịch bản của quảng cáo đó
@@ -204,12 +253,7 @@ function keywordCmd(page, text) {
   const t = text.trim(); const kw = page.test_keyword;
   if (!t.toLowerCase().startsWith(kw.toLowerCase())) return null;
   const rest = t.slice(kw.length).trim();
-  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : { test: true };
-}
-
-function faqPayload(page, lead, payload, eventId) {
-  if (page.mode === 'tat' || typeof payload !== 'string' || !payload.startsWith('faq:')) return false;
-  return queue(page, lead, 'faq', payload.slice(4), eventId);
+  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : rest.toLowerCase() === 'chung' ? { ad_id: PAGE_SCRIPT } : { test: true };
 }
 
 // Ghi nhật ký, cập nhật khách, xếp các tin cần gửi. Chữ ký sai → 403, không ghi gì.
@@ -244,9 +288,11 @@ export function messengerIngest({ raw, signature }) {
         saveMsg(page.book_id, psid, { mid: m.message.mid, dir: 'in', who: 'khach', text, at: tsIso(m.timestamp), atts: webhookAtts(m.message) });
         const kw = keywordCmd(page, m.message.text);
         void (faqPayload(page, lead, m.message.quick_reply?.payload, ev)
+          || phoneGiven(page, lead, m.message.text, ev)
           || (kw?.test && queue(page, lead, 'test', null, ev))
           || (kw?.ad_id && queueScript(page, lead, kw.ad_id, ev, true))
-          || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev)));
+          || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev))
+          || (page.mode === 'bat' && !ref?.ad_id && lead.fresh && queueScript(page, lead, PAGE_SCRIPT, ev)));
       } else if (m.postback) {
         const lead = touchLead(page, psid, { text: m.postback.title, ref, incoming: true });
         const ev = logEvent({ ...base, kind: 'khac', sender_id: psid, text: m.postback.title || m.postback.payload, note: fromAd || 'Bấm nút' });
@@ -269,16 +315,26 @@ export function testReplyText(now = new Date()) {
   const t = now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
   return `Gốm Vũ Gia đã nhận tin nhắn thử lúc ${t}. Đây là tin trả lời tự động của chế độ thử kết nối Messenger.`;
 }
-const quickReplies = (sc, replies) => replies.slice(0, MAX_REPLIES).map((r, i) => ({ content_type: 'text', title: r.q.slice(0, QR_TITLE), payload: `faq:${sc.id}:${i}` }));
 const DATA_URL = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/s;
 
-// Kịch bản = chuỗi tin {type: 'text', text, delay} | {type: 'image', images: [mã ảnh], delay}; delay: số giây chờ trước khi gửi tin.
-// Kịch bản soạn theo kiểu cũ (lời chào, lời kết, câu trả lời chữ) đọc thành chuỗi tin tương ứng.
-function flowOf(sc) {
-  const steps = json(sc.steps, null) || [sc.greeting, sc.closing].filter(Boolean).map((text) => ({ type: 'text', text, delay: 0 }));
-  const replies = json(sc.replies, []).map((r) => ({ q: r.q, steps: Array.isArray(r.steps) ? r.steps : [{ type: 'text', text: r.a, delay: 0 }] }));
-  return { steps, replies };
+// Kịch bản = các bước {id, title, steps, buttons: [{q, to}], ask: 'phone' | null, after}; bước đầu tiên gửi khi khách bấm quảng cáo.
+// steps: chuỗi tin {type: 'text', text, delay} | {type: 'image', images: [mã ảnh], delay}; delay: số giây chờ trước khi gửi tin.
+// buttons: nút cho khách chọn (to: bước gửi khi bấm); ask 'phone': thêm nút gửi SĐT, khách gửi SĐT → gửi bước after.
+// Kịch bản soạn theo kiểu cũ (lời chào / chuỗi tin + câu hỏi gợi ý) đọc thành bước đầu + mỗi câu hỏi một bước.
+function legacyNodes(steps, replies) {
+  const buttons = replies.map((r, i) => ({ q: r.q, to: `r${i}` }));
+  return [{ id: 'start', title: 'Bắt đầu', steps, buttons, ask: null, after: null },
+    ...replies.map((r, i) => ({ id: `r${i}`, title: r.q, steps: r.steps, buttons, ask: null, after: null }))];
 }
+const replyOf = (r) => ({ q: r.q, steps: Array.isArray(r.steps) ? r.steps : [{ type: 'text', text: r.a, delay: 0 }] });
+function flowOf(sc) {
+  const flow = json(sc.flow, null);
+  if (flow?.nodes?.length) return flow;
+  const steps = json(sc.steps, null) || [sc.greeting, sc.closing].filter(Boolean).map((text) => ({ type: 'text', text, delay: 0 }));
+  return { nodes: legacyNodes(steps, json(sc.replies, []).map(replyOf)) };
+}
+const nodeQr = (sc, node) => [...(node.ask === 'phone' ? [{ content_type: 'user_phone_number' }] : []),
+  ...(node.buttons || []).slice(0, MAX_REPLIES).map((x, i) => ({ content_type: 'text', title: x.q.slice(0, QR_TITLE), payload: `faq:${sc.id}:${node.id}:${i}` }))];
 
 // Ảnh của kịch bản: đã tải lên Meta thì gửi bằng mã ảnh của Meta, chưa thì gửi dữ liệu để máy gửi tải lên
 function imageOf(book, id) {
@@ -305,15 +361,13 @@ function sendSteps(book, sc, steps, qr) {
 function jobSteps(j) {
   if (j.kind === 'test') return [{ text: testReplyText() }];
   if (j.kind === 'profile') return [{ profile: true }];
-  const [id, idx] = j.kind === 'script' ? [j.ref] : String(j.ref || '').split(':');
+  const [id, nodeId] = String(j.ref || '').split(':');
   const sc = one(`select * from fb_ad_scripts where book_id = ? and id = ?`, j.book_id, id);
-  if (!sc && j.kind === 'script') fail('Kịch bản đã bị xóa');
-  const flow = sc ? flowOf(sc) : { steps: [], replies: [] };
-  const qr = sc ? quickReplies(sc, flow.replies) : [];
-  if (j.kind === 'script') return sendSteps(j.book_id, sc, flow.steps, qr);
-  const r = flow.replies[Number(idx)];
-  if (!r) fail('Câu hỏi gợi ý không còn trong kịch bản');
-  return sendSteps(j.book_id, sc, r.steps, qr);
+  if (!sc) fail('Kịch bản đã bị xóa');
+  const { nodes } = flowOf(sc);
+  const node = j.kind === 'script' ? nodes[0] : nodes.find((n) => n.id === nodeId);
+  if (!node) fail('Bước này không còn trong kịch bản');
+  return sendSteps(j.book_id, sc, node.steps, nodeQr(sc, node));
 }
 
 // Lấy các việc đang chờ (đánh dấu đang gửi để không gửi hai lần) kèm mã truy cập Page và các bước gửi
@@ -352,7 +406,7 @@ export function outboxDone({ id, ok, note, attachments = [], name }) {
 
 // ---------- Khách Messenger (nhân viên bán hàng) ----------
 const leadCols = `l.id, l.psid, l.name, l.ad_id, l.ad_title, l.status, l.phone, l.note, l.customer_id, l.first_at, l.last_in_at, l.last_out_at,
-  l.last_text, l.in_count, l.script_ad_id, l.script_sent_at, s.name as script_name, c.code as customer_code, c.name as customer_name,
+  l.last_text, l.in_count, l.script_ad_id, l.script_sent_at, l.choices, s.name as script_name, c.code as customer_code, c.name as customer_name,
   a.name as ad_name, a.image_url as ad_image, a.campaign_name as ad_campaign, a.status as ad_status`;
 const leadJoin = `from fb_leads l left join fb_ad_scripts s on s.book_id = l.book_id and s.ad_id = l.ad_id left join customers c on c.id = l.customer_id
   left join fb_ads a on a.book_id = l.book_id and a.ad_id = l.ad_id`;
@@ -422,7 +476,7 @@ export function fb_lead(p) {
     ? all(`select id, code, name, phone from customers where book_id = ? and replace(replace(replace(coalesce(phone, ''), ' ', ''), '.', ''), '-', '') like ? limit 5`, b, `%${tail}%`) : [];
   const page = one(`select page_id from messenger_pages where book_id = ?`, b);
   const ad = l.ad_id ? one(`select * from fb_ads where book_id = ? and ad_id = ?`, b, l.ad_id) : null;
-  return { ...l, ad: ad && adOut(ad), waiting: waiting(l), window_open: !!l.last_in_at && Date.now() - Date.parse(l.last_in_at) < WINDOW_MS,
+  return { ...l, choices: json(l.choices, null) || [], ad: ad && adOut(ad), waiting: waiting(l), window_open: !!l.last_in_at && Date.now() - Date.parse(l.last_in_at) < WINDOW_MS,
     items, total_msgs: one(`select count(*) as n from fb_messages where book_id = ? and psid = ?`, b, l.psid).n,
     matches, page_id: page?.page_id || null, can_send: can(b, 'messenger') };
 }
@@ -473,11 +527,10 @@ export function fb_lead_send_script(p) {
   const b = p.book_id;
   requirePerm(b, 'messenger');
   const l = leadOf(b, p.id);
-  const adId = str(p.ad_id) || l.ad_id;
-  if (!adId) fail('Khách này không đến từ quảng cáo — chọn kịch bản muốn gửi');
+  const adId = str(p.ad_id) || l.ad_id || PAGE_SCRIPT;
   const page = one(`select * from messenger_pages where book_id = ?`, b);
   if (!page?.page_token) fail('Chưa nối Page Facebook (Thiết lập → Messenger)');
-  if (!one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ?`, b, adId)) fail('Quảng cáo này chưa có kịch bản');
+  if (!one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ?`, b, adId)) fail(adId === PAGE_SCRIPT ? 'Chưa có kịch bản chung cho khách nhắn thẳng vào Page' : 'Quảng cáo này chưa có kịch bản');
   queueScript(page, getLead(b, l.psid), adId, null, true);
   return { queued: true };
 }
@@ -559,7 +612,7 @@ export function adsFail({ book_id: b, note }) {
 }
 
 // ---------- Kịch bản quảng cáo ----------
-const scriptOut = (s) => { const { greeting, products, show_price, closing, steps, replies, ...x } = s; return { ...x, active: !!s.active, natural: !!s.natural, ...flowOf(s) }; };
+const scriptOut = (s) => { const { greeting, products, show_price, closing, steps, replies, flow, ...x } = s; return { ...x, active: !!s.active, natural: !!s.natural, ...flowOf(s) }; };
 
 // Ảnh trong chuỗi tin: mã ảnh → {id, src} để màn soạn kịch bản hiện ảnh
 function withImages(book, steps) {
@@ -579,7 +632,7 @@ export function fb_scripts(p) {
     .map((r) => [r.ad_id, r]));
   const scriptBy = new Map(scripts.map((s) => [s.ad_id, s]));
   const ads = all(`select * from fb_ads where book_id = ?`, b).map(adOut);
-  for (const s of scripts) if (!ads.some((a) => a.ad_id === s.ad_id)) ads.push({ ad_id: s.ad_id, name: null, title: null, from_meta: false });
+  for (const s of scripts) if (s.ad_id !== PAGE_SCRIPT && !ads.some((a) => a.ad_id === s.ad_id)) ads.push({ ad_id: s.ad_id, name: null, title: null, from_meta: false });
   for (const a of ads) {
     const s = scriptBy.get(a.ad_id); const l = leadsBy.get(a.ad_id);
     Object.assign(a, { leads: l?.n || 0, last_lead_at: l?.last_at || null, script: s ? { id: s.id, name: s.name, active: s.active } : null });
@@ -587,7 +640,8 @@ export function fb_scripts(p) {
   const live = (a) => (a.status === 'ACTIVE' ? 0 : a.status && a.status !== 'ARCHIVED' && a.status !== 'DELETED' ? 1 : 2);
   ads.sort((x, y) => live(x) - live(y) || y.leads - x.leads || String(y.created_time || y.seen_at || '').localeCompare(String(x.created_time || x.seen_at || '')));
   const page = one(`select mode from messenger_pages where book_id = ?`, b);
-  return { scripts, ads, ads_sync: adsState(b), mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
+  const ps = scriptBy.get(PAGE_SCRIPT);
+  return { scripts, ads, page_script: ps ? { id: ps.id, name: ps.name, active: ps.active } : null, ads_sync: adsState(b), mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
     can_sync: can(b, 'messenger') || can(b, 'kich_ban_messenger') };
 }
 
@@ -598,7 +652,7 @@ export function fb_script_get(p) {
   const s = one(`select * from fb_ad_scripts where id = ? and book_id = ?`, String(p.id ?? ''), b);
   if (!s) fail('Không tìm thấy kịch bản');
   const x = scriptOut(s);
-  return { ...x, steps: withImages(b, x.steps), replies: x.replies.map((r) => ({ ...r, steps: withImages(b, r.steps) })) };
+  return { ...x, nodes: x.nodes.map((n) => ({ ...n, steps: withImages(b, n.steps) })) };
 }
 
 // Ảnh gửi lên: {id} ảnh đã có của kịch bản, {src: data URL} ảnh mới (lưu vào fb_script_images)
@@ -633,6 +687,33 @@ function cleanSteps(b, scriptId, list, label, max, used) {
   });
 }
 
+// Các bước của kịch bản; gửi kiểu cũ (steps + replies) thì đổi thành bước đầu + mỗi câu hỏi một bước
+function cleanNodes(b, sid, p, used) {
+  const raw = Array.isArray(p.nodes) ? p.nodes
+    : legacyNodes(p.steps, (Array.isArray(p.replies) ? p.replies : []).filter((r) => str(r?.q) || r?.steps?.length).map(replyOf));
+  if (!raw.length) fail('Kịch bản cần ít nhất một bước');
+  if (raw.length > MAX_NODES) fail(`Tối đa ${MAX_NODES} bước trong một kịch bản`);
+  const ids = raw.map((n) => str(n?.id));
+  ids.forEach((x, i) => { if (!NODE_ID.test(x) || ids.indexOf(x) !== i) fail(`Bước ${i + 1}: mã bước không hợp lệ hoặc trùng`); });
+  return raw.map((n, i) => {
+    const title = str(n.title) || (i === 0 ? 'Bắt đầu' : `Bước ${i + 1}`);
+    if (title.length > 60) fail(`Tên bước tối đa 60 ký tự: "${title}"`);
+    const label = i === 0 ? 'Bước đầu' : `Bước "${title}"`;
+    const steps = cleanSteps(b, sid, n.steps, label, i === 0 ? MAX_STEPS : MAX_REPLY_STEPS, used);
+    const ask = n.ask === 'phone' ? 'phone' : null;
+    const buttons = (Array.isArray(n.buttons) ? n.buttons : []).filter((x) => str(x?.q) || x?.to).map((x) => {
+      const q = str(x.q);
+      if (!q || q.length > QR_TITLE) fail(`${label}: chữ trên nút cần 1–${QR_TITLE} ký tự (Messenger cắt nút dài hơn): "${q}"`);
+      if (!ids.includes(str(x.to))) fail(`${label}: nút "${q}" chưa chọn bước tiếp theo`);
+      return { q, to: str(x.to) };
+    });
+    if (buttons.length > MAX_REPLIES) fail(`${label}: tối đa ${MAX_REPLIES} nút`);
+    const after = ask && n.after ? str(n.after) : null;
+    if (after && !ids.includes(after)) fail(`${label}: bước gửi sau khi khách để lại SĐT không còn`);
+    return { id: ids[i], title, steps, buttons, ask, after };
+  });
+}
+
 export function fb_script_save(p) {
   const b = p.book_id;
   requirePerm(b, 'kich_ban_messenger');
@@ -640,23 +721,16 @@ export function fb_script_save(p) {
   const ex = id ? one(`select * from fb_ad_scripts where id = ? and book_id = ?`, id, b) : null;
   if (id && !ex) fail('Không tìm thấy kịch bản');
   const adId = str(p.ad_id);
-  if (!/^\d{5,25}$/.test(adId)) fail('Mã quảng cáo (Ad ID) chỉ gồm chữ số, xem trong Trình quản lý quảng cáo');
-  if (one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ? and id is not ?`, b, adId, id)) fail('Quảng cáo này đã có kịch bản khác');
+  if (adId !== PAGE_SCRIPT && !/^\d{5,25}$/.test(adId)) fail('Mã quảng cáo (Ad ID) chỉ gồm chữ số, xem trong Trình quản lý quảng cáo');
+  if (one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ? and id is not ?`, b, adId, id)) fail(adId === PAGE_SCRIPT ? 'Đã có kịch bản chung cho khách nhắn thẳng vào Page' : 'Quảng cáo này đã có kịch bản khác');
   const name = str(p.name);
   if (!name || name.length > 100) fail('Tên kịch bản cần 1–100 ký tự');
   const sid = id || uuid();
   const used = new Set();
-  const steps = cleanSteps(b, sid, p.steps, 'Chuỗi tin chào khách', MAX_STEPS, used);
-  const replies = (Array.isArray(p.replies) ? p.replies : []).filter((r) => str(r?.q) || r?.steps?.length);
-  if (replies.length > MAX_REPLIES) fail(`Tối đa ${MAX_REPLIES} câu hỏi gợi ý`);
-  const rs = replies.map((r) => {
-    const q = str(r.q);
-    if (!q || q.length > QR_TITLE) fail(`Câu hỏi gợi ý cần 1–${QR_TITLE} ký tự (Messenger cắt nút dài hơn): "${q}"`);
-    return { q, steps: cleanSteps(b, sid, r.steps, `Câu "${q}"`, MAX_REPLY_STEPS, used) };
-  });
+  const nodes = cleanNodes(b, sid, p, used);
   const now = nowIso();
-  const first = steps.find((s) => s.type === 'text');
-  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, natural: p.natural === false ? 0 : 1, steps: JSON.stringify(steps), replies: JSON.stringify(rs),
+  const first = nodes[0].steps.find((s) => s.type === 'text');
+  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, natural: p.natural === false ? 0 : 1, flow: JSON.stringify({ nodes }), steps: null, replies: '[]',
     greeting: first?.text || '', products: '[]', closing: null, updated_at: now };
   if (ex) update('fb_ad_scripts', { id }, row);
   else insert('fb_ad_scripts', { id: sid, book_id: b, ...row, created_at: now });

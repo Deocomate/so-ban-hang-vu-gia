@@ -160,11 +160,11 @@ await E('Ảnh phải đúng định dạng', () => api.as(owner).call('fb_scrip
 await E('Câu trả lời của nút cần ít nhất một tin', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Giá?', steps: [] }] })), 'ít nhất một tin');
 let sc = await api.as(owner).call('fb_script_save', script());
 const S1 = sc.scripts[0];
-C('Lưu kịch bản: chuỗi tin, ảnh lưu thành mã ảnh, các nút câu hỏi', [sc.scripts.length, S1.steps.map((s) => s.type), typeof S1.steps[1].images[0], S1.replies.length, S1.active, S1.natural],
+C('Lưu kịch bản: chuỗi tin, ảnh lưu thành mã ảnh, các nút câu hỏi', [sc.scripts.length, S1.nodes[0].steps.map((s) => s.type), typeof S1.nodes[0].steps[1].images[0], S1.nodes[0].buttons.length, S1.active, S1.natural],
   [1, ['text', 'image', 'text', 'text', 'text'], 'string', 2, true, true]);
 let full = await api.as(sale).call('fb_script_get', { book_id: VG, id: S1.id });
-C('Mở kịch bản: ảnh kèm dữ liệu để xem', full.steps[1].images[0].src, PNG);
-await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, steps: [...script().steps.slice(0, 1), { type: 'image', images: [{ id: full.steps[1].images[0].id }], delay: 0 }, ...script().steps.slice(2)] });
+C('Mở kịch bản: ảnh kèm dữ liệu để xem', full.nodes[0].steps[1].images[0].src, PNG);
+await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, steps: [...script().steps.slice(0, 1), { type: 'image', images: [{ id: full.nodes[0].steps[1].images[0].id }], delay: 0 }, ...script().steps.slice(2)] });
 C('Lưu lại giữ nguyên ảnh cũ theo mã', (await api.sql(`select count(*) n from fb_script_images where script_id = ?`, [S1.id]))[0].n, 1);
 C('Nhân viên xem được kịch bản, không sửa', (await api.as(sale).call('fb_scripts', { book_id: VG })).can_edit, false);
 C('Nhân viên marketing sửa được kịch bản', (await api.as(mkt).call('fb_scripts', { book_id: VG })).can_edit, true);
@@ -202,7 +202,7 @@ C('Bật: gửi lần lượt chuỗi tin đã soạn, tin cuối kèm câu hỏ
 C('Tin chữ gửi đúng nội dung đã soạn', out[2].text, 'Lộc bình lam vẽ vàng H57\nGiá: 5.500.000đ / Cặp');
 C('Ảnh tải lên Meta một lần, gửi bằng mã ảnh', [uploads.length, out[1].attachment.payload.attachment_id], [1, 'att-1']);
 C('Mọi tin sổ gửi gắn metadata riêng', out.every((m) => m.metadata === 'so-ban-hang'), true);
-C('Nút câu hỏi trỏ về đúng kịch bản', out[4].quick_replies.map((q) => [q.title, q.payload]), [['Giá bao nhiêu ạ?', `faq:${S1.id}:0`], ['Giao hàng thế nào?', `faq:${S1.id}:1`]]);
+C('Nút câu hỏi trỏ về đúng kịch bản', out[4].quick_replies.map((q) => [q.title, q.payload]), [['Giá bao nhiêu ạ?', `faq:${S1.id}:start:0`], ['Giao hàng thế nào?', `faq:${S1.id}:start:1`]]);
 let leads = await api.as(sale).call('fb_leads', { book_id: VG });
 let L = leads.rows.find((l) => l.psid === '333');
 C('Khách Messenger: đến từ quảng cáo, tên đọc từ Meta, chưa tư vấn', [L.ad_id, L.ad_title, L.name, L.status, L.script_name, L.in_count], [AD, 'Bộ đồ thờ men lam', 'Nguyễn Văn An', 'moi', 'Bộ lộc bình lam vàng', 2]);
@@ -274,9 +274,38 @@ C('Tin có thời gian chờ: hiện "đang soạn tin…" rồi mới gửi', [
 await api.sql(`insert into fb_ad_scripts (id, book_id, ad_id, name, greeting, closing, replies, created_at, updated_at) values ('cu', ?, '120000000003', 'Kiểu cũ', 'Chào cũ', 'Kết cũ', ?, 'x', 'x')`,
   [VG, JSON.stringify([{ q: 'Giá?', a: 'Giá cũ' }])]);
 full = await api.as(owner).call('fb_script_get', { book_id: VG, id: 'cu' });
-C('Kịch bản soạn kiểu cũ đọc thành chuỗi tin', [full.steps.map((s) => s.text), full.replies[0].steps[0].text], [['Chào cũ', 'Kết cũ'], 'Giá cũ']);
+C('Kịch bản soạn kiểu cũ đọc thành chuỗi tin', [full.nodes[0].steps.map((s) => s.text), full.nodes[1].steps[0].text], [['Chào cũ', 'Kết cũ'], 'Giá cũ']);
 await api.as(owner).call('fb_script_delete', { book_id: VG, id: S1.id });
 C('Xóa kịch bản xóa luôn ảnh', (await api.sql(`select count(*) n from fb_script_images where script_id = ?`, [S1.id]))[0].n, 0);
+
+G('Kịch bản rẽ nhánh');
+const node = (id, title, text, buttons = [], x = {}) => ({ id, title, steps: [say(text)], buttons, ...x });
+const flow = [
+  node('start', 'Hỏi men', 'Anh/chị quan tâm dòng men nào ạ?', [{ q: 'Men lam', to: 'size' }, { q: 'Men hoàng thổ', to: 'size' }]),
+  node('size', 'Hỏi kích thước', 'Ban thờ nhà mình cỡ nào ạ?', [{ q: 'Ban thờ chung cư', to: 'phone' }, { q: 'Ban thờ lớn', to: 'phone' }]),
+  node('phone', 'Xin SĐT', 'Anh/chị cho em xin SĐT để gửi báo giá ạ', [], { ask: 'phone', after: 'thanks' }),
+  node('thanks', 'Cảm ơn', 'Em cảm ơn, em gửi báo giá ngay ạ')];
+await E('Nút phải trỏ tới bước có trong kịch bản', () => api.as(owner).call('fb_script_save', { book_id: VG, ad_id: 'page', name: 'Lỗi',
+  nodes: [node('start', 'Đầu', 'Chào', [{ q: 'Men lam', to: 'khong_co' }])] }), 'chưa chọn bước tiếp theo');
+const PS = (await api.as(owner).call('fb_script_save', { book_id: VG, ad_id: 'page', name: 'Tư vấn ban thờ', natural: false, nodes: flow })).page_script;
+await hook(msg('2020', 'Chào shop'));
+let o = sentTo('2020');
+C('Khách nhắn thẳng vào Page lần đầu: gửi kịch bản chung kèm nút chọn', [o.length, o[0].text, o[0].quick_replies.map((q) => q.title)], [1, 'Anh/chị quan tâm dòng men nào ạ?', ['Men lam', 'Men hoàng thổ']]);
+await hook(msg('2020', 'Men lam', { quick_reply: { payload: o[0].quick_replies[0].payload } }));
+o = sentTo('2020');
+C('Khách chọn một nhánh: gửi bước tiếp theo', o.at(-1).text, 'Ban thờ nhà mình cỡ nào ạ?');
+await hook(msg('2020', 'Ban thờ chung cư', { quick_reply: { payload: o.at(-1).quick_replies[0].payload } }));
+o = sentTo('2020');
+C('Bước xin SĐT có nút gửi số điện thoại của Messenger', [o.at(-1).text, o.at(-1).quick_replies[0].content_type], ['Anh/chị cho em xin SĐT để gửi báo giá ạ', 'user_phone_number']);
+await hook(msg('2020', '0987654321', { quick_reply: { payload: '0987654321' } }));
+o = sentTo('2020');
+const L20 = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.find((l) => l.psid === '2020');
+const D20 = await api.as(sale).call('fb_lead', { book_id: VG, id: L20.id });
+C('Khách để lại SĐT: ghi SĐT, chuyển tiềm năng, gửi bước cảm ơn, ghi các lựa chọn', [o.at(-1).text, D20.phone, D20.status, D20.choices.map((c) => c.q)],
+  ['Em cảm ơn, em gửi báo giá ngay ạ', '0987654321', 'tiem_nang', ['Men lam', 'Ban thờ chung cư', 'Để lại SĐT 0987654321']]);
+await hook(msg('2020', 'Còn mẫu khác không ạ'));
+C('Khách nhắn tiếp: không gửi lại kịch bản chung', sentTo('2020').length, o.length);
+await api.as(owner).call('fb_script_delete', { book_id: VG, id: PS.id });
 await E('Nhân viên không xóa được dữ liệu khách', () => api.as(sale).call('fb_lead_delete', { book_id: VG, id: L7.id }), 'Quản lý sổ');
 const del = await api.as(owner).call('fb_lead_delete', { book_id: VG, id: L7.id });
 const left = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.some((l) => l.psid === '777');
