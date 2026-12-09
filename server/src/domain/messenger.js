@@ -415,13 +415,14 @@ const waiting = (l) => !!l.last_in_at && (!l.last_out_at || l.last_in_at > l.las
 const lastAt = (l) => [l.last_in_at, l.last_out_at, l.first_at].filter(Boolean).sort().pop();
 const WINDOW_MS = 24 * 3600e3;   // Meta chỉ cho Page nhắn khách trong 24 giờ kể từ tin cuối của khách
 const AGENT_MS = 7 * 24 * 3600e3;   // nhân viên trả lời trong hộp thư Meta: tối đa 7 ngày kể từ tin cuối của khách
-// Cần chăm sóc lại: Page (nhân viên, sổ hoặc trả lời tự động) là người nhắn cuối, khách im lặng từ quietDays ngày trở lên,
-// khách chưa chốt đơn / không phù hợp, và chưa đánh dấu "đã chăm sóc" sau tin cuối đó
-export const QUIET_DAYS = [1, 3, 7, 30];
+// Cần chăm sóc lại: Page (nhân viên, sổ hoặc trả lời tự động) là người nhắn cuối trong 30 ngày gần đây, khách im lặng từ quietDays ngày trở lên,
+// khách chưa chốt đơn / không phù hợp, và chưa đánh dấu "đã chăm sóc" sau tin cuối đó. Hội thoại cũ hơn 30 ngày không nhắc nữa.
+export const QUIET_DAYS = [1, 3, 7, 14];
+const CARE_MAX_MS = 30 * 24 * 3600e3;
 const CARE_SKIP = ['chot_don', 'khong_phu_hop'];
 function careOf(l, m, quietMs, now = Date.now()) {
   l.quiet_at = m?.dir === 'out' ? m.created_at : null;
-  l.care = !!l.quiet_at && !!l.last_in_at && !CARE_SKIP.includes(l.status) && now - Date.parse(l.quiet_at) >= quietMs && (!l.care_at || l.care_at < l.quiet_at);
+  l.care = !!l.quiet_at && !!l.last_in_at && !CARE_SKIP.includes(l.status) && now - Date.parse(l.quiet_at) >= quietMs && now - Date.parse(l.quiet_at) <= CARE_MAX_MS && (!l.care_at || l.care_at < l.quiet_at);
   return l.care;
 }
 const quietMsOf = (p) => (QUIET_DAYS.includes(Number(p.quiet)) ? Number(p.quiet) : 1) * 24 * 3600e3;

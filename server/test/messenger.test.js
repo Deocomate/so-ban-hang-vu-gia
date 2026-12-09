@@ -410,6 +410,9 @@ await api.sql(`insert into fb_leads (id, book_id, psid, name, status, first_at, 
 await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at) values (?, '5050', 'cc1', 'in', 'khach', 'Bàn thờ 1m97 giá sao ạ', ?), (?, '5050', 'cc2', 'out', 'nhan_vien', 'Dạ cho em xin SĐT ạ', ?)`, [VG, ago_(4), VG, ago_(2)]);
 C('Page nhắn cuối, khách im 2 ngày: vào danh sách chăm sóc lại', (await care('5050'))[1], true);
 C('Chọn im lặng từ 3 ngày: chưa tới', (await care('5050', 3))[1], false);
+await api.sql(`update fb_messages set created_at = ? where mid = 'cc2'`, [ago_(31)]);
+C('Page nhắn cuối quá 30 ngày: không nhắc nữa', (await care('5050'))[1], false);
+await api.sql(`update fb_messages set created_at = ? where mid = 'cc2'`, [ago_(2)]);
 const c1 = await api.as(sale).call('fb_lead', { book_id: VG, id: 'care1' });
 C('Hồ sơ khách: cần chăm sóc, mốc tin cuối của Page, còn nhắn được trên Meta', [c1.care, c1.quiet_at.slice(0, 10), c1.agent_open], [true, ago_(2).slice(0, 10), true]);
 await api.as(sale).call('fb_lead_care', { book_id: VG, id: 'care1' });

@@ -81,7 +81,7 @@ function SyncBar({ sync, onStarted }) {
 }
 
 // ---------- Hộp thư ----------
-const QUIET = [['1', 'Khách im từ 1 ngày'], ['3', 'Khách im từ 3 ngày'], ['7', 'Khách im từ 7 ngày'], ['30', 'Khách im từ 30 ngày']];
+const QUIET = [['1', 'Khách im từ 1 ngày'], ['3', 'Khách im từ 3 ngày'], ['7', 'Khách im từ 7 ngày'], ['14', 'Khách im từ 14 ngày']];
 const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ['cham_soc', 'Cần chăm sóc lại'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
 
 function Inbox({ go }) {
@@ -665,34 +665,54 @@ const newNode = (title = '', text = '') => ({ id: nodeId(), title, steps: [say(t
 const btn = (q = '', to = '') => ({ k: uid(), q, to });
 const nodeName = (n, i) => n.title.trim() || (i === 0 ? 'Bắt đầu' : 'Bước chưa đặt tên');
 
-// Cây các bước theo nút bấm, bắt đầu từ bước đầu; bước chưa có nút nào dẫn tới xếp riêng
+// Cây các bước theo nút bấm, bắt đầu từ bước đầu: mỗi bước kèm các nút của nó (nút chưa nối hiện cảnh báo);
+// parent: bước cha đầu tiên dẫn tới (đường đi ngắn để hiện "Bắt đầu › Men lam › …"); bước chưa có nút nào dẫn tới xếp riêng
 function outline(nodes) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const seen = new Set(); const rows = [];
-  const walk = (n, depth, via) => {
+  const seen = new Set(); const rows = []; const parent = new Map();
+  const walk = (n, depth, via, from) => {
     if (!n) return;
     if (seen.has(n.id)) { rows.push({ n, depth, via, again: true }); return; }
-    seen.add(n.id); rows.push({ n, depth, via });
-    for (const b of n.buttons) if (b.to) walk(byId.get(b.to), depth + 1, b.q || 'Nút chưa đặt tên');
-    if (n.ask === 'phone' && n.after) walk(byId.get(n.after), depth + 1, 'Khách gửi SĐT');
+    seen.add(n.id); rows.push({ n, depth, via }); parent.set(n.id, from ? { id: from, q: via } : null);
+    for (const b of n.buttons) {
+      if (b.to && byId.has(b.to)) walk(byId.get(b.to), depth + 1, b.q.trim() || 'Nút chưa có chữ', n.id);
+      else if (b.q.trim()) rows.push({ open: true, depth: depth + 1, via: b.q.trim(), from: n.id, k: b.k });
+    }
+    if (n.ask === 'phone' && n.after) walk(byId.get(n.after), depth + 1, 'Khách gửi SĐT', n.id);
   };
-  walk(nodes[0], 0, null);
-  return { rows, loose: nodes.filter((n) => !seen.has(n.id)) };
+  walk(nodes[0], 0, null, null);
+  return { rows, parent, loose: nodes.filter((n) => !seen.has(n.id)) };
 }
 
-function FlowTree({ nodes, sel, onSel, onAdd }) {
-  const { rows, loose } = outline(nodes);
+// Việc còn thiếu trước khi lưu (bấm để mở đúng bước)
+function problems(nodes, loose) {
+  const ids = new Set(nodes.map((n) => n.id)); const out = [];
+  nodes.forEach((n, i) => {
+    const name = nodeName(n, i);
+    if (!n.steps.some(filled)) out.push({ id: n.id, bad: true, text: `“${name}” chưa có tin nào` });
+    const open = n.buttons.filter((b) => b.q.trim() && !(b.to && ids.has(b.to))).length;
+    if (open) out.push({ id: n.id, bad: true, text: `“${name}”: ${open} lựa chọn chưa chọn bước tiếp theo` });
+    if (n.buttons.some((b) => b.to && !b.q.trim())) out.push({ id: n.id, bad: true, text: `“${name}”: có nút chưa có chữ` });
+  });
+  for (const n of loose) out.push({ id: n.id, text: `“${nodeName(n, nodes.indexOf(n))}” chưa có lựa chọn nào dẫn tới, khách sẽ không nhận được` });
+  return out;
+}
+
+function FlowTree({ nodes, rows, loose, sel, onSel }) {
   const idx = new Map(nodes.map((n, i) => [n.id, i]));
-  const item = (n, depth, via, again, key) => (
-    <button type="button" key={key} className={`kb-node${n.id === sel ? ' on' : ''}${again ? ' again' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onSel(n.id)}>
-      {via && <span className="kb-via">↳ {via}</span>}
-      <span className="kb-node-t">{again ? '↺ ' : ''}{nodeName(n, idx.get(n.id))}{n.ask === 'phone' ? ' · xin SĐT' : ''}</span>
+  const item = (r, key) => r.open ? (
+    <button type="button" key={key} className={`kb-node open${r.from === sel ? ' near' : ''}`} style={{ paddingLeft: 8 + r.depth * 14 }} onClick={() => onSel(r.from)} title="Bấm để chọn bước tiếp theo cho lựa chọn này">
+      <span className="kb-via"><i>{r.via}</i></span><span className="kb-node-t">Chưa chọn bước tiếp theo</span>
+    </button>) : (
+    <button type="button" key={key} className={`kb-node${r.n.id === sel ? ' on' : ''}${r.again ? ' again' : ''}${r.n.steps.some(filled) ? '' : ' empty'}`} style={{ paddingLeft: 8 + r.depth * 14 }} onClick={() => onSel(r.n.id)}>
+      {r.via && <span className="kb-via"><i>{r.via}</i></span>}
+      <span className="kb-node-t">{r.again ? '↺ ' : ''}{nodeName(r.n, idx.get(r.n.id))}{r.n.ask === 'phone' ? ' · xin SĐT' : ''}</span>
     </button>);
   return (
-    <div className="kb-tree">
-      {rows.map((r, i) => item(r.n, r.depth, r.via, r.again, `r${i}`))}
-      {loose.length > 0 && <><div className="kb-tree-sep small muted">Chưa có nút nào dẫn tới</div>{loose.map((n) => item(n, 0, null, false, n.id))}</>}
-      {nodes.length < MAX_NODES && <Btn small icon="plus" onClick={onAdd}>Thêm bước</Btn>}
+    <div className="kb-tree" aria-label="Sơ đồ các bước">
+      {rows.map((r, i) => item(r, `r${i}`))}
+      {loose.length > 0 && <><div className="kb-tree-sep small muted">Chưa có lựa chọn nào dẫn tới</div>{loose.map((n) => item({ n, depth: 0 }, n.id))}</>}
+      <div className="kb-tree-tip small muted">Thêm lựa chọn ở bước bên phải: mỗi lựa chọn tự tạo bước tiếp theo và hiện ở đây.</div>
     </div>
   );
 }
@@ -700,52 +720,101 @@ function FlowTree({ nodes, sel, onSel, onAdd }) {
 // Chọn bước tiếp theo cho một nút (hoặc tạo bước mới mang tên nút)
 function NextPick({ nodes, value, onChange, onNew, empty = 'Chọn bước tiếp theo…', self }) {
   return (
-    <select className="inp kb-next" value={value || ''} onChange={(e) => (e.target.value === '+' ? onNew() : onChange(e.target.value))}>
+    <select className={`inp kb-next${value ? '' : ' unset'}`} value={value || ''} onChange={(e) => (e.target.value === '+' ? onNew() : onChange(e.target.value))}>
       <option value="">{empty}</option>
       {nodes.map((n, i) => n.id !== self && <option key={n.id} value={n.id}>{nodeName(n, i)}</option>)}
-      {nodes.length < MAX_NODES && <option value="+">+ Tạo bước mới</option>}
+      {onNew && nodes.length < MAX_NODES && <option value="+">+ Tạo bước mới</option>}
     </select>
   );
 }
 
-function NodeEdit({ nodes, node, index, onChange, onNew, onSel, onDelete }) {
+// Thêm một hoặc nhiều lựa chọn cùng lúc; mặc định mỗi lựa chọn tự có bước tiếp theo mới mang tên nó
+function AddChoices({ nodes, node, room, onAdd }) {
+  const [draft, setDraft] = useState(''); const [to, setTo] = useState('each');
+  const list = draft.split(/[,;\n]/).map((x) => x.trim().slice(0, 20)).filter(Boolean).slice(0, room);
+  const add = () => { if (!list.length) return; onAdd(list, to); setDraft(''); };
+  if (room <= 0) return <div className="small muted">Đã đủ 10 lựa chọn.</div>;
+  return (
+    <div className="kb-add">
+      <Input value={draft} onChange={setDraft} maxLength={200} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+        placeholder={node.buttons.length ? 'Gõ thêm lựa chọn rồi Enter' : 'Ví dụ: Men lam, Men lam vẽ vàng, Men hoàng thổ'} aria-label="Lựa chọn mới" />
+      <select className="inp" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Lựa chọn mới dẫn tới">
+        <option value="each">Mỗi lựa chọn một bước mới</option>
+        <option value="one">Tất cả cùng tới một bước mới</option>
+        <optgroup label="Cùng tới bước có sẵn">{nodes.map((n, i) => n.id !== node.id && <option key={n.id} value={n.id}>{nodeName(n, i)}</option>)}</optgroup>
+      </select>
+      <Btn small kind="primary" icon="plus" disabled={!list.length} onClick={add}>{list.length > 1 ? `Thêm ${list.length} lựa chọn` : 'Thêm lựa chọn'}</Btn>
+      <div className="small muted kb-add-tip">Nhiều lựa chọn thì cách nhau dấu phẩy. Mỗi lựa chọn tối đa 20 ký tự (Messenger cắt bớt chữ dài).</div>
+    </div>
+  );
+}
+
+function NodeEdit({ nodes, node, index, path, from, onChange, onNew, onAddChoices, onRename, onDropBtn, onSel, onDelete }) {
   const set = (v) => onChange({ ...node, ...v });
   const setBtn = (k, v) => set({ buttons: node.buttons.map((b) => (b.k === k ? { ...b, ...v } : b)) });
-  const newFor = (k, title) => { const n = onNew(title); setBtn(k, { to: n.id }); };
+  const back = path.length > 1 ? path[path.length - 2] : null;
   return (
     <div className="stack">
+      {path.length > 1 && <nav className="kb-crumb small" aria-label="Đường đi tới bước này">
+        <Btn small kind="ghost" icon="back" onClick={() => onSel(back.id)}>Quay lại</Btn>
+        {path.map((p, i) => (
+          <React.Fragment key={p.id + i}>
+            {i > 0 && <span className="muted">›</span>}
+            {p.q && <span className="kb-crumb-q">{p.q}</span>}
+            {i < path.length - 1 ? <button type="button" className="kb-crumb-a" onClick={() => onSel(p.id)}>{p.name}</button> : <b>{p.name}</b>}
+          </React.Fragment>))}
+      </nav>}
+      {from.length > 1 && <div className="small muted">Được dẫn tới từ {from.length} lựa chọn: {from.map((x, i) => <React.Fragment key={i}>{i > 0 && ', '}<button type="button" className="kb-crumb-a" onClick={() => onSel(x.id)}>{x.name}</button> › {x.q}</React.Fragment>)}</div>}
       <div className="row gap">
         <div className="grow"><Field label={index === 0 ? 'Tên bước (bước đầu, gửi trước tiên)' : 'Tên bước (chỉ để bạn dễ nhận ra)'}>
           <Input value={node.title} onChange={(title) => set({ title })} maxLength={60} placeholder={index === 0 ? 'Bắt đầu' : 'Ví dụ: Hỏi kích thước ban thờ'} /></Field></div>
         {index > 0 && <Btn small icon="trash" onClick={onDelete} title="Xóa bước này">Xóa bước</Btn>}
       </div>
-      <div><div className="field-label">Tin gửi ở bước này</div>
+      <div><div className="field-label">1. Tin gửi ở bước này</div>
         <StepList steps={node.steps} onChange={(steps) => set({ steps })} max={index === 0 ? MAX_STEPS : MAX_REPLY_STEPS}
           hint={index === 0 ? undefined : 'Ví dụ: Dạ bên em có 3 cỡ ban thờ chung cư ạ, anh/chị xem ảnh nhé:'} /></div>
       <div className="kb-btns">
-        <div className="field-label">Nút cho khách chọn <span className="muted">(hiện dưới tin cuối, tối đa 10 nút, mỗi nút ≤ 20 ký tự)</span></div>
+        <div className="field-label">2. Lựa chọn cho khách <span className="muted">(nút hiện dưới tin cuối, tối đa 10)</span></div>
         {node.buttons.map((b) => (
-          <div key={b.k} className="kb-btn-row">
-            <span className="kb-btn-q"><Input value={b.q} onChange={(q) => setBtn(b.k, { q })} maxLength={20} placeholder="Ví dụ: Men lam" /></span>
+          <div key={b.k} className={`kb-btn-row${b.q.trim() && !b.to ? ' unset' : ''}`}>
+            <span className="kb-btn-q"><Input value={b.q} onChange={(q) => { if (b.to) onRename(b.to, b.q, q); setBtn(b.k, { q }); }} maxLength={20} placeholder="Chữ trên nút" aria-label="Chữ trên nút" /></span>
             <span className="kb-arrow">→</span>
-            <NextPick nodes={nodes} value={b.to} self={node.id} onChange={(to) => setBtn(b.k, { to })} onNew={() => newFor(b.k, b.q)} />
-            <button type="button" className="icon-btn" disabled={!b.to} title="Mở bước này" aria-label="Mở bước này" onClick={() => onSel(b.to)}><Icon name="chev" size={15} /></button>
-            <button type="button" className="icon-btn" title="Bỏ nút" aria-label="Bỏ nút" onClick={() => set({ buttons: node.buttons.filter((x) => x.k !== b.k) })}><Icon name="trash" size={15} /></button>
+            <NextPick nodes={nodes} value={b.to} self={node.id} onChange={(to) => setBtn(b.k, { to })} onNew={() => setBtn(b.k, { to: onNew(b.q).id })} />
+            {b.to ? <Btn small onClick={() => onSel(b.to)} title="Soạn bước khách nhận khi bấm lựa chọn này">Soạn <Icon name="chev" size={14} /></Btn>
+              : <Btn small kind="primary" icon="plus" onClick={() => setBtn(b.k, { to: onNew(b.q).id })}>Tạo bước</Btn>}
+            <button type="button" className="icon-btn" title="Bỏ lựa chọn" aria-label="Bỏ lựa chọn" onClick={() => onDropBtn(node.id, b.k)}><Icon name="trash" size={15} /></button>
           </div>))}
-        {node.buttons.length < 10 && <div><Btn small icon="plus" onClick={() => set({ buttons: [...node.buttons, btn()] })}>Thêm nút</Btn></div>}
+        <AddChoices nodes={nodes} node={node} room={10 - node.buttons.length} onAdd={(qs, to) => onAddChoices(node.id, qs, to)} />
       </div>
       <div className="kb-ask">
         <Check checked={node.ask === 'phone'} onChange={(on) => set({ ask: on ? 'phone' : null, after: on ? node.after : null })}>
-          Xin số điện thoại: thêm nút “Gửi số điện thoại” của Messenger, khách cũng có thể tự gõ số</Check>
-        {node.ask === 'phone' && <div className="row gap wrap small">
-          <span>Khách gửi SĐT xong thì gửi bước</span>
+          3. Xin số điện thoại: thêm nút “Gửi số điện thoại” của Messenger, khách cũng có thể tự gõ số</Check>
+        {node.ask === 'phone' && <div className="kb-btn-row">
+          <span className="small">Khách gửi SĐT xong thì gửi</span><span className="kb-arrow">→</span>
           <NextPick nodes={nodes} value={node.after} self={node.id} empty="Không gửi gì thêm" onChange={(after) => set({ after: after || null })}
-            onNew={() => { const n = onNew('Cảm ơn khách'); set({ after: n.id }); }} />
+            onNew={() => set({ after: onNew('Cảm ơn khách').id })} />
+          {node.after ? <Btn small onClick={() => onSel(node.after)}>Soạn <Icon name="chev" size={14} /></Btn>
+            : <Btn small icon="plus" onClick={() => set({ after: onNew('Cảm ơn khách').id })}>Tạo bước cảm ơn</Btn>}
         </div>}
         {node.ask === 'phone' && <div className="small muted">Sổ tự ghi SĐT vào khách, chuyển khách sang “Tiềm năng”.</div>}
       </div>
     </div>
   );
+}
+
+// Mẫu để bắt đầu nhanh: hỏi dòng men → hỏi cỡ ban thờ → xin SĐT gửi báo giá → cảm ơn
+function sampleFlow(startId) {
+  const node = (title, text, x = {}) => ({ ...newNode(title, text), ...x });
+  const thanks = node('Cảm ơn khách', 'Dạ em cảm ơn anh/chị ạ. Em gửi báo giá chi tiết qua Zalo số này ngay, anh/chị để ý tin nhắn giúp em nhé!');
+  const sizes = ['Ban thờ lớn', 'Ban thờ chung cư', 'Ban thờ nhỏ', 'Ban thờ thần tài'].map((s) => node(s,
+    `Dạ mẫu cho ${s.toLowerCase()} bên em có nhiều kích thước và mức giá ạ. Anh/chị cho em xin số điện thoại (Zalo) để em gửi báo giá chi tiết kèm ảnh thật nhé!`,
+    { ask: 'phone', after: thanks.id }));
+  const toSizes = () => sizes.map((s) => btn(s.title, s.id));
+  const glazes = ['Men lam', 'Men lam vẽ vàng', 'Men hoàng thổ'].map((g) => node(g,
+    `Dạ dòng ${g.toLowerCase()} là mẫu bán chạy của Gốm Vũ Gia ạ. Anh/chị đang cần đồ thờ cho ban thờ cỡ nào ạ?`, { buttons: toSizes() }));
+  const start = { ...node('Bắt đầu', 'Dạ Gốm Vũ Gia xin chào anh/chị ạ. Anh/chị đang quan tâm dòng sản phẩm nào để em tư vấn ạ?'), id: startId, buttons: glazes.map((g) => btn(g.title, g.id)) };
+  start.steps[0].delay = 0;
+  return [start, ...glazes, ...sizes, thanks];
 }
 
 // Khung xem trước: đi thử kịch bản như khách, bấm nút để sang nhánh
@@ -804,11 +873,39 @@ function ScriptForm({ script, ads = [], onClose }) {
     rpc('fb_script_get', { id: script.id }).then((s) => setF(init(s))).catch(setErr);
   }, [script.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const [tried, setTried] = useState(false);
   const cur = f && (f.nodes.find((n) => n.id === sel) || f.nodes[0]);
   const idx = f ? f.nodes.indexOf(cur) : 0;
+  const tree = useMemo(() => (f ? outline(f.nodes) : null), [f]);
+  const todo = useMemo(() => (f ? problems(f.nodes, tree.loose) : []), [f, tree]);
+  // Đường đi từ bước đầu tới bước đang soạn, và các lựa chọn đang dẫn tới bước này
+  const path = []; for (let id = cur?.id, g = 0; id && g < MAX_NODES; g++) {
+    const n = f.nodes.find((x) => x.id === id); const pr = tree.parent.get(id);
+    path.unshift({ id, name: nodeName(n, f.nodes.indexOf(n)), q: pr?.q || null }); id = pr?.id;
+  }
+  const from = !f ? [] : f.nodes.flatMap((n, i) => [...n.buttons.filter((b) => b.to === cur.id).map((b) => ({ id: n.id, name: nodeName(n, i), q: b.q.trim() || 'nút chưa có chữ' })),
+    ...(n.ask === 'phone' && n.after === cur.id ? [{ id: n.id, name: nodeName(n, i), q: 'Khách gửi SĐT' }] : [])]);
   const putNode = (n) => setF((x) => ({ ...x, nodes: x.nodes.map((y) => (y.id === n.id ? n : y)) }));
   // Tạo bước mới (từ nút / bước sau SĐT): thêm vào cuối, trả về để gắn vào nút; không chuyển sang bước mới để soạn tiếp các nút còn lại
   const addNode = (title = '') => { const n = newNode(title.trim().slice(0, 60)); setF((x) => ({ ...x, nodes: [...x.nodes, n] })); return n; };
+  // Thêm nhiều lựa chọn: mỗi lựa chọn một bước mới, tất cả chung một bước mới, hoặc chung một bước có sẵn
+  const addChoices = (id, qs, to) => setF((x) => {
+    const room = MAX_NODES - x.nodes.length;
+    const made = to === 'each' ? qs.slice(0, room).map((q) => newNode(q)) : to === 'one' && room > 0 ? [newNode(`Sau khi chọn ${qs.join(' / ')}`.slice(0, 60))] : [];
+    const target = (i) => (to === 'each' ? made[i]?.id : to === 'one' ? made[0]?.id : to) || '';
+    return { ...x, nodes: [...x.nodes.map((n) => (n.id === id ? { ...n, buttons: [...n.buttons, ...qs.map((q, i) => btn(q, target(i)))] } : n)), ...made] };
+  });
+  // Đổi chữ trên nút: bước tiếp theo đang mang đúng tên cũ của nút thì đổi tên theo
+  const renameTo = (to, oldQ, q) => setF((x) => ({ ...x, nodes: x.nodes.map((n) => (n.id === to && n.title === oldQ.trim() ? { ...n, title: q.trim() } : n)) }));
+  // Bỏ nút: bước tiếp theo còn trống và không còn gì dẫn tới thì bỏ luôn, khỏi để lại bước thừa
+  const dropBtn = (id, k) => setF((x) => {
+    const to = x.nodes.find((n) => n.id === id)?.buttons.find((b) => b.k === k)?.to;
+    let nodes = x.nodes.map((n) => (n.id === id ? { ...n, buttons: n.buttons.filter((b) => b.k !== k) } : n));
+    const t = nodes.find((n) => n.id === to);
+    const used = nodes.some((n) => n.after === to || n.buttons.some((b) => b.to === to));
+    if (t && t !== nodes[0] && !used && !t.steps.some(filled) && !t.buttons.length && !t.ask) nodes = nodes.filter((n) => n !== t);
+    return { ...x, nodes };
+  });
   const delNode = () => {
     if (!window.confirm(`Xóa bước “${nodeName(cur, idx)}”? Các nút đang dẫn tới bước này sẽ cần chọn lại bước tiếp theo.`)) return;
     setF((x) => ({ ...x, nodes: x.nodes.filter((n) => n.id !== cur.id).map((n) => ({ ...n, after: n.after === cur.id ? null : n.after,
@@ -816,6 +913,8 @@ function ScriptForm({ script, ads = [], onClose }) {
     setSel(null);
   };
   const save = async () => {
+    const bad = todo.find((t) => t.bad);
+    if (bad) { setTried(true); setSel(bad.id); return; }
     const nodes = f.nodes.map((n) => ({ id: n.id, title: n.title, ask: n.ask, after: n.after, steps: stepsOut(n.steps),
       buttons: n.buttons.filter((b) => b.q.trim() || b.to).map((b) => ({ q: b.q.trim(), to: b.to })) }));
     if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes }, 'Đã lưu kịch bản')) onClose();
@@ -847,11 +946,20 @@ function ScriptForm({ script, ads = [], onClose }) {
         </section>
         <section className="kb-sec">
           <h4><span className="kb-sec-n">2</span>Các bước hội thoại<span className="grow" /><span className="small muted">{f.nodes.length}/{MAX_NODES} bước</span></h4>
-          <div className="small muted">Mỗi bước gửi vài tin rồi hiện nút cho khách chọn; mỗi nút dẫn sang một bước khác. Ví dụ: Bắt đầu (hỏi dòng men) → Men lam → Hỏi kích thước ban thờ → Xin SĐT → Cảm ơn.</div>
+          <div className="small muted">Mỗi bước gửi vài tin rồi hiện các lựa chọn cho khách bấm; thêm lựa chọn là sổ tự tạo bước tiếp theo, bấm <b>Soạn</b> để viết tin cho bước đó, <b>Quay lại</b> để về bước trước. Ví dụ: Bắt đầu (hỏi dòng men) → Men lam → Hỏi kích thước ban thờ → Xin SĐT → Cảm ơn.</div>
+          {f.nodes.length === 1 && !f.nodes[0].buttons.length && <div className="kb-sample">
+            <span className="grow small">Chưa biết bắt đầu thế nào? Dùng mẫu có sẵn: hỏi dòng men (Men lam, Men lam vẽ vàng, Men hoàng thổ) → hỏi cỡ ban thờ → xin SĐT gửi báo giá → cảm ơn. Sửa lại chữ và thêm ảnh cho từng bước.</span>
+            <Btn small kind="primary" onClick={() => setF((x) => ({ ...x, nodes: sampleFlow(x.nodes[0].id) }))}>Dùng mẫu tư vấn ban thờ</Btn></div>}
+          {todo.length > 0 && <div className={`kb-todo${tried && todo.some((t) => t.bad) ? ' bad' : ''}`}>
+            <b className="small">{todo.some((t) => t.bad) ? 'Cần xử lý trước khi lưu' : 'Lưu ý'}</b>
+            {todo.slice(0, 6).map((t, i) => <button type="button" key={i} className={`kb-todo-i small${t.bad ? ' bad' : ''}`} onClick={() => setSel(t.id)}>{t.text}</button>)}
+            {todo.length > 6 && <span className="small muted">và {todo.length - 6} việc khác</span>}
+          </div>}
           <div className="kb-flow">
-            <FlowTree nodes={f.nodes} sel={cur.id} onSel={setSel} onAdd={() => setSel(addNode().id)} />
+            <FlowTree nodes={f.nodes} rows={tree.rows} loose={tree.loose} sel={cur.id} onSel={setSel} />
             <div className="kb-node-edit">
-              <NodeEdit key={cur.id} nodes={f.nodes} node={cur} index={idx} onChange={putNode} onNew={addNode} onSel={setSel} onDelete={delNode} />
+              <NodeEdit key={cur.id} nodes={f.nodes} node={cur} index={idx} path={path} from={from} onChange={putNode} onNew={addNode}
+                onAddChoices={addChoices} onRename={renameTo} onDropBtn={dropBtn} onSel={setSel} onDelete={delNode} />
             </div>
             <div className="kb-side"><div className="field-label">Khách sẽ nhận</div><Phone nodes={f.nodes} natural={f.natural} onAt={setSel} /></div>
           </div>
