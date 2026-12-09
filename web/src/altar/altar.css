@@ -308,7 +308,10 @@ table.items .cell-inp{border-color:var(--line)}
 .tcard.sel{border-color:var(--lam);box-shadow:0 0 0 2px var(--lam)}
 .tcard .tc-sel{position:absolute;top:8px;left:8px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--surface);border:1px solid var(--line-strong);cursor:pointer}
 .tcard .tc-sel input{width:20px;height:20px;margin:0;accent-color:var(--lam);cursor:pointer}
-table.plist{min-width:640px}
+/* Bảng giá đồ thờ: máy tính thu gọn bề ngang cho giá nằm gần tên; điện thoại mỗi sản phẩm một dòng (tên + mã·ĐVT | giá lẻ / giá sỉ) */
+#view-pricelist{max-width:960px}
+table.plist{min-width:0}
+.pl-meta{display:none;font-size:12.5px;margin-top:2px}
 table.plist tr.pl-group td{background:var(--lam-soft);color:var(--lam-ink);font-weight:700;padding:7px 10px}
 .pl-line{margin:16px 0 8px;font-size:16px}
 .sel-bar .pl-q{width:300px}
@@ -532,6 +535,17 @@ a.tel{color:var(--lam-ink);font-weight:600;text-decoration:none}
   .sel-bar .grow{display:none}
   .sel-bar .sel-q{flex:1 1 140px;width:auto}
   .sel-bar.on{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:20;box-shadow:var(--shadow);border-color:var(--lam)}
+
+  /* Bảng giá đồ thờ: mỗi sản phẩm một dòng gọn */
+  table.plist thead,table.plist td.pl-c,table.plist td.pl-u{display:none}
+  .pl-meta{display:block}
+  table.plist td{padding:9px 10px}
+  table.plist td.pl-n{width:100%;line-height:1.35}
+  table.plist td.pl-p{white-space:nowrap;padding-left:4px;font-size:14px}
+  table.plist td.pl-p::before{content:attr(data-l);display:block;font-size:11px;font-weight:400;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .sel-bar .pl-q{flex:1 1 100%;width:auto}
+  .cat-tabs:has(+ .sel-bar .pl-q){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .cat-tabs:has(+ .sel-bar .pl-q) .chip-btn{flex:0 0 auto;white-space:nowrap}
 
   /* Báo giá khách hàng: mỗi báo giá một thẻ */
   .tbl-wrap:has(table.qlist){border:0;background:none;overflow:visible}

@@ -144,8 +144,8 @@ function priceLineRows(line, q) {
 function priceLineTable(line, rows) {
   const groups = new Map(); rows.forEach(r => { const k = r.group || "Khác"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
   const pr = v => v == null ? '<span class="muted">—</span>' : money(v);
-  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:150px">Giá lẻ</th>${CAN.wholesale ? '<th class="r" style="width:150px">Giá sỉ</th>' : ""}</tr></thead><tbody>
-    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="${CAN.wholesale ? 5 : 4}">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num">${esc(r.code)}</td><td><b>${esc(plName(r))}</b></td><td>${esc(r.unit || "")}</td><td class="r"><b>${pr(r.price)}</b></td>${CAN.wholesale ? `<td class="r">${pr(S.wholesale.get(r.code) ?? null)}</td>` : ""}</tr>`).join("")}`).join("")}
+  return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:140px">Giá lẻ</th>${CAN.wholesale ? '<th class="r" style="width:140px">Giá sỉ</th>' : ""}</tr></thead><tbody>
+    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="${CAN.wholesale ? 5 : 4}">${esc(g)}</td></tr>${rs.map(r => `<tr><td class="muted num pl-c">${esc(r.code)}</td><td class="pl-n"><b>${esc(plName(r))}</b><div class="pl-meta muted">${esc(r.code)}${r.unit ? ` · ${esc(r.unit)}` : ""}</div></td><td class="pl-u">${esc(r.unit || "")}</td><td class="r pl-p" data-l="Lẻ"><b>${pr(r.price)}</b></td>${CAN.wholesale ? `<td class="r pl-p" data-l="Sỉ">${pr(S.wholesale.get(r.code) ?? null)}</td>` : ""}</tr>`).join("")}`).join("")}
   </tbody></table></div>`;
 }
 /* Mở PDF giá sỉ: mở thẻ mới ngay khi bấm (tránh bị chặn cửa sổ bật lên), tải file qua máy chủ rồi đưa vào thẻ đó */
