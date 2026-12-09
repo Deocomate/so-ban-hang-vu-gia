@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 22;
+const SCHEMA_VERSION = 23;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -152,6 +152,9 @@ const ADDED_COLUMNS = [
   ['sales_orders', 'no_bonus', 'integer not null default 0'],
   ['messenger_pages', 'sync_status', 'text'], ['messenger_pages', 'sync_cursor', 'text'], ['messenger_pages', 'sync_note', 'text'],
   ['messenger_pages', 'sync_at', 'text'], ['messenger_pages', 'sync_count', 'integer not null default 0'], ['messenger_pages', 'sync_next_at', 'text'],
+  ['messenger_pages', 'ads_token', 'text'], ['messenger_pages', 'ads_status', 'text'], ['messenger_pages', 'ads_note', 'text'],
+  ['messenger_pages', 'ads_at', 'text'], ['messenger_pages', 'ads_count', 'integer not null default 0'],
+  ['fb_messages', 'attachments', 'text'], ['fb_messages', 'media_want', 'integer not null default 0'],
 ];
 
 // SQLite không sửa được CHECK của bảng đã có nên phải dựng lại bảng khách hàng để nhận đủ 5 mức giá
@@ -331,7 +334,10 @@ function migrate(db, from) {
   if (from > 0 && from < 18) grantAltarPerms(db);
   if (from > 0 && from < 21) grantMessengerPerms(db);
   if (from > 0 && from < 22) copyMessengerEvents(db);
-  db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);   // máy chủ khởi động lại giữa chừng: chạy tiếp
+  if (from > 0 && from < 23) seedFbAds(db);
+  db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);
+  db.exec(`update messenger_pages set ads_status = 'cho' where ads_status = 'dang_chay'`);
+  db.exec(`update fb_messages set media_want = 1 where media_want = 2`);   // máy chủ khởi động lại giữa chừng: chạy tiếp
   dropEmptyStaffRevenues(db);
   syncEmployeeCodes(db);
   db.exec(`create unique index if not exists products_barcode_uq on products (book_id, barcode) where barcode is not null and barcode <> ''`);
@@ -377,6 +383,18 @@ function upgradeAccounts(db) {
 // Báo giá đồ thờ gộp vào sổ: vai trò / thành viên đang bán hàng được lập báo giá đồ thờ; người xem đơn bán được xem báo giá đồ thờ
 // Messenger tách khỏi quyền bán hàng: ai đang xử lý/xem bán hàng giữ nguyên quyền xử lý/xem khách Messenger;
 // thêm vai trò mẫu "Nhân viên marketing".
+// Quảng cáo khách đã bấm (trước khi có bảng quảng cáo): tiêu đề từ khách Messenger, bài viết + ảnh từ nhật ký webhook
+function seedFbAds(db) {
+  db.exec(`insert or ignore into fb_ads (book_id, ad_id, title, seen_at)
+    select book_id, ad_id, max(ad_title), max(coalesce(last_in_at, first_at)) from fb_leads where ad_id is not null group by book_id, ad_id`);
+  const set = db.prepare(`update fb_ads set post_id = coalesce(post_id, ?), image_url = coalesce(image_url, ?) where book_id = ? and ad_id = ?`);
+  const pick = (s, k) => s.match(new RegExp(`"${k}":"((?:[^"\\\\]|\\\\.)*)"`))?.[1]?.replace(/\\\//g, '/') || null;
+  for (const e of db.prepare(`select book_id, payload from messenger_events where book_id is not null and payload like '%"ad_id"%' order by id`).all()) {
+    const ad = pick(e.payload, 'ad_id');
+    if (ad) set.run(pick(e.payload, 'post_id'), pick(e.payload, 'photo_url') || pick(e.payload, 'video_url'), e.book_id, ad);
+  }
+}
+
 // Tin khách / tin Page đã có trong nhật ký webhook chép sang bảng tin nhắn đầy đủ
 function copyMessengerEvents(db) {
   db.exec(`insert or ignore into fb_messages (book_id, psid, mid, dir, who, text, created_at, source)

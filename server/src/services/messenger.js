@@ -3,7 +3,8 @@
 //   POST — tin nhắn của Page (chữ ký X-Hub-Signature-256 bằng khóa bí mật ứng dụng); trả 200 ngay rồi mới gửi tin trả lời
 // Gửi tin: lấy việc trong hàng đợi fb_outbox (kịch bản quảng cáo, câu trả lời gợi ý, tin thử, đọc tên khách), gửi lần lượt qua Graph API.
 import { callService } from '../domain/rpc.js';
-import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken } from '../domain/messenger.js';
+import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken,
+  attText, mediaTake, mediaDone, adsTake, adsApply, adsFail, saveAdsToken } from '../domain/messenger.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
 
@@ -34,11 +35,18 @@ export function flushMessengerSoon() {
           if (!jobs.length) break;
           for (const j of jobs) await runJob(j);
         }
+        // Ảnh / tệp của hội thoại đang mở: đọc lại từ Meta
+        for (;;) {
+          const items = callService(mediaTake, { limit: 40 });
+          if (!items.length) break;
+          for (const it of items) await runMedia(it);
+        }
       } while (again);
     } catch (e) { console.error(new Date().toISOString(), 'messenger outbox', e); }
     finally { flushing = null; }
   })();
   syncMessengerSoon();
+  adsMessengerSoon();
   return flushing;
 }
 // Kiểm thử chờ hàng đợi gửi xong
@@ -159,27 +167,37 @@ function scheduleSync() {
 // Mốc thời gian Meta dạng 2026-12-08T09:03:43+0000
 const isoTime = (t) => new Date(String(t || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toISOString();
 
-function msgText(m) {
-  if (m.message) return m.message;
-  if (m.sticker) return '[Nhãn dán]';
-  const att = m.attachments?.data || [];
-  if (att.length) {
-    return att.map((a) => {
-      const t = String(a.mime_type || '');
-      return t.startsWith('image/') ? '[Ảnh]' : t.startsWith('video/') ? '[Video]' : t.startsWith('audio/') ? '[Ghi âm]' : `[Tệp${a.name ? `: ${a.name}` : ''}]`;
-    }).join(' ');
+// Đính kèm của tin đọc qua Graph API → [{type, url, preview, name}] (cùng dạng với tin webhook)
+const MSG_FIELDS = 'id,message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data,video_data},shares{link,name,description}';
+function convAtts(m) {
+  const out = [];
+  if (m.sticker) out.push({ type: 'sticker', url: m.sticker });
+  for (const a of m.attachments?.data || []) {
+    const t = String(a.mime_type || '');
+    if (a.image_data?.url) out.push({ type: a.image_data.render_as_sticker ? 'sticker' : 'image', url: a.image_data.url, preview: a.image_data.preview_url || null });
+    else if (a.video_data?.url) out.push({ type: 'video', url: a.video_data.url, preview: a.video_data.preview_url || null });
+    else out.push({ type: t.startsWith('audio/') ? 'audio' : t.startsWith('image/') ? 'image' : t.startsWith('video/') ? 'video' : 'file', url: a.file_url || null, name: a.name || null });
   }
-  if (m.shares?.data?.length) return `[Chia sẻ${m.shares.data[0].name ? `: ${m.shares.data[0].name}` : ''}]`;
-  return '';
+  for (const s of m.shares?.data || []) if (s.link || s.name) out.push({ type: 'share', url: s.link || null, name: s.name || s.description || null });
+  return out;
+}
+const msgText = (m) => m.message || attText(convAtts(m));
+
+async function runMedia(it) {
+  try {
+    const token = await pageToken(it.book_id, it.page_id, it.token, it.secret);
+    const m = await graph(`/${encodeURIComponent(it.mid)}?fields=${MSG_FIELDS}`, { token, method: 'GET' });
+    callService(mediaDone, { id: it.id, atts: convAtts(m) });
+  } catch { callService(mediaDone, { id: it.id, atts: null }); }
 }
 
 async function convMessages(token, convId) {
   const out = []; let after = null;
   do {
-    const q = new URLSearchParams({ fields: 'id,message,from,created_time,sticker,attachments{mime_type,name},shares{name}', limit: String(MSG_PAGE) });
+    const q = new URLSearchParams({ fields: MSG_FIELDS, limit: String(MSG_PAGE) });
     if (after) q.set('after', after);
     const b = await graph(`/${encodeURIComponent(convId)}/messages?${q}`, { token, method: 'GET' });
-    for (const m of b.data || []) out.push({ mid: m.id, from: String(m.from?.id ?? ''), text: msgText(m), at: isoTime(m.created_time) });
+    for (const m of b.data || []) out.push({ mid: m.id, from: String(m.from?.id ?? ''), text: msgText(m), at: isoTime(m.created_time), atts: convAtts(m) });
     after = b.paging?.next ? b.paging?.cursors?.after : null;
   } while (after && out.length < MAX_CONV_MSGS);
   return out;
@@ -207,5 +225,103 @@ async function runSync(j) {
     }
   } catch (e) {
     callService(syncFail, { book_id: j.book_id, note: e.message, retry: RATE_LIMIT(e.code) });
+  }
+}
+
+// ---------- Quảng cáo của Page (Marketing API, mã người dùng có quyền ads_read) ----------
+// Mọi tài khoản quảng cáo mã đó xem được → mọi quảng cáo của Page (kể cả đã tạm dừng, lưu trữ) kèm chiến dịch, nội dung, ảnh,
+// và số liệu từ khi chạy (chi tiêu, lượt hiển thị, lượt bắt đầu trò chuyện)
+const AD_FIELDS = 'id,name,effective_status,created_time,updated_time,campaign{name,objective},adset{name},'
+  + 'creative{title,body,image_url,thumbnail_url,effective_object_story_id,actor_id,object_story_spec{page_id,link_data{message,name,picture},video_data{message,title,image_url}}}';
+const AD_STATUSES = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'ARCHIVED', 'DISAPPROVED', 'PENDING_REVIEW', 'WITH_ISSUES', 'IN_PROCESS', 'PREAPPROVED', 'PENDING_BILLING_INFO'];
+const MSG_START = 'onsite_conversion.messaging_conversation_started_7d';
+let adsRunning = null;
+
+export function adsMessengerSoon() {
+  if (adsRunning) return adsRunning;
+  adsRunning = (async () => {
+    await null;
+    try {
+      for (;;) {
+        const j = callService(adsTake);
+        if (!j) break;
+        await runAds(j);
+      }
+    } catch (e) { console.error(new Date().toISOString(), 'messenger ads', e); }
+    finally { adsRunning = null; }
+  })();
+  return adsRunning;
+}
+// Kiểm thử chờ kéo quảng cáo xong
+export async function adsSettled() { while (adsRunning) await adsRunning; }
+
+async function allPages(path, params, token, max = 5000) {
+  const out = []; let after = null;
+  do {
+    const q = new URLSearchParams({ ...params, limit: '100' });
+    if (after) q.set('after', after);
+    const b = await graph(`${path}?${q}`, { token, method: 'GET' });
+    out.push(...(b.data || []));
+    after = b.paging?.next ? b.paging?.cursors?.after || null : null;
+  } while (after && out.length < max);
+  return out;
+}
+
+// Mã ngắn hạn (1–2 giờ) → mã dài hạn 60 ngày (cần khóa bí mật ứng dụng), lưu lại thay mã cũ
+const adsLong = new Set();
+async function longToken(j) {
+  if (!j.secret || adsLong.has(j.token)) return j.token;
+  try {
+    const app = await graph('/app?fields=id', { token: j.token, method: 'GET' });
+    const q = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: app.id, client_secret: j.secret, fb_exchange_token: j.token });
+    const t = (await graph(`/oauth/access_token?${q}`, { token: j.token, method: 'GET' })).access_token;
+    if (t && t !== j.token) { callService(saveAdsToken, { book_id: j.book_id, from: j.token, token: t }); adsLong.add(t); return t; }
+  } catch { /* mã hệ thống / mã đã dài hạn: dùng nguyên */ }
+  adsLong.add(j.token);
+  return j.token;
+}
+
+const num = (v) => (v == null || v === '' ? null : Number(v));
+function adRow(a, acc, s) {
+  const c = a.creative || {}; const os = c.object_story_spec || {};
+  const act = (k) => num(s?.actions?.find((x) => x.action_type === k)?.value) || 0;
+  const story = String(c.effective_object_story_id || '');
+  return {
+    ad_id: String(a.id), name: a.name || null, status: a.effective_status || null,
+    campaign_name: a.campaign?.name || null, objective: a.campaign?.objective || null, adset_name: a.adset?.name || null,
+    account_id: String(acc.id).replace(/^act_/, ''), account_name: acc.name || null, currency: acc.currency || null,
+    title: c.title || os.link_data?.name || os.video_data?.title || null,
+    body: c.body || os.link_data?.message || os.video_data?.message || null,
+    image_url: c.image_url || os.video_data?.image_url || os.link_data?.picture || c.thumbnail_url || null,
+    post_id: story ? story.split('_').pop() : null,
+    created_time: a.created_time ? isoTime(a.created_time) : null, updated_time: a.updated_time ? isoTime(a.updated_time) : null,
+    spend: s ? num(s.spend) || 0 : null, impressions: s ? num(s.impressions) || 0 : null, clicks: s ? num(s.clicks) || 0 : null,
+    msg_starts: s ? act(MSG_START) : null,
+  };
+}
+// Quảng cáo của Page khác (cùng tài khoản quảng cáo) thì bỏ; không rõ Page thì giữ
+const pageOf = (a) => { const c = a.creative || {}; return String(c.actor_id || c.object_story_spec?.page_id || String(c.effective_object_story_id || '').split('_')[0] || ''); };
+
+async function runAds(j) {
+  try {
+    const token = await longToken(j);
+    const accounts = await allPages('/me/adaccounts', { fields: 'id,name,currency,account_status' }, token, 200);
+    if (!accounts.length) throw new Error('Mã này không xem được tài khoản quảng cáo nào: cần mã của người quản lý tài khoản quảng cáo, có quyền ads_read');
+    const ads = []; const names = [];
+    for (const acc of accounts) {
+      const list = await allPages(`/${acc.id}/ads`, { fields: AD_FIELDS, filtering: JSON.stringify([{ field: 'effective_status', operator: 'IN', value: AD_STATUSES }]) }, token);
+      const mine = list.filter((a) => { const p = pageOf(a); return !p || !j.page_id || p === String(j.page_id); });
+      if (!mine.length) continue;
+      const stats = new Map();
+      try {
+        for (const s of await allPages(`/${acc.id}/insights`, { level: 'ad', date_preset: 'maximum', fields: 'ad_id,spend,impressions,clicks,actions' }, token)) stats.set(String(s.ad_id), s);
+      } catch { /* không đọc được số liệu: vẫn lưu quảng cáo */ }
+      for (const a of mine) ads.push(adRow(a, acc, stats.get(String(a.id))));
+      names.push(acc.name || acc.id);
+      await pause(200);
+    }
+    callService(adsApply, { book_id: j.book_id, ads, accounts: names });
+  } catch (e) {
+    callService(adsFail, { book_id: j.book_id, note: e.message });
   }
 }

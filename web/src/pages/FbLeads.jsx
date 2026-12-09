@@ -2,14 +2,21 @@
 // và kịch bản trả lời tự động theo từng quảng cáo nhắn tin (lời chào, ảnh + thông tin hàng từ Hàng hóa, câu hỏi gợi ý).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useRpcData, useAction } from '../lib/store.jsx';
-import { money, dmyhm } from '../lib/format.js';
+import { money, dmy, dmyhm, norm } from '../lib/format.js';
 import { Btn, Field, Input, TextArea, Check, Note, Table, Modal, Pill, Tabs, usePageTab, ErrorBox, Picker, Select, Search, Icon } from '../components/ui.jsx';
 
 const STATUS = { moi: ['Chưa tư vấn', 'warn'], da_tu_van: ['Đã tư vấn', 'info'], tiem_nang: ['Tiềm năng', 'good'], chot_don: ['Đã chốt đơn', 'good'], khong_phu_hop: ['Không phù hợp', 'neutral'] };
 const MODE = { tat: 'Tắt', thu: 'Thử', bat: 'Bật' };
 const WHO = { nhan_vien: 'Nhân viên', tu_dong: 'Trả lời tự động', so: 'Sổ gửi', page: 'Page' };
 const leadName = (l) => l.name || `Khách …${String(l.psid).slice(-4)}`;
-const adLabel = (l) => l.script_name || l.ad_title || (l.ad_id ? `Quảng cáo ${l.ad_id}` : '');
+const adLabel = (l) => l.ad_name || l.ad_title || l.script_name || (l.ad_id ? `Quảng cáo ${l.ad_id}` : '');
+// Trạng thái hiệu lực của quảng cáo trên Meta
+const AD_ST = { ACTIVE: ['Đang chạy', 'good'], PAUSED: ['Tạm dừng', ''], CAMPAIGN_PAUSED: ['Chiến dịch tạm dừng', ''], ADSET_PAUSED: ['Nhóm quảng cáo tạm dừng', ''],
+  ARCHIVED: ['Đã lưu trữ', ''], DELETED: ['Đã xóa', ''], DISAPPROVED: ['Bị từ chối', 'bad'], WITH_ISSUES: ['Có vấn đề', 'warn'], PENDING_REVIEW: ['Đang duyệt', 'info'],
+  IN_PROCESS: ['Đang xử lý', 'info'], PREAPPROVED: ['Đã duyệt trước', 'info'], PENDING_BILLING_INFO: ['Chờ thanh toán', 'warn'] };
+const adName = (a) => a.name || a.title || a.script?.name || `Quảng cáo ${a.ad_id}`;
+const cur = (v, c) => (v == null ? '—' : `${money(v)}${!c || c === 'VND' ? 'đ' : ` ${c}`}`);
+const PLACEHOLDER = /^\[.*\]$/;   // "[Ảnh]", "[Video]"…: chữ thay cho đính kèm
 const initials = (l) => (l.name ? l.name.trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase() : '#');
 const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -26,6 +33,7 @@ function ago(iso) {
   const d = new Date(iso);
   return `${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() !== new Date().getFullYear() ? `/${String(d.getFullYear()).slice(2)}` : ''}`;
 }
+const agoText = (iso) => { const a = ago(iso); return a === 'vừa xong' ? a : `${a} trước`; };
 const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 function dayLabel(iso) {
   const d = new Date(iso); const t = new Date(); const y = new Date(Date.now() - 864e5);
@@ -59,7 +67,7 @@ function SyncBar({ sync, onStarted }) {
   const running = sync.status === 'cho' || sync.status === 'dang_chay';
   const text = sync.status === 'dang_chay' ? `Đang đồng bộ tin cũ… đã kéo ${sync.count} hội thoại`
     : sync.status === 'cho' ? (sync.next_at ? `Tạm dừng, tự chạy tiếp lúc ${hm(sync.next_at)} · đã kéo ${sync.count} hội thoại` : 'Đang chờ đồng bộ…')
-      : sync.status === 'xong' ? `Đã đồng bộ ${sync.count} hội thoại · ${ago(sync.at)} trước`
+      : sync.status === 'xong' ? `Đã đồng bộ ${sync.count} hội thoại · ${agoText(sync.at)}`
         : sync.status === 'loi' ? `Đồng bộ dừng: ${sync.note || 'lỗi'}` : 'Chưa kéo tin nhắn cũ của Page về sổ';
   return (
     <div className={`mx-sync ${sync.status === 'loi' ? 'bad' : running ? 'run' : ''}`}>
@@ -86,7 +94,7 @@ function Inbox({ go }) {
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), syncing ? 4000 : 30000); return () => clearInterval(id); }, [syncing]);
   useEffect(() => { if (!sel && d?.rows?.length && isWide()) setSel(d.rows[0].id); }, [d, sel]);
   const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : d.counts[k]);
-  const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.script_name || a.ad_title || a.ad_id} (${a.n})` })),
+  const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.ad_name || a.ad_title || a.script_name || a.ad_id} (${a.n})` })),
     { value: 'none', label: 'Nhắn trực tiếp (không qua quảng cáo)' }], [d?.ads]);
   return (
     <div className="stack">
@@ -130,10 +138,47 @@ function Inbox({ go }) {
   );
 }
 
+// Ảnh, video, ghi âm, tệp, nhãn dán, liên kết trong tin
+function Atts({ m, loading, onBroken }) {
+  if (!m.atts) return loading ? <div className="mx-att-wait"><span className="mx-spin" aria-hidden="true" /> Đang tải {m.text || 'tệp'}…</div> : null;
+  return (
+    <div className="mx-atts">{m.atts.map((a, i) => {
+      if ((a.type === 'image' || a.type === 'sticker') && a.url) return (
+        <a key={i} href={a.url} target="_blank" rel="noreferrer" className={`mx-att-img${a.type === 'sticker' ? ' st' : ''}`} title="Mở ảnh cỡ lớn">
+          <img src={a.preview || a.url} alt={a.type === 'sticker' ? 'Nhãn dán' : 'Ảnh khách gửi'} loading="lazy" referrerPolicy="no-referrer" onError={onBroken} /></a>);
+      if (a.type === 'video' && a.url) return <video key={i} className="mx-att-video" src={a.url} poster={a.preview || undefined} controls preload="none" onError={onBroken} />;
+      if (a.type === 'audio' && a.url) return <audio key={i} src={a.url} controls preload="none" onError={onBroken} />;
+      return (
+        <a key={i} className="mx-att-file" href={a.url || undefined} target="_blank" rel="noreferrer">
+          <Icon name={a.type === 'share' ? 'link' : a.type === 'image' ? 'image' : 'file'} size={16} />
+          <span>{a.name || (a.type === 'share' ? 'Liên kết' : a.type === 'image' ? 'Ảnh' : a.type === 'video' ? 'Video' : 'Tệp đính kèm')}</span></a>);
+    })}</div>
+  );
+}
+
+const MEDIA_POLLS = 12;
 function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
-  const r = useRpcData('fb_lead', { id, t: tick });
+  const { rpc } = useApp();
+  const [k, setK] = useState(0);
+  const r = useRpcData('fb_lead', { id, t: tick, k });
   const l = r.data;
   const end = useRef(null);
+  // Tin ảnh chưa đọc (kéo về trước đây chỉ có chữ "[Ảnh]") hoặc ảnh hết hạn: nhờ máy chủ đọc lại từ Meta rồi tải lại vài lần
+  const asked = useRef({}); const polls = useRef(0);
+  const pend = !!l?.items.some((m) => m.pending);
+  const load = (again) => {
+    const key = again ? 'again' : 'load';
+    if (asked.current[key]) return;
+    asked.current[key] = true; polls.current = 0;
+    rpc('fb_media_load', { id, again }).then((x) => { if (x?.queued) setK((v) => v + 1); }).catch(() => {});
+  };
+  useEffect(() => { if (pend) load(false); }, [pend]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!pend || polls.current >= MEDIA_POLLS) return undefined;
+    const t = setTimeout(() => { polls.current += 1; setK((v) => v + 1); }, 2500);
+    return () => clearTimeout(t);
+  }, [pend, k]);
+  const loading = pend && polls.current < MEDIA_POLLS;
   const n = l?.items.length;
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [n, id]);
   const groups = useMemo(() => {
@@ -173,10 +218,13 @@ function Thread({ id, tick, go, onBack, onSide, onDeleted }) {
                 const next = g.items[i + 1]; const prev = g.items[i - 1];
                 const lastOfRun = !next || next.dir !== m.dir || next.who !== m.who || Date.parse(next.at) - Date.parse(m.at) > 5 * 60e3;
                 const firstOfRun = !prev || prev.dir !== m.dir || prev.who !== m.who;
+                const media = !!(m.atts || m.pending);
+                const showText = !!m.text && !(media && PLACEHOLDER.test(m.text) && (m.atts || loading));
                 return (
                   <div key={m.k} className={`mx-msg ${m.dir}${lastOfRun ? ' tail' : ''}`}>
                     {m.dir === 'out' && firstOfRun && m.who !== 'page' && <div className="mx-who">{WHO[m.who] || 'Page'}</div>}
-                    <div className={`mx-bub${m.who === 'so' || m.who === 'tu_dong' ? ' auto' : ''}`}>{m.text || '—'}</div>
+                    {media && <Atts m={m} loading={loading} onBroken={() => load(true)} />}
+                    {(showText || !media) && <div className={`mx-bub${m.who === 'so' || m.who === 'tu_dong' ? ' auto' : ''}`}>{m.text || '—'}</div>}
                     {lastOfRun && <div className="mx-meta">{hm(m.at)}</div>}
                   </div>);
               })}
@@ -224,7 +272,8 @@ function LeadSide({ l, go, onDeleted }) {
       </div>
       <div className="mx-side-sec">
         <div className="mx-side-title">Nguồn</div>
-        <div className="small">{l.ad_id ? <>Quảng cáo <b>{adLabel(l)}</b><div className="muted">Mã {l.ad_id}{l.script_sent_at ? ` · đã gửi kịch bản ${dmyhm(l.script_sent_at)}` : ''}</div></> : 'Nhắn trực tiếp vào Page'}</div>
+        {l.ad_id ? <AdCard ad={l.ad || { ad_id: l.ad_id, title: l.ad_title }} /> : <div className="small">Nhắn trực tiếp vào Page</div>}
+        {l.script_name && <div className="small">Kịch bản: <b>{l.script_name}</b>{l.script_sent_at ? ` · đã gửi ${dmyhm(l.script_sent_at)}` : ''}</div>}
         {l.ad_id && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
         <dl className="mx-kv small">
           <dt>Nhắn lần đầu</dt><dd>{dmyhm(l.first_at)}</dd>
@@ -276,7 +325,9 @@ function Analytics() {
         </div>
         <div className="card stack-s"><b>Hiệu quả theo nguồn</b>
           <Table rows={s.ads.map((a) => ({ ...a, k: a.ad_id || 'none' }))} rowKey="k" empty="Chưa có khách mới trong kỳ" columns={[
-            { key: 't', label: 'Nguồn', render: (a) => <>{a.title}{a.ad_id && <div className="cell-sub">{a.ad_id}</div>}</> },
+            { key: 't', label: 'Nguồn', render: (a) => (
+              <div className="mx-src">{a.ad_id && <AdThumb url={a.image_url} size={36} />}
+                <div>{a.title}{a.ad_id && <div className="cell-sub">{[a.campaign_name, `ID ${a.ad_id}`].filter(Boolean).join(' · ')}</div>}</div></div>) },
             { key: 'n', label: 'Khách mới', align: 'right', render: (a) => a.n },
             { key: 'p', label: 'Tiềm năng', align: 'right', render: (a) => a.tiem_nang },
             { key: 'c', label: 'Chốt đơn', align: 'right', render: (a) => a.chot_don },
@@ -352,42 +403,147 @@ function StatusBars({ status, total }) {
   );
 }
 
+// ---------- Quảng cáo ----------
+function AdThumb({ url, size = 56 }) {
+  const [bad, setBad] = useState(false);
+  return url && !bad
+    ? <img className="mx-ad-img" src={url} style={{ width: size, height: size }} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />
+    : <span className="mx-ad-img none" style={{ width: size, height: size }} aria-hidden="true"><Icon name="image" size={Math.max(14, Math.round(size / 3))} /></span>;
+}
+function AdStatus({ s }) {
+  if (!s) return null;
+  const [lb, tone] = AD_ST[s] || [s, ''];
+  return <span className={`mx-st ${tone}`}>{lb}</span>;
+}
+function AdStats({ ad }) {
+  const rows = [
+    ad.spend != null && ['Đã chi (từ khi chạy)', cur(ad.spend, ad.currency)],
+    ad.msg_starts != null && ['Lượt bắt đầu nhắn tin', ad.msg_starts.toLocaleString('vi-VN')],
+    ad.spend > 0 && ad.msg_starts > 0 && ['Chi phí / lượt nhắn', cur(ad.spend / ad.msg_starts, ad.currency)],
+    ad.impressions != null && ['Lượt hiển thị', ad.impressions.toLocaleString('vi-VN')],
+    ad.leads != null && ['Khách trong sổ', ad.leads],
+    ad.spend > 0 && ad.leads > 0 && ['Chi phí / khách trong sổ', cur(ad.spend / ad.leads, ad.currency)],
+  ].filter(Boolean);
+  if (!rows.length) return null;
+  return <dl className="mx-kv small">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>;
+}
+// Thẻ quảng cáo: ảnh, tên, chiến dịch › nhóm quảng cáo, trạng thái, nội dung, số liệu, liên kết mở trên Facebook
+function AdCard({ ad, full }) {
+  return (
+    <div className="mx-ad">
+      <div className="mx-ad-top">
+        <AdThumb url={ad.image_url} size={full ? 96 : 56} />
+        <div className="mx-ad-main">
+          <b className="mx-ad-name">{adName(ad)}</b>
+          {(ad.campaign_name || ad.adset_name) && <span className="small muted">{[ad.campaign_name, ad.adset_name].filter(Boolean).join(' › ')}</span>}
+          <span className="mx-tags"><AdStatus s={ad.status} />{ad.created_time && <span className="mx-tag">Tạo {dmy(ad.created_time)}</span>}
+            {ad.account_name && <span className="mx-tag" title="Tài khoản quảng cáo">{ad.account_name}</span>}</span>
+        </div>
+      </div>
+      {ad.title && ad.title !== ad.name && <div className="small"><span className="muted">Khách thấy: </span>{ad.title}</div>}
+      {ad.body && <div className={`small mx-ad-body${full ? '' : ' clamp'}`}>{ad.body}</div>}
+      <AdStats ad={ad} />
+      <div className="row gap wrap small">
+        {ad.post_id && <a href={`https://www.facebook.com/${ad.post_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Bài quảng cáo</a>}
+        <a href={`https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${ad.ad_id}`} target="_blank" rel="noreferrer"><Icon name="ext" size={13} /> Trình quản lý quảng cáo</a>
+        <span className="muted">ID {ad.ad_id}</span>
+      </div>
+      {!ad.from_meta && <div className="small muted">Chưa có chi tiết từ Trình quản lý quảng cáo (cần mã đọc quảng cáo ở Thiết lập → Messenger).</div>}
+    </div>
+  );
+}
+
+// Trạng thái kéo quảng cáo từ Facebook
+function AdsBar({ s, canSync, owner, onRun }) {
+  const { run, busy } = useAction();
+  if (!s.ready) return (
+    <Note>Đang hiện các quảng cáo khách đã bấm nhắn tin. Để thấy <b>mọi quảng cáo</b> của Page kèm tên, chiến dịch, nội dung, ảnh, chi tiêu và lượt nhắn, cần <b>mã đọc quảng cáo</b> của người quản lý tài khoản quảng cáo:
+      {owner ? <> dán ở <b>Thiết lập → Messenger → Kéo quảng cáo từ Facebook</b>.</> : ' báo quản lý sổ dán ở Thiết lập → Messenger.'}</Note>);
+  const running = s.status === 'cho' || s.status === 'dang_chay';
+  const text = running ? 'Đang kéo quảng cáo từ Facebook…'
+    : s.status === 'loi' ? `Kéo quảng cáo không được: ${s.note || 'lỗi'}`
+      : s.status === 'xong' ? `Đã kéo ${s.count} quảng cáo · ${agoText(s.at)}${s.note ? ` · ${s.note}` : ''}` : 'Chưa kéo quảng cáo';
+  return (
+    <div className={`mx-sync ${s.status === 'loi' ? 'bad' : running ? 'run' : ''}`}>
+      {running ? <span className="mx-spin" aria-hidden="true" /> : <Icon name={s.status === 'loi' ? 'alert' : 'check'} size={16} />}
+      <span className="grow small">{text}</span>
+      {canSync && !running && <Btn small icon="refresh" busy={busy} onClick={async () => { if (await run('fb_ads_sync', {}, 'Đang kéo quảng cáo từ Facebook')) onRun(); }}>Cập nhật từ Facebook</Btn>}
+    </div>
+  );
+}
+
 // ---------- Kịch bản quảng cáo ----------
+const AD_FILTERS = [['', 'Tất cả'], ['chay', 'Đang chạy'], ['khach', 'Có khách nhắn'], ['kb', 'Có kịch bản'], ['chua', 'Chưa có kịch bản']];
+const adPass = (a, f) => (f === 'chay' ? a.status === 'ACTIVE' : f === 'khach' ? a.leads > 0 : f === 'kb' ? !!a.script : f === 'chua' ? !a.script : true);
+const STALE_MS = 3 * 3600e3;   // mở tab mà quảng cáo kéo đã quá 3 giờ: tự kéo lại
+
 function Scripts() {
-  const r = useRpcData('fb_scripts', {});
-  const { run } = useAction();
-  const [form, setForm] = useState(null);
-  const d = r.data;
-  const del = (s) => { if (window.confirm(`Xóa kịch bản “${s.name}”? Khách bấm quảng cáo này sẽ không còn nhận tin tự động.`)) run('fb_script_delete', { id: s.id }, 'Đã xóa kịch bản'); };
+  const { rpc, can } = useApp();
+  const [tick, setTick] = useState(0);
+  const r = useRpcData('fb_scripts', { t: tick });
+  const d = r.data; const s = d?.ads_sync;
+  const [q, setQ] = useState(''); const [flt, setFlt] = useState('');
+  const [form, setForm] = useState(null); const [view, setView] = useState(null);
+  const running = s?.status === 'cho' || s?.status === 'dang_chay';
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setTimeout(() => setTick((x) => x + 1), 3000);
+    return () => clearTimeout(t);
+  }, [running, tick]);
+  const auto = useRef(false);
+  useEffect(() => {
+    if (!d || auto.current || !d.can_sync || !s.ready || running) return;
+    auto.current = true;
+    if (!s.at || s.status === 'loi' || Date.now() - Date.parse(s.at) > STALE_MS) rpc('fb_ads_sync', {}).then(() => setTick((x) => x + 1)).catch(() => {});
+  }, [d]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const t = norm(q.trim());
+  const ads = d?.ads || [];
+  const shown = ads.filter((a) => adPass(a, flt) && (!t || [a.name, a.title, a.body, a.campaign_name, a.adset_name, a.ad_id, a.script?.name].some((x) => norm(x).includes(t))));
+  const open = (a) => {
+    if (!d.can_edit) { setView(a); return; }
+    setForm(d.scripts.find((x) => x.id === a.script?.id) || { ad_id: a.ad_id, name: adName(a).slice(0, 100) });
+  };
   return (
     <div className="stack">
       <ErrorBox error={r.error} />
       {d && d.mode !== 'bat' && <Note tone="warn">Page đang ở chế độ <b>{MODE[d.mode]}</b>: kịch bản chưa tự gửi cho khách bấm quảng cáo. Bật ở <b>Thiết lập → Messenger</b>.
         {d.mode === 'thu' && <> Để thử, nhắn vào Page “<b>#thu</b> &lt;mã quảng cáo&gt;”.</>}</Note>}
-      <div className="small muted">Khi khách bấm “Gửi tin nhắn” trên quảng cáo, sổ gửi lần lượt: lời chào → ảnh và thông tin từng hàng (lấy từ Hàng hóa, giá mức 1) → lời kết kèm các nút câu hỏi. Khách bấm nút nào, sổ gửi câu trả lời của nút đó. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
-      {d?.can_edit && <div><Btn kind="primary" icon="plus" onClick={() => setForm({})}>Thêm kịch bản</Btn></div>}
-      {d?.unscripted.length > 0 && (
-        <Note>Quảng cáo khách đã bấm nhưng chưa có kịch bản:
-          <div className="stack-s" style={{ marginTop: 6 }}>{d.unscripted.map((a) => (
-            <div key={a.ad_id} className="row gap"><span className="grow"><b>{a.ad_title || 'Không rõ tên'}</b> · {a.ad_id} · {a.leads} khách</span>
-              {d.can_edit && <Btn small onClick={() => setForm({ ad_id: a.ad_id, name: a.ad_title || '' })}>Tạo kịch bản</Btn>}</div>))}</div>
-        </Note>)}
-      <Table rows={d?.scripts} onRow={d?.can_edit ? (s) => setForm(s) : undefined} empty="Chưa có kịch bản nào" columns={[
-        { key: 'n', label: 'Kịch bản', render: (s) => <><b>{s.name}</b><div className="cell-sub">Quảng cáo {s.ad_id}</div></> },
-        { key: 'p', label: 'Hàng gửi kèm', render: (s) => <span className="small">{s.products.join(', ') || '—'}</span> },
-        { key: 'q', label: 'Câu hỏi gợi ý', render: (s) => <span className="small">{s.replies.map((x) => x.q).join(' · ') || '—'}</span> },
-        { key: 'k', label: 'Khách', align: 'right', render: (s) => s.leads },
-        { key: 's', label: 'Trạng thái', render: (s) => <Pill tone={s.active ? 'good' : 'neutral'}>{s.active ? 'Đang bật' : 'Tắt'}</Pill> },
-        ...(d?.can_edit ? [{ key: 'x', label: '', render: (s) => <Btn small icon="trash" aria-label="Xóa kịch bản" onClick={(e) => { e.stopPropagation(); del(s); }} /> }] : []),
-      ]} />
-      {form && d && <ScriptForm script={form} products={d.products} onClose={() => setForm(null)} />}
+      {s && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
+      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi lần lượt: lời chào → ảnh và thông tin từng hàng (lấy từ Hàng hóa, giá mức 1) → lời kết kèm các nút câu hỏi. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
+      <div className="row gap wrap">
+        <div style={{ flex: '1 1 260px', maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tìm tên quảng cáo, chiến dịch, nội dung, ID" /></div>
+        <div className="mx-filters">{AD_FILTERS.map(([k, l]) => (
+          <button key={k} className={`chip${flt === k ? ' on' : ''}`} onClick={() => setFlt(k)}>{l}<span className="mx-n">{ads.filter((a) => adPass(a, k)).length}</span></button>))}</div>
+        <span className="grow" />
+        {d?.can_edit && <Btn kind="primary" icon="plus" onClick={() => setForm({})}>Thêm kịch bản</Btn>}
+      </div>
+      {!d && !r.error && <div className="muted">Đang tải…</div>}
+      {d && shown.length === 0 && <div className="mx-empty"><Icon name="chat" size={28} /><div>{ads.length ? 'Không có quảng cáo khớp bộ lọc' : 'Chưa có quảng cáo nào'}</div></div>}
+      <div className="mx-ads">{shown.map((a) => (
+        <button key={a.ad_id} className="mx-ad-card" onClick={() => open(a)}>
+          <AdThumb url={a.image_url} size={76} />
+          <span className="mx-ad-main">
+            <b className="mx-ad-name">{adName(a)}</b>
+            {(a.campaign_name || a.adset_name) && <span className="small muted mx-ell">{[a.campaign_name, a.adset_name].filter(Boolean).join(' › ')}</span>}
+            {a.body && <span className="small mx-ad-body clamp">{a.body}</span>}
+            <span className="mx-tags"><AdStatus s={a.status} /><span className="mx-tag">{a.leads} khách trong sổ</span>
+              {a.msg_starts != null && <span className="mx-tag">{a.msg_starts} lượt nhắn</span>}
+              {a.spend != null && <span className="mx-tag">Chi {cur(a.spend, a.currency)}</span>}</span>
+            <span className={`mx-ad-script${a.script ? (a.script.active ? ' on' : ' off') : ''}`}>
+              {a.script ? `Kịch bản: ${a.script.name}${a.script.active ? '' : ' (đang tắt)'}` : d.can_edit ? 'Chưa có kịch bản · bấm để soạn' : 'Chưa có kịch bản'}</span>
+          </span>
+        </button>))}</div>
+      {view && <Modal title="Chi tiết quảng cáo" onClose={() => setView(null)}><AdCard ad={view} full />
+        {view.script && <div className="small" style={{ marginTop: 8 }}>Kịch bản: <b>{view.script.name}</b> · {view.script.active ? 'đang bật' : 'đang tắt'}</div>}</Modal>}
+      {form && d && <ScriptForm script={form} products={d.products} ads={ads} onClose={() => setForm(null)} />}
     </div>
   );
 }
 
 const blankReply = () => ({ q: '', a: '' });
-function ScriptForm({ script, products, onClose }) {
+function ScriptForm({ script, products, ads = [], onClose }) {
   const { run, busy } = useAction();
+  const adItems = useMemo(() => ads.map((a) => ({ ...a, id: a.ad_id, code: a.ad_id })), [ads]);
   const [f, setF] = useState(() => ({ id: script.id || null, ad_id: script.ad_id || '', name: script.name || '', active: script.active !== false,
     greeting: script.greeting || 'Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị thông tin mẫu anh/chị đang xem:', products: script.products || [],
     show_price: script.show_price !== false, closing: script.closing || '', replies: script.replies?.length ? script.replies : [blankReply()] }));
@@ -396,14 +552,21 @@ function ScriptForm({ script, products, onClose }) {
   const bySku = useMemo(() => new Map(items.map((p) => [p.sku.toLowerCase(), p])), [items]);
   const setReply = (i, k, v) => setF((x) => ({ ...x, replies: x.replies.map((r, j) => (j === i ? { ...r, [k]: v } : r)) }));
   const save = async () => { if (await run('fb_script_save', f, 'Đã lưu kịch bản')) onClose(); };
+  const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách bấm quảng cáo này sẽ không còn nhận tin tự động.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
   const replies = f.replies.filter((r) => r.q || r.a);
+  const ad = ads.find((a) => a.ad_id === f.ad_id.trim());
+  const pickAd = (id) => setF((x) => ({ ...x, ad_id: id, name: x.name || adName(ads.find((a) => a.ad_id === id) || { ad_id: id }).slice(0, 100) }));
   return (
     <Modal title={f.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" onClose={onClose}
-      footer={<><Check checked={f.active} onChange={set('active')}>Đang bật</Check><span className="grow" /><Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
+      footer={<><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" /><Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
       <div className="grid-2" style={{ alignItems: 'start' }}>
         <div className="stack">
+          {ads.length > 0 && <Field label="Quảng cáo" required>
+            <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
+              getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} /></Field>}
+          {ad && <div className="card"><AdCard ad={ad} /></div>}
           <div className="grid-2">
-            <Field label="Mã quảng cáo (Ad ID)" required hint="Trình quản lý quảng cáo → cột ID quảng cáo, hoặc lấy ở mục quảng cáo chưa có kịch bản"><Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>
+            <Field label="Mã quảng cáo (Ad ID)" required hint="Chọn ở trên, hoặc chép từ Trình quản lý quảng cáo → cột ID quảng cáo"><Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>
             <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} placeholder="Ví dụ: Bộ lộc bình lam vàng" /></Field>
           </div>
           <Field label="Lời chào" required><TextArea value={f.greeting} onChange={set('greeting')} rows={3} /></Field>

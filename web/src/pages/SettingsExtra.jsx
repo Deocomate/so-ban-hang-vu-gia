@@ -172,7 +172,7 @@ export function MessengerSettings() {
   const { run, busy } = useAction();
   const d = st.data;
   const [f, setF] = useState(null);
-  useEffect(() => { if (d) setF({ page_id: d.page_id || '', test_keyword: d.test_keyword, page_token: '', app_secret: '' }); }, [d?.updated_at]);
+  useEffect(() => { if (d) setF({ page_id: d.page_id || '', test_keyword: d.test_keyword, page_token: '', app_secret: '', ads_token: '' }); }, [d?.updated_at, d?.has_ads_token]);
   // Meta chặn tên miền *.thceramics.admirable.site, nên tạm nhận webhook qua kiot.gomsuxaydung.vn (nginx chuyển về sổ này).
   // Có tên miền riêng được Meta chấp nhận thì đổi lại thành `${location.origin}/api/hooks/messenger`.
   const hook = 'https://kiot.gomsuxaydung.vn/hooks/vu-gia/messenger';
@@ -196,6 +196,19 @@ export function MessengerSettings() {
         <Field label="Mã truy cập Page (Page access token)" hint={secretHint(d.has_page_token)}><Input type="password" autoComplete="new-password" value={f.page_token} onChange={set('page_token')} /></Field>
         <Field label="Khóa bí mật ứng dụng (App secret)" hint={secretHint(d.has_app_secret)}><Input type="password" autoComplete="new-password" value={f.app_secret} onChange={set('app_secret')} /></Field>
         <div><Btn kind="primary" busy={busy} onClick={() => save()}>Lưu</Btn></div>
+      </Section>
+      <Section title="Kéo quảng cáo từ Facebook">
+        <div className="small">Để tab <b>Khách hàng → Messenger → Kịch bản quảng cáo</b> hiện mọi quảng cáo của Page (tên, chiến dịch, nội dung, ảnh, trạng thái, chi tiêu, lượt nhắn), cần mã truy cập của <b>người quản lý tài khoản quảng cáo</b> đang chạy quảng cáo cho Page, có quyền <code>ads_read</code>. Không có mã này, sổ chỉ biết các quảng cáo khách đã bấm nhắn tin.</div>
+        <ol className="small steps-list">
+          <li>Người quản lý tài khoản quảng cáo cần có vai trò trong ứng dụng Meta: developers.facebook.com → ứng dụng → <b>Vai trò trong ứng dụng</b> → thêm người đó làm Quản trị viên hoặc Nhà phát triển, rồi người đó chấp nhận lời mời.</li>
+          <li>Người đó mở <b>Graph API Explorer</b> (developers.facebook.com/tools/explorer), chọn ứng dụng của sổ, thêm quyền <code>ads_read</code>, bấm <b>Generate Access Token</b>, đồng ý rồi chép mã.</li>
+          <li>Dán mã vào ô dưới rồi bấm Lưu. Sổ tự đổi sang mã dài hạn (60 ngày) và kéo quảng cáo ngay; mở tab Kịch bản quảng cáo sau hơn 3 giờ thì tự kéo lại. Mã hết hạn thì tạo mã mới và dán lại.</li>
+        </ol>
+        <Field label="Mã đọc quảng cáo (ads_read)" hint={secretHint(d.has_ads_token)}><Input type="password" autoComplete="new-password" value={f.ads_token} onChange={set('ads_token')} /></Field>
+        {d.ads?.ready && <div className={`small${d.ads.status === 'loi' ? ' bad' : ''}`}>{d.ads.status === 'xong' ? `Đã kéo ${d.ads.count} quảng cáo lúc ${dmyhm(d.ads.at)}${d.ads.note ? ` · ${d.ads.note}` : ''}`
+          : d.ads.status === 'loi' ? `Kéo quảng cáo không được: ${d.ads.note || 'lỗi'}` : 'Đang kéo quảng cáo…'}</div>}
+        <div className="row gap"><Btn kind="primary" busy={busy} onClick={() => save()}>Lưu</Btn>
+          {d.has_ads_token && <Btn busy={busy} onClick={() => window.confirm('Bỏ mã đọc quảng cáo? Quảng cáo đã kéo vẫn giữ, chỉ thôi cập nhật.') && save({ clear_ads_token: true })}>Bỏ mã</Btn>}</div>
       </Section>
       <Section title="Chế độ trả lời">
         <div className="seg">

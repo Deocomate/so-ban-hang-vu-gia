@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 Object.assign(process.env, { NODE_ENV: 'test', JWT_SECRET: 'test-secret', DATA_DIR: path.join(os.tmpdir(), 'gomsu-messenger-test') });
 const { freshDb, makeApi, suite, finish } = await import('./harness.js');
 const { createServer } = await import('../src/http.js');
-const { repliesSettled, flushMessengerSoon, syncMessengerSoon, syncSettled } = await import('../src/services/messenger.js');
+const { repliesSettled, flushMessengerSoon, syncMessengerSoon, syncSettled, adsMessengerSoon, adsSettled } = await import('../src/services/messenger.js');
 
 const { G, C, E } = suite();
 freshDb();
@@ -54,6 +54,15 @@ function graphGet(u, auth) {
   if (parts[1] === 'me' && !parts[2]) return { body: { id: auth === 'Bearer user-token' ? 'u1' : '331384057623901' } };
   if (parts[1] === 'app') return { body: { id: '1947009763144992' } };
   if (parts[1] === 'oauth') return { body: u.searchParams.get('client_secret') === SECRET ? { access_token: 'long-user-token' } : {} };
+  if (parts[1] === 'm_old' && !parts[2]) return { body: { id: 'm_old', attachments: { data: [{ mime_type: 'image/jpeg', image_data: { url: 'https://cdn/anh.jpg', preview_url: 'https://cdn/nho.jpg' } }] } } };
+  if (parts[1] === 'me' && parts[2] === 'adaccounts') return { body: { data: auth === 'Bearer long-user-token' ? [{ id: 'act_77', name: 'TK Vũ Gia', currency: 'VND' }] : [] } };
+  if (parts[1] === 'act_77' && parts[2] === 'ads') return { body: { data: [
+    { id: '120000000001', name: 'QC lộc bình', effective_status: 'ACTIVE', campaign: { name: 'Tin nhắn T12' }, adset: { name: 'Hà Nội 30-55' },
+      creative: { body: 'Bộ lộc bình men lam', image_url: 'https://cdn/qc.jpg', effective_object_story_id: '331384057623901_555', actor_id: '331384057623901' } },
+    { id: '120000000009', name: 'Reel bàn thờ', effective_status: 'PAUSED', creative: { object_story_spec: { page_id: '331384057623901', video_data: { message: 'Bàn thờ', image_url: 'https://cdn/v.jpg' } } } },
+    { id: '120000000005', name: 'Page khác', effective_status: 'ACTIVE', creative: { actor_id: '999' } }] } };
+  if (parts[1] === 'act_77' && parts[2] === 'insights') return { body: { data: [{ ad_id: '120000000001', spend: '150000', impressions: '1000', clicks: '20',
+    actions: [{ action_type: 'onsite_conversion.messaging_conversation_started_7d', value: '12' }] }] } };
   if (parts[1] === 'me' && parts[2] === 'accounts') return { body: auth === 'Bearer long-user-token' ? { data: [{ id: '1' }, { id: '331384057623901', access_token: 'page-from-user' }] } : { data: [] } };
   return null;
 }
@@ -103,7 +112,8 @@ C('Tin khách thường: ghi nhật ký, không trả lời', [await hook(msg('1
 let ev = (await settings()).events[0];
 C('Nhật ký ghi người gửi, nội dung, kết quả', [ev.kind, ev.sender_id, ev.text, ev.result], ['tin_khach', '111', 'Cho em hỏi giá bát hương', 'da_ghi']);
 await hook(msg('111', '', { text: undefined, attachments: [{ type: 'image', payload: { url: 'https://x' } }] }));
-C('Tin ảnh ghi loại tệp', (await settings()).events[0].text, '[image]');
+C('Tin ảnh ghi loại tệp', (await settings()).events[0].text, '[Ảnh]');
+C('Tin ảnh lưu địa chỉ ảnh để hiện trong hội thoại', JSON.parse((await api.sql(`select attachments from fb_messages where psid = '111' order by id desc limit 1`))[0].attachments), [{ type: 'image', url: 'https://x' }]);
 await hook(msg('222', '#thu xin chào'));
 C('Tin có từ khóa thử (không phân biệt hoa thường): gửi trả lời đúng người, mã đi trong tiêu đề', [sent.length, sent[0]?.body.recipient.id, sent[0]?.auth, sent[0]?.url.includes(TOKEN)], [1, '222', `Bearer ${TOKEN}`, false]);
 C('Trả lời xong: nhật ký ghi đã trả lời', (await settings()).events[0].result, 'da_tra_loi');
@@ -278,6 +288,47 @@ syncMessengerSoon(); await syncSettled();
 sy = (await api.as(sale).call('fb_leads', { book_id: VG })).sync;
 C('Chạy tiếp từ trang dở, đồng bộ lại không nhân đôi tin', [sy.status, (await api.sql(`select count(*) n from fb_messages where psid = '9001'`))[0].n], ['xong', 3]);
 C('Kéo xong: dọn cả bản chép trùng ở khách đã kéo lượt trước, giữ người gửi', (await api.sql(`select mid, who from fb_messages where psid = '9001' and dir = 'out'`)).map((m) => [m.mid, m.who]), [['mc1b', 'nhan_vien']]);
+
+G('Ảnh trong hội thoại');
+const thread = async (psid) => { const l = (await api.as(sale).call('fb_leads', { book_id: VG })).rows.find((x) => x.psid === psid); return api.as(sale).call('fb_lead', { book_id: VG, id: l.id }); };
+C('Nhãn dán kéo về có địa chỉ ảnh', (await thread('9002')).items.find((m) => m.dir === 'in').atts, [{ type: 'sticker', url: 'https://x/sticker.png' }]);
+await api.sql(`insert into fb_messages (book_id, psid, mid, dir, who, text, created_at, source) values (?, '9001', 'm_old', 'in', 'khach', '[Ảnh]', '2026-11-01T05:00:00.000Z', 'dong_bo')`, [VG]);
+let th = await thread('9001');
+C('Tin ảnh kéo về trước đây (chỉ có chữ [Ảnh]): báo cần đọc ảnh', th.items.find((m) => m.text === '[Ảnh]').pending, true);
+C('Mở hội thoại: xếp đọc lại ảnh từ Meta', (await api.as(sale).call('fb_media_load', { book_id: VG, id: th.id })).queued, 1);
+flushMessengerSoon(); await repliesSettled();
+th = await thread('9001');
+const img = th.items.find((m) => m.text === '[Ảnh]');
+C('Đọc xong: có ảnh và ảnh nhỏ, hết chờ', [img.atts, !!img.pending], [[{ type: 'image', url: 'https://cdn/anh.jpg', preview: 'https://cdn/nho.jpg' }], false]);
+C('Ảnh hết hạn: đọc lại lần nữa', (await api.as(sale).call('fb_media_load', { book_id: VG, id: th.id, again: true })).queued, 1);
+flushMessengerSoon(); await repliesSettled();
+
+G('Quảng cáo của Page');
+let ads = await api.as(mkt).call('fb_scripts', { book_id: VG });
+C('Quảng cáo khách đã bấm có trong danh sách, kèm tiêu đề khách thấy', [ads.ads.find((a) => a.ad_id === AD)?.title, ads.ads_sync.ready], ['Bộ đồ thờ men lam', false]);
+await E('Chưa có mã đọc quảng cáo', () => api.as(mkt).call('fb_ads_sync', { book_id: VG }), 'mã đọc quảng cáo');
+await E('Mã đọc quảng cáo dán nhầm khóa bí mật bị chặn', () => api.as(owner).call('messenger_save', { book_id: VG, ads_token: 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6' }), 'khóa bí mật');
+s = await api.as(owner).call('messenger_save', { book_id: VG, ads_token: 'ads-short' });
+C('Lưu mã đọc quảng cáo: xếp kéo, không trả mã về', [s.has_ads_token, s.ads.status, JSON.stringify(s).includes('ads-short')], [true, 'cho', false]);
+adsMessengerSoon(); await adsSettled();
+s = await settings();
+C('Kéo xong quảng cáo của Page (bỏ quảng cáo Page khác)', [s.ads.status, s.ads.count, /TK Vũ Gia/.test(s.ads.note)], ['xong', 2, true]);
+C('Mã ngắn hạn đổi sang mã dài hạn và lưu lại', (await api.sql(`select ads_token from messenger_pages where book_id = ?`, [VG]))[0].ads_token, 'long-user-token');
+ads = await api.as(mkt).call('fb_scripts', { book_id: VG });
+const qa = ads.ads.find((a) => a.ad_id === AD);
+C('Quảng cáo đầy đủ: tên, chiến dịch, nhóm, nội dung, ảnh, bài viết, chi tiêu, lượt trò chuyện, khách trong sổ, giữ tiêu đề khách thấy',
+  [qa.name, qa.campaign_name, qa.adset_name, qa.body, qa.image_url, qa.post_id, qa.spend, qa.msg_starts, qa.leads > 0, qa.title, qa.status, qa.from_meta],
+  ['QC lộc bình', 'Tin nhắn T12', 'Hà Nội 30-55', 'Bộ lộc bình men lam', 'https://cdn/qc.jpg', '555', 150000, 12, true, 'Bộ đồ thờ men lam', 'ACTIVE', true]);
+const qv = ads.ads.find((a) => a.ad_id === '120000000009');
+C('Quảng cáo chưa có khách nhắn cũng có (ảnh bìa video, nội dung)', [qv.name, qv.status, qv.image_url, qv.body, qv.leads, qv.script], ['Reel bàn thờ', 'PAUSED', 'https://cdn/v.jpg', 'Bàn thờ', 0, null]);
+C('Quảng cáo của Page khác không lấy', ads.ads.some((a) => a.ad_id === '120000000005'), false);
+C('Quảng cáo đang chạy xếp trước', ads.ads[0].status, 'ACTIVE');
+const l333 = (await api.as(sale).call('fb_leads', { book_id: VG })).rows.find((x) => x.psid === '333');
+C('Hộp thư: khách hiện tên quảng cáo, chiến dịch', [l333.ad_name, l333.ad_campaign], ['QC lộc bình', 'Tin nhắn T12']);
+C('Hồ sơ khách: chi tiết quảng cáo', (await api.as(sale).call('fb_lead', { book_id: VG, id: l333.id })).ad.msg_starts, 12);
+C('Bấm cập nhật: xếp kéo lại', (await api.as(mkt).call('fb_ads_sync', { book_id: VG })).status, 'cho');
+adsMessengerSoon(); await adsSettled();
+await E('Thủ kho không kéo quảng cáo', () => api.as(kho).call('fb_ads_sync', { book_id: VG }), 'chưa được cấp quyền');
 
 G('Phân tích');
 const fst = await api.as(sale).call('fb_stats', { book_id: VG, days: 90 });

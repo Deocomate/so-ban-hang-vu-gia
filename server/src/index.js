@@ -5,7 +5,7 @@ import { demoFlag } from './domain/books.js';
 import { ensureAdmin } from './lib/auth.js';
 import { createServer } from './http.js';
 import { startScheduler } from './services/scheduler.js';
-import { syncMessengerSoon } from './services/messenger.js';
+import { syncMessengerSoon, adsMessengerSoon } from './services/messenger.js';
 
 const db = openDb(config.dbPath);
 demoFlag.on = config.demoMode;
@@ -22,6 +22,7 @@ server.listen(config.port, () => {
 });
 startScheduler();
 syncMessengerSoon();   // đồng bộ Messenger đang dở trước khi khởi động lại thì chạy tiếp
+adsMessengerSoon();
 
 function shutdown(sig) {
   console.log(`Nhận ${sig}, đang dừng…`);

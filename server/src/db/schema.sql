@@ -744,7 +744,9 @@ create table if not exists messenger_pages (
   test_keyword text not null default '#thu',
   updated_at text not null,
   -- Đồng bộ hội thoại cũ của Page (Graph API conversations): cho | dang_chay | xong | loi; sync_cursor: trang hội thoại đã kéo tới
-  sync_status text, sync_cursor text, sync_note text, sync_at text, sync_count integer not null default 0, sync_next_at text
+  sync_status text, sync_cursor text, sync_note text, sync_at text, sync_count integer not null default 0, sync_next_at text,
+  -- Kéo quảng cáo từ Trình quản lý quảng cáo (Marketing API): ads_token = mã người dùng có quyền ads_read của người quản lý tài khoản quảng cáo
+  ads_token text, ads_status text, ads_note text, ads_at text, ads_count integer not null default 0
 );
 -- Nhật ký tin Messenger nhận qua webhook (giữ 3.000 dòng gần nhất)
 create table if not exists messenger_events (
@@ -771,7 +773,10 @@ create table if not exists fb_messages (
   who text,
   text text,
   created_at text not null,
-  source text not null default 'webhook'
+  source text not null default 'webhook',
+  -- Ảnh / video / tệp / nhãn dán / liên kết của tin: [{type, url, preview, name}]; null = chưa đọc. media_want = 1: cần đọc lại từ Meta (địa chỉ ảnh của Meta hết hạn sau ít ngày)
+  attachments text,
+  media_want integer not null default 0
 );
 create unique index if not exists fb_messages_mid_uq on fb_messages (book_id, mid) where mid is not null;
 create index if not exists fb_messages_psid_idx on fb_messages (book_id, psid, created_at);
@@ -793,6 +798,25 @@ create table if not exists fb_ad_scripts (
   updated_at text not null
 );
 create unique index if not exists fb_ad_scripts_uq on fb_ad_scripts (book_id, ad_id);
+-- Quảng cáo của Page: kéo từ Trình quản lý quảng cáo (from_meta = 1: tên, chiến dịch, trạng thái, nội dung, chi tiêu) hoặc ghi lại khi khách bấm quảng cáo nhắn tin
+create table if not exists fb_ads (
+  book_id text not null references books(id) on delete cascade,
+  ad_id text not null,
+  name text,                 -- tên quảng cáo trong Trình quản lý quảng cáo
+  title text,                -- tiêu đề khách thấy khi bấm quảng cáo
+  body text,                 -- nội dung bài quảng cáo
+  status text,               -- trạng thái hiệu lực của Meta: ACTIVE, PAUSED, CAMPAIGN_PAUSED, ADSET_PAUSED, ARCHIVED, ...
+  campaign_name text, adset_name text, objective text,
+  account_id text, account_name text, currency text,
+  image_url text,            -- ảnh / ảnh bìa video
+  post_id text,              -- bài viết của quảng cáo
+  created_time text, updated_time text,
+  spend real, impressions integer, clicks integer, msg_starts integer,   -- từ khi chạy (insights maximum); msg_starts: lượt bắt đầu trò chuyện
+  from_meta integer not null default 0,
+  seen_at text,              -- lần cuối khách bấm quảng cáo nhắn vào Page
+  synced_at text,
+  primary key (book_id, ad_id)
+);
 -- Khách nhắn vào Page (mỗi người một dòng theo PSID): đến từ quảng cáo nào, đã được tư vấn chưa, SĐT, ghi chú
 --   status: moi (chưa tư vấn) → da_tu_van (nhân viên đã trả lời, tự chuyển) → tiem_nang / chot_don / khong_phu_hop (nhân viên chọn)
 create table if not exists fb_leads (
