@@ -126,4 +126,10 @@ C('Báo đã chuyển phiếu chi', e2.notices.some((x) => x.includes(pay3.code)
 await api.call('update_po_info', { id: pn3.id, note: 'Hàng về đủ', invoice_no: '0009999' });
 C('Lưu nhanh ghi chú và số hóa đơn', [(await po(pn3.id)).note, (await po(pn3.id)).invoice_no], ['Hàng về đủ', '0009999']);
 
+const ytd = new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+const kho3 = (await prod(Cp)).on_hand;
+await api.call('update_po_info', { id: pn3.id, note: 'Hàng về đủ', invoice_no: '0009999', date: ytd });
+const rc3 = (await api.q('receipts', TH, [['po_id', 'eq', pn3.id]])).filter((r) => !r.cancelled_at);
+C('Đổi ngày nhập: lần nhập kho và phiếu theo ngày mới, kho và giá trị giữ nguyên', [rc3.length, rc3[0].receipt_date, (await po(pn3.id)).order_date, (await prod(Cp)).on_hand, (await po(pn3.id)).received_value], [1, ytd, ytd, kho3, 54000]);
+
 finish('Mua hàng kiểu KiotViet');

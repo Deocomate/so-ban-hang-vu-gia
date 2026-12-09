@@ -196,8 +196,9 @@ export function PoDetail({ id, onClose }) {
   const editable = canBuy && live && (isNhap || d.received_qty === 0);
   const activeRecs = (recs.data || []).filter((r) => !r.cancelled_at);
   const hasReturn = (rets.data || []).some((r) => !r.cancelled_at);
-  const cur = info || { note: d.note || '', invoice_no: d.invoice_no || '' };
-  const dirty = !!info && (cur.note !== (d.note || '') || cur.invoice_no !== (d.invoice_no || ''));
+  const docDate = activeRecs[0]?.receipt_date || d.order_date;
+  const cur = info || { note: d.note || '', invoice_no: d.invoice_no || '', date: docDate };
+  const dirty = !!info && (cur.note !== (d.note || '') || cur.invoice_no !== (d.invoice_no || '') || (!!cur.date && cur.date !== docDate));
   const setCur = (k, v) => setInfo({ ...cur, [k]: v });
   const saveInfo = async () => { if (await run('update_po_info', { id, ...cur }, 'Đã lưu thông tin phiếu')) setInfo(null); };
   const doCancel = async () => {
@@ -219,7 +220,7 @@ export function PoDetail({ id, onClose }) {
           alloc: { doc_type: 'don_mua', doc_id: d.id, code: d.code, amount: payKind === 'tra_ncc' ? d.remaining_to_pay : d.paid_net - d.received_value } })}>{payKind === 'tra_ncc' ? (d.received_value === 0 ? 'Đặt cọc / trả tiền' : 'Trả tiền NCC') : 'NCC hoàn tiền'}</Btn>}
         {canBuy && !isNhap && d.status === 'xac_nhan' && d.remaining_qty > 0 && <Btn kind="soft" icon="in" onClick={() => open('receive', { po: d })}>Nhận hàng</Btn>}
         {editable && <Btn kind="primary" icon="edit" onClick={() => { onClose(); open('po-form', { id }); }}>{isNhap ? 'Mở phiếu' : 'Chỉnh sửa'}</Btn>}
-        {canBuy && live && <Btn icon="check" busy={busy} disabled={!dirty} onClick={saveInfo} title="Lưu ghi chú, số hóa đơn vừa sửa">Lưu</Btn>}
+        {canBuy && live && <Btn icon="check" busy={busy} disabled={!dirty} onClick={saveInfo} title="Lưu ngày nhập, ghi chú, số hóa đơn vừa sửa">Lưu</Btn>}
         {canBuy && d.received_value > 0 && live && <Btn icon="return" onClick={() => open('po-return', { po_id: d.id })}>Trả hàng nhập</Btn>}
         <Btn icon="print" onClick={() => open('po-print', { kind: 'po', id })}>In</Btn>
       </>}>
@@ -248,7 +249,7 @@ export function PoDetail({ id, onClose }) {
         {isNhap && d.status === 'nhap' && <Note tone="warn">Phiếu tạm chưa nhập kho. Bấm “Mở phiếu” rồi “Hoàn thành” để nhập kho và ghi công nợ nhà cung cấp.</Note>}
         <div className="od-info">
           <label><span>Người tạo</span><b>{d.created_by_name || '—'}</b></label>
-          <label><span>{isNhap ? 'Ngày nhập' : 'Ngày đặt'}</span><b>{dmy(activeRecs[0]?.receipt_date || d.order_date)}</b></label>
+          <label><span>{isNhap ? 'Ngày nhập' : 'Ngày đặt'}</span>{isNhap && canBuy && live && !hasReturn ? <DateInput value={cur.date} onChange={(v) => setCur('date', v)} max={todayVN()} aria-label="Ngày nhập" /> : <b>{dmy(docDate)}</b>}</label>
           <label><span>Nhà cung cấp</span><a href="#" onClick={(e) => { e.preventDefault(); open('party-detail', { type: 'ncc', id: d.supplier_id }); }}>{d.supplier_name}{d.supplier_code ? ` (${d.supplier_code})` : ''}</a></label>
           {d.supplier_phone && <label><span>Điện thoại</span><b>{d.supplier_phone}</b></label>}
           <label><span>Số hóa đơn</span>{canBuy && live ? <Input value={cur.invoice_no} onChange={(v) => setCur('invoice_no', v)} placeholder="Số hóa đơn đầu vào" aria-label="Số hóa đơn" /> : <b>{d.invoice_no || '—'}</b>}</label>

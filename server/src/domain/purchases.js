@@ -213,11 +213,28 @@ function doCancelReceipt(g, reason, redo = false) {
   run(`update goods_receipts set cancelled_at = ?, cancel_reason = ? where id = ?`, nowIso(), trimNz(reason), g.id);
 }
 
-// Nút "Lưu" trong chi tiết phiếu nhập: sửa nhanh ghi chú, số hóa đơn đầu vào mà không mở lại phiếu
+// Nút "Lưu" trong chi tiết phiếu nhập: sửa nhanh ghi chú, số hóa đơn đầu vào, ngày nhập mà không mở lại phiếu.
+// Đổi ngày phiếu nhập đã vào kho: tự hủy lần nhập cũ rồi nhập lại y nguyên vào ngày mới (thẻ kho, giá vốn, hạn trả NCC theo ngày mới)
 export function update_po_info(p) {
   const po = getPo(p.id);
   requirePerm(po.book_id, 'nhap_hang');
   if (po.status === 'huy') fail('Phiếu đã hủy, không thể sửa');
+  const nd = po.mode === 'nhap' ? asDate(p.date) : null;
+  const recs = nd ? all(`select * from goods_receipts where po_id = ? and cancelled_at is null order by created_at`, po.id) : [];
+  const oldDate = recs[0]?.receipt_date || po.order_date;
+  if (nd && nd !== oldDate) {
+    if (nd > today()) fail('Ngày nhập không được sau hôm nay');
+    checkDate(po.book_id, nd);
+    checkTxnDate(po.book_id, 'nhap_hang', nd, oldDate);
+    if (recs.length) {
+      if (hasSupplierReturn(po.id)) fail(`Phiếu ${po.code} đã có phiếu trả hàng nhập nên không đổi được ngày nhập`);
+      const extras = recs.flatMap((g) => { try { return JSON.parse(g.extra_costs || '[]'); } catch (e) { return []; } });
+      for (const g of recs) doCancelReceipt(g, 'Tự hủy để đổi ngày nhập', true);
+      const rem = all(`select id as po_line_id, qty - cancelled_qty - received_qty as qty from purchase_order_lines where po_id = ?`, po.id);
+      doReceive(po.id, nd, rem, null, extras, true);
+    }
+    run(`update purchase_orders set order_date = ? where id = ?`, nd, po.id);
+  }
   run(`update purchase_orders set note = ?, invoice_no = ? where id = ?`, trimNz(p.note), trimNz(p.invoice_no), po.id);
   return { ok: true };
 }
