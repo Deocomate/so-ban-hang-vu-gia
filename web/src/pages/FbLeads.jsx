@@ -88,7 +88,7 @@ const QUIET = [['1', 'Im từ 1 ngày'], ['3', 'Im từ 3 ngày'], ['7', 'Im t�
 function useFill(ref, min = 400) {
   const [h, setH] = useState(null);
   useLayoutEffect(() => {
-    const go = () => { const el = ref.current; if (el && window.innerWidth >= 900) setH(Math.max(min, Math.floor(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 14))); else setH(null); };
+    const go = () => { const el = ref.current; if (el && window.innerWidth >= 900) setH(Math.max(min, Math.floor(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 12))); else setH(null); };
     go(); window.addEventListener('resize', go);
     return () => window.removeEventListener('resize', go);
   }, [ref, min]);
