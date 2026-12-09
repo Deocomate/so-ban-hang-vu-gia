@@ -2,8 +2,9 @@
 //  - Kết nối: chủ sổ nối Page (Page ID, mã truy cập Page, khóa bí mật ứng dụng Meta). Mã truy cập, khóa bí mật chỉ ghi, không trả về trình duyệt.
 //  - Webhook (/api/hooks/messenger): mọi người nhắn vào Page thành "khách Messenger" (fb_leads): đến từ quảng cáo nào, tin cuối, SĐT trong tin,
 //    trạng thái tư vấn. Nhân viên trả lời trong hộp thư Meta → tự chuyển "đã tư vấn"; tin do sổ gửi mang metadata riêng nên không tính.
-//  - Kịch bản quảng cáo (fb_ad_scripts): khách bấm "Gửi tin nhắn" trên quảng cáo ad_id → sổ gửi lời chào, ảnh + thông tin hàng lấy từ Hàng hóa,
-//    lời kết kèm câu hỏi gợi ý; khách bấm câu hỏi → gửi câu trả lời. Việc gửi đi qua hàng đợi fb_outbox (services/messenger.js gửi).
+//  - Kịch bản quảng cáo (fb_ad_scripts): khách bấm "Gửi tin nhắn" trên quảng cáo ad_id → sổ gửi lần lượt chuỗi tin tự soạn (chữ, ảnh tải lên),
+//    mỗi tin chờ vài giây và hiện "đang soạn tin…" cho giống người thật; tin cuối kèm nút câu hỏi gợi ý, khách bấm nút → gửi chuỗi tin trả lời
+//    của nút đó. Việc gửi đi qua hàng đợi fb_outbox (services/messenger.js gửi).
 //  - Chế độ của Page: tắt (chỉ ghi nhận) · thử (chỉ trả lời tin bắt đầu bằng từ khóa thử; "<từ khóa> <mã quảng cáo>" chạy thử kịch bản) · bật.
 import crypto from 'node:crypto';
 import { fail, one, all, run, insert, update, uuid, nowIso } from '../lib/context.js';
@@ -15,7 +16,8 @@ const KEEP_EVENTS = 20000;
 const MODES = ['tat', 'thu', 'bat'];
 export const LEAD_STATUSES = ['moi', 'da_tu_van', 'tiem_nang', 'chot_don', 'khong_phu_hop'];
 const SCRIPT_REPEAT_MS = 24 * 3600e3;   // cùng một quảng cáo: gửi lại kịch bản cho một khách tối đa mỗi ngày một lần
-const MAX_PRODUCTS = 5; const MAX_REPLIES = 10; const QR_TITLE = 20; const TEXT_MAX = 2000;
+const MAX_REPLIES = 10; const QR_TITLE = 20; const TEXT_MAX = 2000;
+const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_IMAGES = 10; const MAX_DELAY = 60; const IMG_MAX = 8_000_000;   // ký tự base64 (~6 MB)
 
 const newVerifyToken = () => crypto.randomBytes(24).toString('base64url');
 const clip = (s, n) => (s == null ? null : String(s).slice(0, n));
@@ -267,50 +269,51 @@ export function testReplyText(now = new Date()) {
   const t = now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
   return `Gốm Vũ Gia đã nhận tin nhắn thử lúc ${t}. Đây là tin trả lời tự động của chế độ thử kết nối Messenger.`;
 }
-const priceText = (v) => `${Math.round(v).toLocaleString('vi-VN')}đ`;
 const quickReplies = (sc, replies) => replies.slice(0, MAX_REPLIES).map((r, i) => ({ content_type: 'text', title: r.q.slice(0, QR_TITLE), payload: `faq:${sc.id}:${i}` }));
 const DATA_URL = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/s;
 
-function productSteps(book, sku, showPrice) {
-  const p = one(`select sku, name, size, color, unit, price1, image_url, images from products where book_id = ? and lower(sku) = lower(?)`, book, sku);
-  if (!p) return [];
-  const steps = [];
-  const img = [...json(p.images, []), p.image_url].find((x) => typeof x === 'string' && DATA_URL.test(x));
-  if (img) {
-    const [, mime, b64] = DATA_URL.exec(img);
-    const k = `${p.sku}:${crypto.createHash('sha1').update(b64).digest('hex').slice(0, 16)}`;
-    const cached = one(`select attachment_id from fb_attachments where book_id = ? and k = ?`, book, k);
-    steps.push({ image: cached ? { k, attachment_id: cached.attachment_id } : { k, mime, data: b64 } });
-  }
-  const lines = [p.name, p.size && `Kích thước: ${p.size}`, p.color && `Men: ${p.color}`, showPrice && p.price1 > 0 && `Giá: ${priceText(p.price1)} / ${p.unit}`];
-  steps.push({ text: lines.filter(Boolean).join('\n') });
-  return steps;
+// Kịch bản = chuỗi tin {type: 'text', text, delay} | {type: 'image', images: [mã ảnh], delay}; delay: số giây chờ trước khi gửi tin.
+// Kịch bản soạn theo kiểu cũ (lời chào, lời kết, câu trả lời chữ) đọc thành chuỗi tin tương ứng.
+function flowOf(sc) {
+  const steps = json(sc.steps, null) || [sc.greeting, sc.closing].filter(Boolean).map((text) => ({ type: 'text', text, delay: 0 }));
+  const replies = json(sc.replies, []).map((r) => ({ q: r.q, steps: Array.isArray(r.steps) ? r.steps : [{ type: 'text', text: r.a, delay: 0 }] }));
+  return { steps, replies };
 }
 
-function scriptSteps(book, sc) {
-  const replies = json(sc.replies, []);
-  const qr = quickReplies(sc, replies);
-  const steps = [{ text: sc.greeting }];
-  for (const sku of json(sc.products, [])) steps.push(...productSteps(book, sku, !!sc.show_price));
-  const closing = sc.closing || (qr.length ? 'Anh/chị bấm câu hỏi bên dưới hoặc nhắn cho em nhé ạ.' : '');
-  if (closing) steps.push({ text: closing, quick_replies: qr });
-  return steps;
+// Ảnh của kịch bản: đã tải lên Meta thì gửi bằng mã ảnh của Meta, chưa thì gửi dữ liệu để máy gửi tải lên
+function imageOf(book, id) {
+  const k = `kb:${id}`;
+  const cached = one(`select attachment_id from fb_attachments where book_id = ? and k = ?`, book, k);
+  if (cached) return { k, attachment_id: cached.attachment_id };
+  const r = one(`select mime, data from fb_script_images where book_id = ? and id = ?`, book, id);
+  return r ? { k, mime: r.mime, data: r.data } : null;
+}
+
+// Các tin gửi đi; "tự nhiên": thời gian chờ lệch ngẫu nhiên ±25% cho đỡ đều như máy
+function sendSteps(book, sc, steps, qr) {
+  const wait = (d) => (sc.natural && d > 0 ? Math.max(1, Math.round(d * (0.75 + Math.random() * 0.5))) : d || 0);
+  const out = [];
+  for (const s of steps) {
+    if (s.type === 'image') {
+      (s.images || []).forEach((id, i) => { const image = imageOf(book, id); if (image) out.push({ image, delay: i ? 0 : wait(s.delay) }); });
+    } else if (s.text) out.push({ text: s.text, delay: wait(s.delay) });
+  }
+  if (qr.length && out.length) out[out.length - 1].quick_replies = qr;
+  return out;
 }
 
 function jobSteps(j) {
   if (j.kind === 'test') return [{ text: testReplyText() }];
   if (j.kind === 'profile') return [{ profile: true }];
-  if (j.kind === 'script') {
-    const sc = one(`select * from fb_ad_scripts where book_id = ? and id = ?`, j.book_id, j.ref);
-    if (!sc) fail('Kịch bản đã bị xóa');
-    return scriptSteps(j.book_id, sc);
-  }
-  const [id, idx] = String(j.ref || '').split(':');
+  const [id, idx] = j.kind === 'script' ? [j.ref] : String(j.ref || '').split(':');
   const sc = one(`select * from fb_ad_scripts where book_id = ? and id = ?`, j.book_id, id);
-  const replies = sc ? json(sc.replies, []) : [];
-  const r = replies[Number(idx)];
+  if (!sc && j.kind === 'script') fail('Kịch bản đã bị xóa');
+  const flow = sc ? flowOf(sc) : { steps: [], replies: [] };
+  const qr = sc ? quickReplies(sc, flow.replies) : [];
+  if (j.kind === 'script') return sendSteps(j.book_id, sc, flow.steps, qr);
+  const r = flow.replies[Number(idx)];
   if (!r) fail('Câu hỏi gợi ý không còn trong kịch bản');
-  return [{ text: r.a, quick_replies: quickReplies(sc, replies) }];
+  return sendSteps(j.book_id, sc, r.steps, qr);
 }
 
 // Lấy các việc đang chờ (đánh dấu đang gửi để không gửi hai lần) kèm mã truy cập Page và các bước gửi
@@ -556,7 +559,15 @@ export function adsFail({ book_id: b, note }) {
 }
 
 // ---------- Kịch bản quảng cáo ----------
-const scriptOut = (s) => ({ ...s, active: !!s.active, show_price: !!s.show_price, products: json(s.products, []), replies: json(s.replies, []) });
+const scriptOut = (s) => { const { greeting, products, show_price, closing, steps, replies, ...x } = s; return { ...x, active: !!s.active, natural: !!s.natural, ...flowOf(s) }; };
+
+// Ảnh trong chuỗi tin: mã ảnh → {id, src} để màn soạn kịch bản hiện ảnh
+function withImages(book, steps) {
+  return steps.map((st) => (st.type !== 'image' ? st : { ...st, images: st.images.map((id) => {
+    const r = one(`select mime, data from fb_script_images where book_id = ? and id = ?`, book, id);
+    return { id, src: r ? `data:${r.mime};base64,${r.data}` : null };
+  }) }));
+}
 
 export function fb_scripts(p) {
   const b = p.book_id;
@@ -575,11 +586,51 @@ export function fb_scripts(p) {
   }
   const live = (a) => (a.status === 'ACTIVE' ? 0 : a.status && a.status !== 'ARCHIVED' && a.status !== 'DELETED' ? 1 : 2);
   ads.sort((x, y) => live(x) - live(y) || y.leads - x.leads || String(y.created_time || y.seen_at || '').localeCompare(String(x.created_time || x.seen_at || '')));
-  const products = all(`select sku, name, size, color, unit, price1, (coalesce(images, '[]') <> '[]' or image_url is not null) as has_image
-    from products where book_id = ? and active = 1 and product_type <> 'dich_vu' order by sku`, b);
   const page = one(`select mode from messenger_pages where book_id = ?`, b);
-  return { scripts, ads, ads_sync: adsState(b), products, mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
+  return { scripts, ads, ads_sync: adsState(b), mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
     can_sync: can(b, 'messenger') || can(b, 'kich_ban_messenger') };
+}
+
+// Một kịch bản kèm ảnh (màn soạn kịch bản)
+export function fb_script_get(p) {
+  const b = p.book_id;
+  requirePerm(b, 'xem_messenger');
+  const s = one(`select * from fb_ad_scripts where id = ? and book_id = ?`, String(p.id ?? ''), b);
+  if (!s) fail('Không tìm thấy kịch bản');
+  const x = scriptOut(s);
+  return { ...x, steps: withImages(b, x.steps), replies: x.replies.map((r) => ({ ...r, steps: withImages(b, r.steps) })) };
+}
+
+// Ảnh gửi lên: {id} ảnh đã có của kịch bản, {src: data URL} ảnh mới (lưu vào fb_script_images)
+function keepImage(b, scriptId, im, used) {
+  const id = typeof im === 'string' ? im : im?.id ? String(im.id) : null;
+  if (id && one(`select 1 from fb_script_images where book_id = ? and script_id = ? and id = ?`, b, scriptId, id)) { used.add(id); return id; }
+  const m = DATA_URL.exec(String(im?.src || ''));
+  if (!m) fail(id ? 'Có ảnh không còn trong kịch bản, chọn lại ảnh' : 'Ảnh phải là JPG, PNG, WEBP hoặc GIF');
+  if (m[2].length > IMG_MAX) fail('Ảnh quá lớn (tối đa khoảng 6 MB)');
+  const nid = uuid();
+  insert('fb_script_images', { id: nid, book_id: b, script_id: scriptId, mime: m[1], data: m[2], created_at: nowIso() });
+  used.add(nid);
+  return nid;
+}
+
+function cleanSteps(b, scriptId, list, label, max, used) {
+  const steps = Array.isArray(list) ? list : [];
+  if (!steps.length) fail(`${label}: cần ít nhất một tin`);
+  if (steps.length > max) fail(`${label}: tối đa ${max} tin`);
+  return steps.map((s, i) => {
+    const at = `${label}, tin ${i + 1}`;
+    const delay = Number(s?.delay ?? 0);
+    if (!Number.isFinite(delay) || delay < 0 || delay > MAX_DELAY) fail(`${at}: thời gian chờ 0–${MAX_DELAY} giây`);
+    if (s?.type === 'image') {
+      const imgs = Array.isArray(s.images) ? s.images : [];
+      if (!imgs.length || imgs.length > MAX_IMAGES) fail(`${at}: cần 1–${MAX_IMAGES} ảnh`);
+      return { type: 'image', delay: Math.round(delay), images: imgs.map((im) => keepImage(b, scriptId, im, used)) };
+    }
+    const text = str(s?.text);
+    if (!text || text.length > TEXT_MAX) fail(`${at}: nội dung cần 1–2.000 ký tự`);
+    return { type: 'text', delay: Math.round(delay), text };
+  });
 }
 
 export function fb_script_save(p) {
@@ -593,35 +644,37 @@ export function fb_script_save(p) {
   if (one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ? and id is not ?`, b, adId, id)) fail('Quảng cáo này đã có kịch bản khác');
   const name = str(p.name);
   if (!name || name.length > 100) fail('Tên kịch bản cần 1–100 ký tự');
-  const greeting = str(p.greeting);
-  if (!greeting || greeting.length > TEXT_MAX) fail('Lời chào cần 1–2.000 ký tự');
-  const closing = str(p.closing);
-  if (closing.length > TEXT_MAX) fail('Lời kết tối đa 2.000 ký tự');
-  const skus = [...new Set((Array.isArray(p.products) ? p.products : []).map(str).filter(Boolean))];
-  if (skus.length > MAX_PRODUCTS) fail(`Tối đa ${MAX_PRODUCTS} hàng hóa cho một kịch bản`);
-  const products = skus.map((s) => {
-    const r = one(`select sku from products where book_id = ? and lower(sku) = lower(?)`, b, s);
-    if (!r) fail(`Không có hàng hóa mã ${s}`);
-    return r.sku;
-  });
-  const replies = (Array.isArray(p.replies) ? p.replies : []).map((r) => ({ q: str(r?.q), a: str(r?.a) })).filter((r) => r.q || r.a);
+  const sid = id || uuid();
+  const used = new Set();
+  const steps = cleanSteps(b, sid, p.steps, 'Chuỗi tin chào khách', MAX_STEPS, used);
+  const replies = (Array.isArray(p.replies) ? p.replies : []).filter((r) => str(r?.q) || r?.steps?.length);
   if (replies.length > MAX_REPLIES) fail(`Tối đa ${MAX_REPLIES} câu hỏi gợi ý`);
-  for (const r of replies) {
-    if (!r.q || r.q.length > QR_TITLE) fail(`Câu hỏi gợi ý cần 1–${QR_TITLE} ký tự (Messenger cắt nút dài hơn): "${r.q}"`);
-    if (!r.a || r.a.length > TEXT_MAX) fail(`Câu hỏi "${r.q}" cần câu trả lời (tối đa 2.000 ký tự)`);
-  }
+  const rs = replies.map((r) => {
+    const q = str(r.q);
+    if (!q || q.length > QR_TITLE) fail(`Câu hỏi gợi ý cần 1–${QR_TITLE} ký tự (Messenger cắt nút dài hơn): "${q}"`);
+    return { q, steps: cleanSteps(b, sid, r.steps, `Câu "${q}"`, MAX_REPLY_STEPS, used) };
+  });
   const now = nowIso();
-  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, greeting, products: JSON.stringify(products), show_price: p.show_price === false ? 0 : 1,
-    closing: closing || null, replies: JSON.stringify(replies), updated_at: now };
+  const first = steps.find((s) => s.type === 'text');
+  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, natural: p.natural === false ? 0 : 1, steps: JSON.stringify(steps), replies: JSON.stringify(rs),
+    greeting: first?.text || '', products: '[]', closing: null, updated_at: now };
   if (ex) update('fb_ad_scripts', { id }, row);
-  else insert('fb_ad_scripts', { id: uuid(), book_id: b, ...row, created_at: now });
+  else insert('fb_ad_scripts', { id: sid, book_id: b, ...row, created_at: now });
+  // Ảnh bỏ khỏi kịch bản: xóa luôn (cả mã ảnh đã tải lên Meta)
+  const gone = `select id from fb_script_images where book_id = ? and script_id = ? and id not in (select value from json_each(?))`;
+  const keep = JSON.stringify([...used]);
+  run(`delete from fb_attachments where book_id = ? and k in (select 'kb:' || id from (${gone}))`, b, b, sid, keep);
+  run(`delete from fb_script_images where id in (${gone})`, b, sid, keep);
   return fb_scripts(p);
 }
 
 export function fb_script_delete(p) {
   const b = p.book_id;
   requirePerm(b, 'kich_ban_messenger');
-  if (!run(`delete from fb_ad_scripts where id = ? and book_id = ?`, String(p.id ?? ''), b).changes) fail('Không tìm thấy kịch bản');
+  const id = String(p.id ?? '');
+  if (!run(`delete from fb_ad_scripts where id = ? and book_id = ?`, id, b).changes) fail('Không tìm thấy kịch bản');
+  run(`delete from fb_attachments where book_id = ? and k in (select 'kb:' || id from fb_script_images where book_id = ? and script_id = ?)`, b, b, id);
+  run(`delete from fb_script_images where book_id = ? and script_id = ?`, b, id);
   return fb_scripts(p);
 }
 

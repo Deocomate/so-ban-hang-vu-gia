@@ -6,6 +6,7 @@ import { useProducts, productLabel, productSub, PRODUCT_TYPES, typeLabel } from 
 import { exportXlsx } from '../lib/excel.js';
 import { bookProfile } from '../lib/book-profile.js';
 import { Btn, Icon, Pill, Field, Input, TextArea, Select, NumInput, Check, Search, Loading, ErrorBox, Note, Table, Modal, Picker, ListPage, FilterBox, RadioList, Tabs, KV, Section, ConfirmBtn } from '../components/ui.jsx';
+import { resizeImage } from '../lib/image.js';
 
 const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* bỏ qua */ } };
@@ -191,17 +192,6 @@ export function ProductDetail({ id, onClose }) {
 }
 
 // ---------- FORM TẠO / SỬA ----------
-async function resizeImage(file, max = 480) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const s = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.82);
-  } finally { URL.revokeObjectURL(url); }
-}
-
 // Ảnh đại diện cho danh sách và màn bán hàng: thu nhỏ ảnh đầu về 128px (ảnh đầy đủ chỉ tải khi xem chi tiết)
 async function thumbOf(dataUrl) {
   if (!dataUrl) return null;

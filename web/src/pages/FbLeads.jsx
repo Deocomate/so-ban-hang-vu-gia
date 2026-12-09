@@ -2,7 +2,8 @@
 // và kịch bản trả lời tự động theo từng quảng cáo nhắn tin (lời chào, ảnh + thông tin hàng từ Hàng hóa, câu hỏi gợi ý).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useRpcData, useAction } from '../lib/store.jsx';
-import { money, dmy, dmyhm, norm } from '../lib/format.js';
+import { money, dmy, dmyhm, norm, uid } from '../lib/format.js';
+import { resizeImage } from '../lib/image.js';
 import { Btn, Field, Input, TextArea, Check, Note, Table, Modal, Pill, Tabs, usePageTab, ErrorBox, Picker, Select, Search, Icon } from '../components/ui.jsx';
 
 const STATUS = { moi: ['Chưa tư vấn', 'warn'], da_tu_van: ['Đã tư vấn', 'info'], tiem_nang: ['Tiềm năng', 'good'], chot_don: ['Đã chốt đơn', 'good'], khong_phu_hop: ['Không phù hợp', 'neutral'] };
@@ -515,7 +516,7 @@ function Scripts() {
       {d && d.mode !== 'bat' && <Note tone="warn">Page đang ở chế độ <b>{MODE[d.mode]}</b>: kịch bản chưa tự gửi cho khách bấm quảng cáo. Bật ở <b>Thiết lập → Messenger</b>.
         {d.mode === 'thu' && <> Để thử, nhắn vào Page “<b>#thu</b> &lt;mã quảng cáo&gt;”.</>}</Note>}
       {s && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
-      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi lần lượt: lời chào → ảnh và thông tin từng hàng (lấy từ Hàng hóa, giá mức 1) → lời kết kèm các nút câu hỏi. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
+      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi lần lượt các tin bạn soạn (chữ, ảnh), mỗi tin cách nhau vài giây kèm “đang soạn tin…” như người thật; tin cuối kèm các nút câu hỏi. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
       <div className="row gap wrap">
         <div style={{ flex: '1 1 260px', maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tìm tên quảng cáo, chiến dịch, nội dung, ID" /></div>
         <div className="mx-filters">{AD_FILTERS.map(([k, l]) => (
@@ -541,78 +542,202 @@ function Scripts() {
         </button>))}</div>
       {view && <Modal title="Chi tiết quảng cáo" onClose={() => setView(null)}><AdCard ad={view} full />
         {view.script && <div className="small" style={{ marginTop: 8 }}>Kịch bản: <b>{view.script.name}</b> · {view.script.active ? 'đang bật' : 'đang tắt'}</div>}</Modal>}
-      {form && d && <ScriptForm script={form} products={d.products} ads={ads} onClose={() => setForm(null)} />}
+      {form && d && <ScriptForm script={form} ads={ads} onClose={() => setForm(null)} />}
     </div>
   );
 }
 
-const blankReply = () => ({ q: '', a: '' });
-function ScriptForm({ script, products, ads = [], onClose }) {
+// ---------- Soạn kịch bản: chuỗi tin (chữ, ảnh) có thời gian chờ + các nút câu hỏi, xem trước như Messenger ----------
+const DELAYS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
+const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_IMAGES = 10; const MAX_REPLIES = 10;
+const say = (text = '', delay = 2) => ({ k: uid(), type: 'text', text, delay });
+const pics = (delay = 2) => ({ k: uid(), type: 'image', images: [], delay });
+const blankReply = () => ({ k: uid(), q: '', steps: [say('', 1)] });
+// Thời gian chờ như người gõ: tin dài chờ lâu hơn (khoảng 25 ký tự / giây), ảnh 2 giây
+const autoDelay = (s, i) => (i === 0 ? 0 : s.type === 'image' ? 2 : Math.min(8, Math.max(1, Math.round(s.text.length / 25))));
+const filled = (s) => (s.type === 'image' ? s.images.length > 0 : !!s.text.trim());
+const withKeys = (steps) => steps.map((s) => ({ ...s, k: uid(), ...(s.type === 'image' ? { images: s.images.map((im) => ({ ...im, k: uid() })) } : {}) }));
+const stepsOut = (steps) => steps.filter(filled).map((s) => (s.type === 'image'
+  ? { type: 'image', delay: s.delay, images: s.images.map((im) => (im.id ? { id: im.id } : { src: im.src })) } : { type: 'text', delay: s.delay, text: s.text.trim() }));
+const waitText = (d, natural) => (d ? `${natural ? 'khoảng ' : ''}${d} giây` : 'gửi ngay');
+
+function DelayPick({ value, onChange }) {
+  return (
+    <label className="kb-delay" title="Thời gian chờ trước khi gửi tin này. Trong lúc chờ khách thấy “đang soạn tin…”">
+      <Icon name="clock" size={14} />
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label="Thời gian chờ trước khi gửi">
+        {DELAYS.map((d) => <option key={d} value={d}>{d ? `Chờ ${d} giây` : 'Gửi ngay'}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function ImagePick({ images, onChange }) {
+  const ref = useRef(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const add = async (files) => {
+    const ok = files.filter((f) => f.type.startsWith('image/')).slice(0, MAX_IMAGES - images.length);
+    if (!ok.length) return;
+    setBusy(true); setErr('');
+    try {
+      const srcs = await Promise.all(ok.map((f) => resizeImage(f, 1280, 0.86)));
+      onChange([...images, ...srcs.map((src) => ({ k: uid(), src }))]);
+    } catch { setErr('Không đọc được ảnh, thử ảnh khác'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="kb-imgs" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add([...e.dataTransfer.files]); }}>
+      {images.map((im, i) => (
+        <div key={im.k} className="kb-img">
+          {im.src ? <img src={im.src} alt={`Ảnh ${i + 1}`} /> : <span className="small muted">Ảnh không còn</span>}
+          <button type="button" className="kb-img-x" aria-label={`Bỏ ảnh ${i + 1}`} onClick={() => onChange(images.filter((x) => x.k !== im.k))}><Icon name="x" size={13} /></button>
+        </div>))}
+      {images.length < MAX_IMAGES && (
+        <button type="button" className="kb-img-add" disabled={busy} onClick={() => ref.current.click()}>
+          {busy ? <span className="mx-spin" aria-hidden="true" /> : <Icon name="plus" size={18} />}<span>{busy ? 'Đang xử lý…' : 'Thêm ảnh'}</span>
+        </button>)}
+      <input ref={ref} type="file" accept="image/*" multiple hidden onChange={(e) => { add([...e.target.files]); e.target.value = ''; }} />
+      {err && <div className="small" style={{ color: 'var(--bad)', width: '100%' }}>{err}</div>}
+      {images.length === 0 && !busy && <div className="small muted" style={{ width: '100%' }}>Chọn hoặc kéo thả tối đa {MAX_IMAGES} ảnh. Ảnh được thu nhỏ trước khi lưu.</div>}
+    </div>
+  );
+}
+
+function StepList({ steps, onChange, max }) {
+  const upd = (i, v) => onChange(steps.map((s, j) => (j === i ? { ...s, ...v } : s)));
+  const move = (i, d) => { const a = [...steps]; [a[i], a[i + d]] = [a[i + d], a[i]]; onChange(a); };
+  return (
+    <div className="kb-steps">
+      {steps.map((s, i) => (
+        <div key={s.k} className="kb-step">
+          <div className="kb-step-head">
+            <span className="kb-num">{i + 1}</span>
+            <Icon name={s.type === 'image' ? 'image' : 'chat'} size={15} />
+            <b>{s.type === 'image' ? `Ảnh${s.images.length ? ` (${s.images.length})` : ''}` : 'Tin nhắn'}</b>
+            <span className="grow" />
+            <DelayPick value={s.delay} onChange={(delay) => upd(i, { delay })} />
+            <button type="button" className="icon-btn" disabled={i === 0} aria-label="Đưa lên" title="Đưa lên" onClick={() => move(i, -1)}><Icon name="upc" size={15} /></button>
+            <button type="button" className="icon-btn" disabled={i === steps.length - 1} aria-label="Đưa xuống" title="Đưa xuống" onClick={() => move(i, 1)}><Icon name="down" size={15} /></button>
+            <button type="button" className="icon-btn" aria-label="Bỏ tin này" title="Bỏ tin này" onClick={() => onChange(steps.filter((x) => x.k !== s.k))}><Icon name="trash" size={15} /></button>
+          </div>
+          {s.type === 'image' ? <ImagePick images={s.images} onChange={(images) => upd(i, { images })} /> : (
+            <div className="kb-text">
+              <TextArea value={s.text} onChange={(text) => upd(i, { text })} rows={Math.min(8, Math.max(2, s.text.split('\n').length + Math.floor(s.text.length / 70)))} maxLength={2000}
+                placeholder={i === 0 ? 'Ví dụ: Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị mẫu anh/chị đang xem nhé:' : 'Nội dung tin nhắn'} />
+              {s.text.length > 1500 && <span className="kb-count">{s.text.length}/2000</span>}
+            </div>)}
+        </div>))}
+      <div className="row gap wrap">
+        {steps.length < max && <><Btn small icon="chat" onClick={() => onChange([...steps, say('', steps.length ? 2 : 0)])}>Thêm tin nhắn</Btn>
+          <Btn small icon="image" onClick={() => onChange([...steps, pics(steps.length ? 2 : 0)])}>Thêm ảnh</Btn></>}
+        <span className="grow" />
+        {steps.length > 1 && <Btn small kind="ghost" icon="clock" onClick={() => onChange(steps.map((s, i) => ({ ...s, delay: autoDelay(s, i) })))}
+          title="Tin dài chờ lâu hơn (như đang gõ), ảnh chờ 2 giây, tin đầu gửi ngay">Tự đặt thời gian chờ</Btn>}
+      </div>
+    </div>
+  );
+}
+
+// Khung xem trước: khách nhận gì, cách nhau bao lâu; bấm nút câu hỏi để xem câu trả lời
+function Phone({ steps, replies, natural, onAsk }) {
+  const [asked, setAsked] = useState(null);
+  const shown = replies.filter((r) => r.q.trim());
+  const flow = (list) => list.filter(filled).map((s) => (
+    <React.Fragment key={s.k}>
+      {s.delay > 0 && <div className="kb-wait"><span className="kb-dots"><i /><i /><i /></span>{waitText(s.delay, natural)}</div>}
+      {s.type === 'image'
+        ? <div className={`kb-pics n${Math.min(s.images.length, 3)}`}>{s.images.map((im) => (im.src ? <img key={im.k} src={im.src} alt="" /> : <span key={im.k} className="kb-pic-miss"><Icon name="image" size={16} /></span>))}</div>
+        : <div className="kb-bub">{s.text}</div>}
+    </React.Fragment>));
+  const total = (list) => list.filter(filled).reduce((n, s) => n + s.delay, 0);
+  const r = asked != null ? shown[asked] : null;
+  const chips = shown.length > 0 && <div className="kb-chips">{shown.map((x, i) => (
+    <button type="button" key={x.k} className={`kb-chip${asked === i ? ' on' : ''}`} onClick={() => { setAsked(i); onAsk?.(x.k); }}>{x.q}</button>))}</div>;
+  return (
+    <div className="kb-phone">
+      <div className="kb-phone-head"><span className="kb-ava">VG</span><span><b>Gốm Vũ Gia</b><span className="small muted">Khách bấm “Gửi tin nhắn” trên quảng cáo</span></span></div>
+      <div className="kb-phone-body">
+        {steps.some(filled) ? flow(steps) : <div className="small muted kb-empty">Soạn tin bên trái, tin sẽ hiện ở đây.</div>}
+        {!r && chips}
+        {r && <><div className="kb-bub in">{r.q}</div>{flow(r.steps)}{chips}</>}
+      </div>
+      <div className="kb-phone-foot small muted">
+        Khách nhận đủ sau {waitText(total(steps), natural)}{r ? ` · câu “${r.q}”: ${waitText(total(r.steps), natural)}` : ''}{shown.length ? ' · bấm nút để xem câu trả lời' : ''}
+      </div>
+    </div>
+  );
+}
+
+function ScriptForm({ script, ads = [], onClose }) {
+  const { rpc } = useApp();
   const { run, busy } = useAction();
   const adItems = useMemo(() => ads.map((a) => ({ ...a, id: a.ad_id, code: a.ad_id })), [ads]);
-  const [f, setF] = useState(() => ({ id: script.id || null, ad_id: script.ad_id || '', name: script.name || '', active: script.active !== false,
-    greeting: script.greeting || 'Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị thông tin mẫu anh/chị đang xem:', products: script.products || [],
-    show_price: script.show_price !== false, closing: script.closing || '', replies: script.replies?.length ? script.replies : [blankReply()] }));
+  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || '', active: s.active !== false, natural: s.natural !== false,
+    steps: s.steps ? withKeys(s.steps) : [say('Dạ Gốm Vũ Gia xin chào anh/chị ạ. Em gửi anh/chị mẫu anh/chị đang xem nhé:', 0), pics(2),
+      say('Anh/chị cho em xin kích thước ban thờ để em tư vấn mẫu vừa nhất ạ.', 3)],
+    replies: s.replies ? s.replies.map((r) => ({ k: uid(), q: r.q, steps: withKeys(r.steps) })) : [blankReply()] });
+  const [f, setF] = useState(() => (script.id ? null : init(script)));
+  const [err, setErr] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    if (!script.id) return;
+    rpc('fb_script_get', { id: script.id }).then((s) => setF(init(s))).catch(setErr);
+  }, [script.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const items = useMemo(() => products.map((p) => ({ ...p, id: p.sku, code: p.sku })), [products]);
-  const bySku = useMemo(() => new Map(items.map((p) => [p.sku.toLowerCase(), p])), [items]);
-  const setReply = (i, k, v) => setF((x) => ({ ...x, replies: x.replies.map((r, j) => (j === i ? { ...r, [k]: v } : r)) }));
-  const save = async () => { if (await run('fb_script_save', f, 'Đã lưu kịch bản')) onClose(); };
+  const setReply = (key, v) => setF((x) => ({ ...x, replies: x.replies.map((r) => (r.k === key ? { ...r, ...v } : r)) }));
+  const save = async () => {
+    const replies = f.replies.filter((r) => r.q.trim() || r.steps.some(filled)).map((r) => ({ q: r.q.trim(), steps: stepsOut(r.steps) }));
+    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, steps: stepsOut(f.steps), replies }, 'Đã lưu kịch bản')) onClose();
+  };
   const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách bấm quảng cáo này sẽ không còn nhận tin tự động.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
-  const replies = f.replies.filter((r) => r.q || r.a);
-  const ad = ads.find((a) => a.ad_id === f.ad_id.trim());
+  const ad = f && ads.find((a) => a.ad_id === f.ad_id.trim());
   const pickAd = (id) => setF((x) => ({ ...x, ad_id: id, name: x.name || adName(ads.find((a) => a.ad_id === id) || { ad_id: id }).slice(0, 100) }));
   return (
-    <Modal title={f.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" onClose={onClose}
-      footer={<><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" /><Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
-      <div className="grid-2" style={{ alignItems: 'start' }}>
+    <Modal title={script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" onClose={onClose}
+      footer={f && <><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" />
+        <Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
+      <ErrorBox error={err} />
+      {!f && !err && <div className="muted">Đang mở kịch bản…</div>}
+      {f && <div className="kb-edit">
         <div className="stack">
-          {ads.length > 0 && <Field label="Quảng cáo" required>
-            <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
-              getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} /></Field>}
-          {ad && <div className="card"><AdCard ad={ad} /></div>}
-          <div className="grid-2">
-            <Field label="Mã quảng cáo (Ad ID)" required hint="Chọn ở trên, hoặc chép từ Trình quản lý quảng cáo → cột ID quảng cáo"><Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>
-            <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} placeholder="Ví dụ: Bộ lộc bình lam vàng" /></Field>
-          </div>
-          <Field label="Lời chào" required><TextArea value={f.greeting} onChange={set('greeting')} rows={3} /></Field>
-          <Field label={`Hàng hóa gửi kèm ảnh (${f.products.length}/5)`} hint="Ảnh đầu tiên của hàng hóa, tên, kích thước, men và giá mức 1">
-            <div className="stack-s">
-              {f.products.map((sku) => { const p = bySku.get(sku.toLowerCase()); return (
-                <div key={sku} className="row gap"><span className="grow small"><b>{sku}</b> · {p?.name || 'Không còn trong Hàng hóa'}{p && !p.has_image ? ' · chưa có ảnh' : ''}</span>
-                  <Btn small icon="x" aria-label={`Bỏ ${sku}`} onClick={() => set('products')(f.products.filter((x) => x !== sku))} /></div>); })}
-              {f.products.length < 5 && <Picker items={items} value={null} placeholder="Thêm hàng hóa…" getLabel={(p) => `${p.sku} · ${p.name}`} getSub={(p) => [p.size, p.color, p.price1 ? `${money(p.price1)}đ` : ''].filter(Boolean).join(' · ')}
-                onChange={(sku) => !f.products.includes(sku) && set('products')([...f.products, sku])} />}
+          <section className="kb-sec">
+            <h4><span className="kb-sec-n">1</span>Quảng cáo</h4>
+            {ads.length > 0 && <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
+              getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} />}
+            {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span className="mx-ell"><b>{adName(ad)}</b><span className="small muted mx-ell">{[ad.campaign_name, `ID ${ad.ad_id}`].filter(Boolean).join(' · ')}</span></span></div>}
+            <div className="grid-2">
+              <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Bộ lộc bình lam vàng" /></Field>
+              <Field label="Mã quảng cáo (Ad ID)" required hint={ads.length ? 'Tự điền khi chọn quảng cáo ở trên' : 'Chép từ Trình quản lý quảng cáo → cột ID quảng cáo'}>
+                <Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>
             </div>
-          </Field>
-          <Check checked={f.show_price} onChange={set('show_price')}>Gửi kèm giá</Check>
-          <Field label="Lời kết" hint="Gửi sau ảnh, kèm các nút câu hỏi. Để trống: “Anh/chị bấm câu hỏi bên dưới hoặc nhắn cho em nhé ạ.”"><TextArea value={f.closing} onChange={set('closing')} rows={2} placeholder="Ví dụ: Anh/chị cho em xin chiều rộng ban thờ để em tư vấn bộ vừa nhất ạ." /></Field>
-          <Field label="Câu hỏi gợi ý (nút bấm, tối đa 10)">
-            <div className="stack-s">
-              {f.replies.map((r, i) => (
-                <div key={i} className="stack-s" style={{ borderLeft: '3px solid var(--line)', paddingLeft: 8 }}>
-                  <div className="row gap"><div className="grow"><Input value={r.q} onChange={(v) => setReply(i, 'q', v)} maxLength={20} placeholder="Nút (≤ 20 ký tự), ví dụ: Giá bao nhiêu ạ?" /></div>
-                    <Btn small icon="x" aria-label="Bỏ câu hỏi" onClick={() => set('replies')(f.replies.filter((_, j) => j !== i))} /></div>
-                  <TextArea value={r.a} onChange={(v) => setReply(i, 'a', v)} rows={2} placeholder="Câu trả lời khi khách bấm nút" />
-                </div>))}
-              {f.replies.length < 10 && <div><Btn small icon="plus" onClick={() => set('replies')([...f.replies, blankReply()])}>Thêm câu hỏi</Btn></div>}
-            </div>
-          </Field>
+          </section>
+          <section className="kb-sec">
+            <h4><span className="kb-sec-n">2</span>Tin gửi khi khách bấm quảng cáo<span className="grow" /><span className="small muted">{f.steps.length}/{MAX_STEPS} tin</span></h4>
+            <StepList steps={f.steps} onChange={set('steps')} max={MAX_STEPS} />
+            <Check checked={f.natural} onChange={set('natural')}>Gửi tự nhiên như người thật: hiện “đang soạn tin…” khi chờ, thời gian chờ lệch ngẫu nhiên một chút</Check>
+          </section>
+          <section className="kb-sec">
+            <h4><span className="kb-sec-n">3</span>Nút câu hỏi gợi ý<span className="grow" /><span className="small muted">{f.replies.length}/{MAX_REPLIES} nút</span></h4>
+            <div className="small muted">Hiện dưới tin cuối cùng. Khách bấm nút nào, sổ gửi chuỗi tin trả lời của nút đó.</div>
+            {f.replies.map((r, i) => {
+              const on = open === r.k || (open == null && i === 0);
+              return (
+                <div key={r.k} className={`kb-reply${on ? ' on' : ''}`}>
+                  <div className="kb-reply-head">
+                    <span className="kb-chip static">{r.q.trim() || `Nút ${i + 1}`}</span>
+                    <span className="small muted grow">{r.steps.filter(filled).length} tin trả lời</span>
+                    <button type="button" className="icon-btn" aria-label={on ? 'Thu gọn' : 'Mở'} onClick={() => setOpen(on ? '' : r.k)}><Icon name={on ? 'upc' : 'down'} size={15} /></button>
+                    <button type="button" className="icon-btn" aria-label="Bỏ nút này" title="Bỏ nút này" onClick={() => set('replies')(f.replies.filter((x) => x.k !== r.k))}><Icon name="trash" size={15} /></button>
+                  </div>
+                  {on && <div className="stack-s">
+                    <Field label="Chữ trên nút" hint={`${r.q.length}/20 ký tự, Messenger cắt nút dài hơn`}><Input value={r.q} onChange={(q) => setReply(r.k, { q })} maxLength={20} placeholder="Ví dụ: Giá bao nhiêu ạ?" /></Field>
+                    <StepList steps={r.steps} onChange={(steps) => setReply(r.k, { steps })} max={MAX_REPLY_STEPS} />
+                  </div>}
+                </div>);
+            })}
+            {f.replies.length < MAX_REPLIES && <div><Btn small icon="plus" onClick={() => { const r = blankReply(); setF((x) => ({ ...x, replies: [...x.replies, r] })); setOpen(r.k); }}>Thêm nút câu hỏi</Btn></div>}
+          </section>
         </div>
-        <div>
-          <div className="field-label">Khách sẽ nhận</div>
-          <div className="chat-log">
-            <div className="chat-msg out">{f.greeting || '—'}</div>
-            {f.products.map((sku) => { const p = bySku.get(sku.toLowerCase()); return p ? (
-              <React.Fragment key={sku}>
-                {p.has_image ? <div className="chat-msg out chat-img"><Icon name="image" size={18} /> Ảnh {p.sku}</div> : null}
-                <div className="chat-msg out" style={{ whiteSpace: 'pre-line' }}>{[p.name, p.size && `Kích thước: ${p.size}`, p.color && `Men: ${p.color}`, f.show_price && p.price1 > 0 && `Giá: ${money(p.price1)}đ / ${p.unit}`].filter(Boolean).join('\n')}</div>
-              </React.Fragment>) : null; })}
-            {(f.closing || replies.length > 0) && <div className="chat-msg out">{f.closing || 'Anh/chị bấm câu hỏi bên dưới hoặc nhắn cho em nhé ạ.'}</div>}
-            {replies.length > 0 && <div className="chat-chips">{replies.map((r, i) => <span key={i} className="chat-chip">{r.q || '…'}</span>)}</div>}
-          </div>
-        </div>
-      </div>
+        <div className="kb-side"><div className="field-label">Khách sẽ nhận</div><Phone steps={f.steps} replies={f.replies} natural={f.natural} onAsk={setOpen} /></div>
+      </div>}
     </Modal>
   );
 }

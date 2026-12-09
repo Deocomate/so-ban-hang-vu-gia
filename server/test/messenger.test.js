@@ -145,15 +145,27 @@ await api.as(owner).call('import_products', { book_id: VG, rows: [
   { sku: 'LB01', name: 'Lộc bình lam vẽ vàng H57', category: 'Lộc bình', size: 'H57', color: 'Lam vẽ vàng 24k', unit: 'Cặp', price1: 5500000 },
   { sku: 'BH18', name: 'Bát hương rồng Ø18', category: 'Bát hương', color: 'Men lam', unit: 'Cái', price1: 550000 }] });
 await api.sql(`update products set images = ? where book_id = ? and sku = 'LB01'`, [JSON.stringify(['data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==']), VG]);
-const script = (x = {}) => ({ book_id: VG, ad_id: AD, name: 'Bộ lộc bình lam vàng', greeting: 'Dạ em chào anh/chị ạ. Mẫu anh/chị đang xem đây ạ:',
-  products: ['LB01', 'bh18'], replies: [{ q: 'Giá bao nhiêu ạ?', a: 'Dạ giá đã gồm đóng gói chống vỡ ạ.' }, { q: 'Giao hàng thế nào?', a: 'Dạ bên em giao toàn quốc ạ.' }], ...x });
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+const say = (text, delay = 0) => ({ type: 'text', text, delay });
+const script = (x = {}) => ({ book_id: VG, ad_id: AD, name: 'Bộ lộc bình lam vàng', steps: [say('Dạ em chào anh/chị ạ. Mẫu anh/chị đang xem đây ạ:'),
+  { type: 'image', images: [{ src: PNG }], delay: 0 }, say('Lộc bình lam vẽ vàng H57\nGiá: 5.500.000đ / Cặp'), say('Bát hương rồng Ø18'), say('Anh/chị cần em tư vấn thêm gì ạ?')],
+  replies: [{ q: 'Giá bao nhiêu ạ?', steps: [say('Dạ giá đã gồm đóng gói chống vỡ ạ.')] }, { q: 'Giao hàng thế nào?', steps: [say('Dạ bên em giao toàn quốc ạ.')] }], ...x });
+script.greeting = 'Dạ em chào anh/chị ạ. Mẫu anh/chị đang xem đây ạ:';
 await E('Nhân viên bán hàng không sửa được kịch bản', () => api.as(sale).call('fb_script_save', script()), 'Sửa kịch bản');
 await E('Mã quảng cáo phải là số', () => api.as(owner).call('fb_script_save', script({ ad_id: 'abc' })), 'chữ số');
-await E('Nút câu hỏi tối đa 20 ký tự', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Câu hỏi này dài quá hai mươi ký tự', a: 'x' }] })), '20 ký tự');
-await E('Mã hàng phải có trong sổ', () => api.as(owner).call('fb_script_save', script({ products: ['KHONG_CO'] })), 'KHONG_CO');
+await E('Nút câu hỏi tối đa 20 ký tự', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Câu hỏi này dài quá hai mươi ký tự', steps: [say('x')] }] })), '20 ký tự');
+await E('Kịch bản cần ít nhất một tin', () => api.as(owner).call('fb_script_save', script({ steps: [] })), 'ít nhất một tin');
+await E('Thời gian chờ tối đa 60 giây', () => api.as(owner).call('fb_script_save', script({ steps: [say('Chào', 90)] })), '0–60 giây');
+await E('Ảnh phải đúng định dạng', () => api.as(owner).call('fb_script_save', script({ steps: [{ type: 'image', images: [{ src: 'data:text/html;base64,PHA+' }] }] })), 'JPG, PNG');
+await E('Câu trả lời của nút cần ít nhất một tin', () => api.as(owner).call('fb_script_save', script({ replies: [{ q: 'Giá?', steps: [] }] })), 'ít nhất một tin');
 let sc = await api.as(owner).call('fb_script_save', script());
 const S1 = sc.scripts[0];
-C('Lưu kịch bản: mã hàng theo đúng Hàng hóa', [sc.scripts.length, S1.products, S1.replies.length, S1.active], [1, ['LB01', 'BH18'], 2, true]);
+C('Lưu kịch bản: chuỗi tin, ảnh lưu thành mã ảnh, các nút câu hỏi', [sc.scripts.length, S1.steps.map((s) => s.type), typeof S1.steps[1].images[0], S1.replies.length, S1.active, S1.natural],
+  [1, ['text', 'image', 'text', 'text', 'text'], 'string', 2, true, true]);
+let full = await api.as(sale).call('fb_script_get', { book_id: VG, id: S1.id });
+C('Mở kịch bản: ảnh kèm dữ liệu để xem', full.steps[1].images[0].src, PNG);
+await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, steps: [...script().steps.slice(0, 1), { type: 'image', images: [{ id: full.steps[1].images[0].id }], delay: 0 }, ...script().steps.slice(2)] });
+C('Lưu lại giữ nguyên ảnh cũ theo mã', (await api.sql(`select count(*) n from fb_script_images where script_id = ?`, [S1.id]))[0].n, 1);
 C('Nhân viên xem được kịch bản, không sửa', (await api.as(sale).call('fb_scripts', { book_id: VG })).can_edit, false);
 C('Nhân viên marketing sửa được kịch bản', (await api.as(mkt).call('fb_scripts', { book_id: VG })).can_edit, true);
 await api.as(mkt).call('fb_script_save', { ...script(), id: S1.id });
@@ -177,7 +189,7 @@ globalThis.fetch = async (url, opts) => {
   return graphFails ? new Response(JSON.stringify({ error: { code: 10, message: 'Không có quyền' } }), { status: 400 }) : ok({ message_id: 'm' });
 };
 const adMsg = (sender, text = 'Tôi muốn biết thêm', ad = AD) => msg(sender, text, { referral: { source: 'ADS', type: 'OPEN_THREAD', ad_id: ad, ads_context_data: { ad_title: 'Bộ đồ thờ men lam' } } });
-const sentTo = (id) => sent.filter((x) => x.body.recipient.id === id).map((x) => x.body.message);
+const sentTo = (id) => sent.filter((x) => x.body.recipient.id === id && x.body.message).map((x) => x.body.message);
 
 await hook(adMsg('333'));
 C('Chế độ tắt: khách bấm quảng cáo chỉ được ghi nhận, không gửi kịch bản', sentTo('333').length, 0);
@@ -185,9 +197,9 @@ await api.as(owner).call('messenger_save', { book_id: VG, mode: 'bat' });
 await api.sql(`update fb_leads set script_sent_at = null, script_ad_id = null`);
 await hook(adMsg('333', 'Cho em hỏi mẫu này'));
 let out = sentTo('333');
-C('Bật: gửi lời chào → ảnh → thông tin từng hàng → lời kết kèm câu hỏi gợi ý',
-  out.map((m) => (m.attachment ? 'anh' : m.quick_replies ? 'ket' : m.text === script().greeting ? 'chao' : 'tt')), ['chao', 'anh', 'tt', 'tt', 'ket']);
-C('Thông tin lấy từ Hàng hóa, có giá', out[2].text, 'Lộc bình lam vẽ vàng H57\nKích thước: H57\nMen: Lam vẽ vàng 24k\nGiá: 5.500.000đ / Cặp');
+C('Bật: gửi lần lượt chuỗi tin đã soạn, tin cuối kèm câu hỏi gợi ý',
+  out.map((m) => (m.attachment ? 'anh' : m.quick_replies ? 'ket' : m.text === script.greeting ? 'chao' : 'tt')), ['chao', 'anh', 'tt', 'tt', 'ket']);
+C('Tin chữ gửi đúng nội dung đã soạn', out[2].text, 'Lộc bình lam vẽ vàng H57\nGiá: 5.500.000đ / Cặp');
 C('Ảnh tải lên Meta một lần, gửi bằng mã ảnh', [uploads.length, out[1].attachment.payload.attachment_id], [1, 'att-1']);
 C('Mọi tin sổ gửi gắn metadata riêng', out.every((m) => m.metadata === 'so-ban-hang'), true);
 C('Nút câu hỏi trỏ về đúng kịch bản', out[4].quick_replies.map((q) => [q.title, q.payload]), [['Giá bao nhiêu ạ?', `faq:${S1.id}:0`], ['Giao hàng thế nào?', `faq:${S1.id}:1`]]);
@@ -252,6 +264,19 @@ C('Khách cũ bấm lại quảng cáo (chưa nhắn gì): vẫn gửi kịch b�
 await api.as(owner).call('fb_script_save', { ...script(), id: S1.id, active: false });
 await hook(adMsg('999'));
 C('Kịch bản đang tắt: không gửi', sentTo('999').length, 0);
+const AD2 = '120000000002';
+const S2 = (await api.as(owner).call('fb_script_save', { book_id: VG, ad_id: AD2, name: 'Chờ như người thật', natural: false,
+  steps: [say('Dạ em chào anh/chị ạ'), say('Em gửi anh/chị mẫu ạ', 1)], replies: [] })).scripts.find((x) => x.ad_id === AD2);
+let t0 = Date.now();
+await hook(adMsg('1212', 'Tư vấn giúp em', AD2));
+const typing = sent.filter((x) => x.body.recipient.id === '1212').map((x) => x.body.sender_action || 'tin');
+C('Tin có thời gian chờ: hiện "đang soạn tin…" rồi mới gửi', [typing, Date.now() - t0 >= 1000, S2.natural], [['tin', 'typing_on', 'tin'], true, false]);
+await api.sql(`insert into fb_ad_scripts (id, book_id, ad_id, name, greeting, closing, replies, created_at, updated_at) values ('cu', ?, '120000000003', 'Kiểu cũ', 'Chào cũ', 'Kết cũ', ?, 'x', 'x')`,
+  [VG, JSON.stringify([{ q: 'Giá?', a: 'Giá cũ' }])]);
+full = await api.as(owner).call('fb_script_get', { book_id: VG, id: 'cu' });
+C('Kịch bản soạn kiểu cũ đọc thành chuỗi tin', [full.steps.map((s) => s.text), full.replies[0].steps[0].text], [['Chào cũ', 'Kết cũ'], 'Giá cũ']);
+await api.as(owner).call('fb_script_delete', { book_id: VG, id: S1.id });
+C('Xóa kịch bản xóa luôn ảnh', (await api.sql(`select count(*) n from fb_script_images where script_id = ?`, [S1.id]))[0].n, 0);
 await E('Nhân viên không xóa được dữ liệu khách', () => api.as(sale).call('fb_lead_delete', { book_id: VG, id: L7.id }), 'Quản lý sổ');
 const del = await api.as(owner).call('fb_lead_delete', { book_id: VG, id: L7.id });
 const left = (await api.as(sale).call('fb_leads', { book_id: VG, q: '' })).rows.some((l) => l.psid === '777');

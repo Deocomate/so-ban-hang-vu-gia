@@ -155,6 +155,7 @@ const ADDED_COLUMNS = [
   ['messenger_pages', 'ads_token', 'text'], ['messenger_pages', 'ads_status', 'text'], ['messenger_pages', 'ads_note', 'text'],
   ['messenger_pages', 'ads_at', 'text'], ['messenger_pages', 'ads_count', 'integer not null default 0'],
   ['fb_messages', 'attachments', 'text'], ['fb_messages', 'media_want', 'integer not null default 0'],
+  ['fb_ad_scripts', 'steps', 'text'], ['fb_ad_scripts', 'natural', 'integer not null default 1'],
 ];
 
 // SQLite không sửa được CHECK của bảng đã có nên phải dựng lại bảng khách hàng để nhận đủ 5 mức giá

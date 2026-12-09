@@ -798,6 +798,16 @@ create table if not exists fb_ad_scripts (
   updated_at text not null
 );
 create unique index if not exists fb_ad_scripts_uq on fb_ad_scripts (book_id, ad_id);
+-- Ảnh tải lên cho kịch bản quảng cáo (chuỗi tin trong fb_ad_scripts.steps / replies trỏ tới mã ảnh)
+create table if not exists fb_script_images (
+  id text primary key,
+  book_id text not null references books(id) on delete cascade,
+  script_id text not null,
+  mime text not null,
+  data text not null,          -- base64
+  created_at text not null
+);
+create index if not exists fb_script_images_script on fb_script_images (book_id, script_id);
 -- Quảng cáo của Page: kéo từ Trình quản lý quảng cáo (from_meta = 1: tên, chiến dịch, trạng thái, nội dung, chi tiêu) hoặc ghi lại khi khách bấm quảng cáo nhắn tin
 create table if not exists fb_ads (
   book_id text not null references books(id) on delete cascade,

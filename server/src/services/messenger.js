@@ -1,7 +1,8 @@
 // Webhook Facebook Messenger: https://<tên-miền>/api/hooks/messenger
 //   GET  — Meta xác minh địa chỉ (hub.verify_token phải khớp mã xác minh của một sổ, xem Thiết lập → Messenger)
 //   POST — tin nhắn của Page (chữ ký X-Hub-Signature-256 bằng khóa bí mật ứng dụng); trả 200 ngay rồi mới gửi tin trả lời
-// Gửi tin: lấy việc trong hàng đợi fb_outbox (kịch bản quảng cáo, câu trả lời gợi ý, tin thử, đọc tên khách), gửi lần lượt qua Graph API.
+// Gửi tin: lấy việc trong hàng đợi fb_outbox (kịch bản quảng cáo, câu trả lời gợi ý, tin thử, đọc tên khách), gửi qua Graph API.
+// Việc của cùng một khách gửi lần lượt; khách khác nhau gửi song song (kịch bản có thời gian chờ giữa các tin không làm khách khác phải đợi).
 import { callService } from '../domain/rpc.js';
 import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken,
   attText, mediaTake, mediaDone, adsTake, adsApply, adsFail, saveAdsToken } from '../domain/messenger.js';
@@ -34,7 +35,7 @@ export function flushMessengerSoon() {
         for (;;) {
           const jobs = callService(outboxTake, { limit: 10 });
           if (!jobs.length) break;
-          for (const j of jobs) await runJob(j);
+          for (const j of jobs) startJob(j);
         }
         // Ảnh / tệp của hội thoại đang mở: đọc lại từ Meta
         for (;;) {
@@ -50,8 +51,14 @@ export function flushMessengerSoon() {
   adsMessengerSoon();
   return flushing;
 }
+// Mỗi khách một chuỗi việc: việc sau chờ việc trước gửi xong
+const chains = new Map();
+function startJob(j) {
+  const p = (chains.get(j.psid) || Promise.resolve()).then(() => runJob(j)).finally(() => { if (chains.get(j.psid) === p) chains.delete(j.psid); });
+  chains.set(j.psid, p);
+}
 // Kiểm thử chờ hàng đợi gửi xong
-export async function repliesSettled() { while (flushing) await flushing; }
+export async function repliesSettled() { while (flushing || chains.size) await Promise.all([flushing, ...chains.values()]); }
 
 // Mã đã lưu là mã người dùng (/me không phải Page): đổi sang mã người dùng dài hạn (cần khóa bí mật ứng dụng), rồi lấy mã của Page đã nối
 // trong danh sách Page của người đó (mã Page lấy từ mã người dùng dài hạn không hết hạn) và lưu lại thay mã cũ.
@@ -85,12 +92,15 @@ async function runJob(j) {
     if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token, j.secret);
     for (const s of j.steps) {
       if (s.profile) { name = await fetchName(j.token, j.psid, j.page_id); continue; }
+      const qr = s.quick_replies?.length ? { quick_replies: s.quick_replies } : {};
       if (s.image) {
         let id = s.image.attachment_id;
         if (!id) { id = await uploadImage(j.token, s.image); attachments.push({ k: s.image.k, attachment_id: id }); }
-        await send(j.token, j.psid, { attachment: { type: 'image', payload: { attachment_id: id } } });
+        await typingWait(j.token, j.psid, s.delay);
+        await send(j.token, j.psid, { attachment: { type: 'image', payload: { attachment_id: id } }, ...qr });
       } else {
-        await send(j.token, j.psid, { text: s.text, ...(s.quick_replies?.length ? { quick_replies: s.quick_replies } : {}) });
+        await typingWait(j.token, j.psid, s.delay);
+        await send(j.token, j.psid, { text: s.text, ...qr });
       }
     }
     callService(outboxDone, { id: j.id, ok: true, attachments, name });
@@ -118,6 +128,14 @@ async function graph(path, { token, json, form, method = 'POST' }) {
 
 // metadata: Meta gửi lại trong tin echo, để sổ phân biệt tin tự động với tin nhân viên trả lời
 const send = (token, psid, message) => graph('/me/messages', { token, json: { recipient: { id: psid }, messaging_type: 'RESPONSE', message: { ...message, metadata: BOT_META } } });
+
+// Chờ trước khi gửi tin: khách thấy "đang soạn tin…" (Meta tắt sau ~20 giây nên nhắc lại mỗi 15 giây)
+async function typingWait(token, psid, sec) {
+  for (let left = sec || 0; left > 0; left -= 15) {
+    await graph('/me/messages', { token, json: { recipient: { id: psid }, sender_action: 'typing_on' } }).catch(() => {});
+    await new Promise((r) => setTimeout(r, Math.min(left, 15) * 1000));
+  }
+}
 
 async function uploadImage(token, img) {
   const form = new FormData();
