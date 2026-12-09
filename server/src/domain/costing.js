@@ -41,6 +41,26 @@ export function setFixedCost(b, pid, cost) {
   } else run(`update products set fixed_cost = ?, updated_at = ? where id = ?`, c, nowIso(), pid);
 }
 
+// Bổ sung giá vốn cho hàng hóa chưa có giá vốn (vd nhân viên thêm hàng chỉ với giá lẻ): chưa tồn kho thì ghi làm giá vốn;
+// đang tồn kho thì đánh giá lại tồn theo giá mới từ hôm nay. Đơn đã giao trước đó giữ nguyên giá vốn cũ.
+export function set_missing_cost(p) {
+  const b = p.book_id;
+  requirePerm(b, 'xem_gia_von');
+  const c = num(p.cost);
+  if (c == null || c <= 0) fail('Nhập giá vốn lớn hơn 0');
+  const pr = one(`select * from products where id = ? and book_id = ?`, p.id, b);
+  if (!pr) fail('Không tìm thấy hàng hóa');
+  if (pr.is_kit || pr.product_type !== 'hang') fail('Chỉ bổ sung giá vốn cho hàng hóa thường');
+  if (costMethod(b) === 'fixed') { setFixedCost(b, pr.id, c); run(`update products set last_cost = ? where id = ?`, c, pr.id); return { ok: true }; }
+  if (pr.on_hand > 0) {
+    checkDate(b, today());
+    const value = rnd(pr.on_hand * c);
+    revalue(b, pr, value, today(), `Bổ sung giá vốn ${c}`);
+    run(`update products set stock_value = ?, last_cost = ?, updated_at = ? where id = ?`, value, c, nowIso(), pr.id);
+  } else run(`update products set last_cost = ?, updated_at = ? where id = ?`, c, nowIso(), pr.id);
+  return { ok: true };
+}
+
 // Chạy lại sổ kho của sổ theo đúng thứ tự đã ghi, tính lại giá trị mọi biến động có ngày từ `from` trở đi theo phương pháp `method`,
 // rồi cập nhật giá vốn trên phiếu giao, khách trả, điều chỉnh, sản xuất, trả NCC và tồn kho từng mã.
 export function recost(b, method, from) {

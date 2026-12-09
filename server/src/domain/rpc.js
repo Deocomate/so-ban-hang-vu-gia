@@ -84,7 +84,7 @@ export const RPC = {
   ...pick(priceBooks, ['save_price_book', 'delete_price_book', 'save_price_book_items', 'import_price_book_items', 'apply_price_formula']),
   ...pick(users, ['admin_reset_2fa', 'admin_overview', 'admin_save_user', 'admin_resend_invite', 'admin_send_reset', 'admin_set_status', 'admin_logout_user',
     'admin_save_role', 'admin_delete_role', 'admin_security_log']),
-  ...pick(costing, ['cost_method_info', 'cost_method_preview', 'change_cost_method']),
+  ...pick(costing, ['cost_method_info', 'cost_method_preview', 'change_cost_method', 'set_missing_cost']),
   ...pick(warranty, ['warranty_lookup', 'save_warranty_claim', 'set_warranty_status', 'warranty_claims']),
   ...pick(loyalty, ['adjust_points', 'point_history', 'save_promotion', 'save_coupon', 'issue_vouchers', 'cancel_voucher', 'loyalty_lists', 'preview_promos', 'active_promotions', 'order_promos']),
   ...pick(shifts, ['current_shift', 'open_shift', 'close_shift', 'shift_list']),

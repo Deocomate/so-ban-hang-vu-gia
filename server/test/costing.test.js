@@ -83,4 +83,17 @@ api.as(staff);
 await E('Nhân viên không đổi được phương pháp giá vốn', () => api.call('cost_method_preview', { book_id: TH, method: 'avg', mode: 'new' }), 'chủ cửa hàng');
 api.as(owner);
 
+G('Bổ sung giá vốn cho hàng chưa có giá vốn');
+const VG = (await api.call('my_books')).find((b) => b.short_name === 'VG').id;
+const np = await api.call('save_product', { book_id: VG, sku: 'NOC1', name: 'Hàng chưa giá vốn', unit: 'cái', product_type: 'hang', price1: 100000 });
+const avgOf = async () => (await api.one('products', VG, [['id', 'eq', np.id]])).avg_cost;
+C('Thêm hàng không nhập giá vốn: giá vốn 0', await avgOf(), 0);
+await E('Giá vốn phải lớn hơn 0', () => api.call('set_missing_cost', { book_id: VG, id: np.id, cost: 0 }), 'lớn hơn 0');
+await api.call('set_missing_cost', { book_id: VG, id: np.id, cost: 60000 });
+C('Bổ sung xong thì có giá vốn', await avgOf(), 60000);
+const nv = await api.user('nvgv@gomsu.vn');
+await api.call('upsert_member', { book_id: VG, email: 'nvgv@gomsu.vn', role: 'staff', perms: { them_hang_hoa: true } });
+await E('Nhân viên không xem giá vốn thì không bổ sung được', () => api.as(nv).call('set_missing_cost', { book_id: VG, id: np.id, cost: 1 }), 'giá vốn');
+api.as(owner);
+
 finish('Phương pháp tính giá vốn');

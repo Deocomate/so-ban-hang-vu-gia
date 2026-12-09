@@ -27,11 +27,24 @@ const DEF_COLS = ['cost', 'prices', 'on_hand', 'reserved', 'available'];
 // Người không bán / nhập hàng / sửa danh mục / xem báo cáo và không có quyền xem giá sỉ: chỉ thấy giá lẻ (mức giá 1); máy chủ cũng bỏ các mức giá khác
 const pricesShown = (names, can) => (['ban_hang', 'danh_muc', 'nhap_hang', 'xem_bao_cao', 'xem_gia_si_do_tho'].some((k) => can(k)) ? names : names.slice(0, 1));
 
+// Ô bổ sung giá vốn ngay trên dòng hàng chưa có giá vốn
+function CostFill({ p }) {
+  const { run, busy } = useAction();
+  const [v, setV] = useState(null);
+  return (
+    <div className="row gap-s" style={{ justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+      <NumInput min={0} value={v} placeholder="Chưa có" onChange={setV} style={{ maxWidth: 120 }} />
+      <Btn small kind="primary" busy={busy} disabled={!(v > 0)} onClick={() => run('set_missing_cost', { id: p.id, cost: v }, `Đã bổ sung giá vốn ${p.sku}`)}>Lưu</Btn>
+    </div>
+  );
+}
+
 export function ProductsPage() {
   const { open, can, settings } = useApp();
   const [search, setSearch] = useState(''); const [cat, setCat] = useState(''); const [state, setState] = useState('active');
   const [stock, setStock] = useState(''); const [type, setType] = useState(''); const [brand, setBrand] = useState(''); const [loc, setLoc] = useState('');
   const [direct, setDirect] = useState(''); const [created, setCreated] = useState('');
+  const [noCostOnly, setNoCostOnly] = useState(false);
   const [cols, setCols0] = useState(() => lsGet('gomsu.product_cols') || DEF_COLS);
   const setCols = (c) => { setCols0(c); lsSet('gomsu.product_cols', c); };
   const q = useQ('products', [], 'sku', 5000);
@@ -40,13 +53,16 @@ export function ProductsPage() {
   const cost = can('xem_gia_von');
   const all = q.data || [];
   const since = created ? daysAgoIso(Number(created)) : '';
-  const rows = useMemo(() => searchRank(all.filter((p) => (state === 'all' || (state === 'active' ? p.active : !p.active)) && (!cat || p.category === cat)
+  // Hàng chưa có giá vốn (vd nhân viên thêm chỉ với giá lẻ): nút cảnh báo cho người xem được giá vốn bổ sung
+  const noCost = (p) => cost && p.active && p.product_type === 'hang' && !p.is_kit && !(Number(p.avg_cost) > 0);
+  const noCostN = useMemo(() => all.filter(noCost).length, [all, cost]);
+  const rows = useMemo(() => searchRank(all.filter((p) => (!noCostOnly || noCost(p)) && (state === 'all' || (state === 'active' ? p.active : !p.active)) && (!cat || p.category === cat)
     && (!type || p.product_type === type) && (!brand || p.brand === brand) && (!loc || p.location === loc)
     && (!direct || (direct === 'yes' ? p.sell_direct : !p.sell_direct)) && (!since || p.created_at >= since)
     && (!stock || (stock === 'low' && p.is_low) || (stock === 'in' && p.available > 0) || (stock === 'out' && p.available <= 0 && !p.is_service)
       || (stock === 'over' && p.max_stock > 0 && p.on_hand > p.max_stock))
     && match(`${p.sku} ${p.name} ${p.size || ''} ${p.color || ''} ${p.pattern || ''} ${p.brand || ''} ${p.location || ''}`, search)),
-    search, (p) => ({ codes: [p.sku, p.barcode], name: p.name, text: `${p.size || ''} ${p.color || ''} ${p.pattern || ''} ${p.brand || ''} ${p.location || ''}` })), [all, search, cat, state, stock, type, brand, loc, direct, since]);
+    search, (p) => ({ codes: [p.sku, p.barcode], name: p.name, text: `${p.size || ''} ${p.color || ''} ${p.pattern || ''} ${p.brand || ''} ${p.location || ''}` })), [noCostOnly, all, search, cat, state, stock, type, brand, loc, direct, since]);
   // Nhóm hàng, thương hiệu, vị trí: chỉ liệt kê giá trị có hàng ở trạng thái đang xem (mặc định đang kinh doanh), kèm số mã
   const inState = useMemo(() => all.filter((p) => state === 'all' || (state === 'active' ? p.active : !p.active)), [all, state]);
   const tally = (k) => { const m = new Map(); for (const p of inState) if (p[k]) m.set(p[k], (m.get(p[k]) || 0) + 1); return m; };
@@ -86,6 +102,8 @@ export function ProductsPage() {
         {can('owner') && <Btn icon="up" onClick={() => open('import', { kind: 'products' })}>Nhập từ Excel</Btn>}
         {can('them_hang_hoa') && <Btn kind="primary" icon="plus" onClick={() => open('product', {})}>Thêm hàng hóa</Btn>}
       </>}>
+      {(noCostN > 0 || noCostOnly) && <Note tone="warn"><div className="row gap-s wrap"><span className="grow"><b>{noCostN} hàng hóa chưa có giá vốn</b> — lãi lỗ của các hàng này đang tính sai. Bổ sung giá vốn ngay trong danh sách.</span>
+        <Btn small kind={noCostOnly ? 'primary' : 'soft'} icon="bell" onClick={() => setNoCostOnly((v) => !v)}>{noCostOnly ? 'Xem tất cả hàng hóa' : 'Bổ sung giá vốn'}</Btn></div></Note>}
       <ErrorBox error={q.error} />
       <Table rows={q.data ? rows : null} expand={(p, close) => <ProductDetail id={p.id} onClose={close} />} empty={<span>Chưa có sản phẩm. {can('owner') && 'Bấm “Nhập từ Excel” để đưa toàn bộ hàng hóa vào một lần.'}</span>}
         foot={rows.length ? { p: `${rows.length} mã hàng` } : null} columns={[
@@ -96,7 +114,7 @@ export function ProductsPage() {
         ...(show('brand') && prof.has('brand') ? [{ key: 'brand', label: 'Thương hiệu' }] : []),
         ...(show('location') ? [{ key: 'location', label: 'Vị trí' }] : []),
         ...(show('dims') ? [{ key: 'dims', label: 'Kích thước', render: dims }] : []),
-        ...(cost && show('cost') ? [{ key: 'c', label: 'Giá vốn', align: 'right', render: (p) => money(p.avg_cost) }] : []),
+        ...(cost && (show('cost') || noCostOnly) ? [{ key: 'c', label: 'Giá vốn', align: 'right', render: (p) => (noCost(p) ? <CostFill p={p} /> : money(p.avg_cost)) }] : []),
         ...pn.map((label, i) => ({ key: `p${i + 1}`, label, align: 'right', render: (p) => money(p[`price${i + 1}`]) })).filter((c, i) => (i === 0 ? show('prices') : show('prices_more'))),
         ...(show('on_hand') ? [{ key: 'oh', label: 'Tồn kho', align: 'right', render: (p) => stockCell(p, fq(p.on_hand)) }] : []),
         ...(show('reserved') ? [{ key: 'rs', label: 'Khách đặt', align: 'right', render: (p) => stockCell(p, fq(p.reserved)) }] : []),
