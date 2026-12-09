@@ -155,7 +155,7 @@ const ADDED_COLUMNS = [
   ['messenger_pages', 'ads_token', 'text'], ['messenger_pages', 'ads_status', 'text'], ['messenger_pages', 'ads_note', 'text'],
   ['messenger_pages', 'ads_at', 'text'], ['messenger_pages', 'ads_count', 'integer not null default 0'],
   ['fb_messages', 'attachments', 'text'], ['fb_messages', 'media_want', 'integer not null default 0'],
-  ['fb_ad_scripts', 'steps', 'text'], ['fb_ad_scripts', 'natural', 'integer not null default 1'], ['fb_ad_scripts', 'flow', 'text'],
+  ['fb_ad_scripts', 'steps', 'text'], ['fb_ad_scripts', 'natural', 'integer not null default 1'], ['fb_ad_scripts', 'flow', 'text'], ['fb_ad_scripts', 'hours', 'text'],
   ['fb_leads', 'choices', 'text'], ['fb_leads', 'script_wait', 'text'], ['fb_leads', 'script_wait_at', 'text'], ['fb_leads', 'care_at', 'text'],
 ];
 

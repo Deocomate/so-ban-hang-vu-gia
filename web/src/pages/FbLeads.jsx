@@ -1,6 +1,6 @@
 // Messenger của sổ: hộp thư khách nhắn vào Page (danh sách · hội thoại · hồ sơ khách), phân tích tin nhắn,
 // và kịch bản trả lời tự động theo từng quảng cáo nhắn tin (lời chào, ảnh + thông tin hàng từ Hàng hóa, câu hỏi gợi ý).
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useRpcData, useAction } from '../lib/store.jsx';
 import { money, dmy, dmyhm, norm, uid } from '../lib/format.js';
 import { resizeImage } from '../lib/image.js';
@@ -52,19 +52,21 @@ export function FbLeadsPage(nav) {
   const [tab, setTab] = usePageTab(nav, 'hop-thu', ['hop-thu', 'phan-tich', 'kich-ban']);
   return (
     <>
-      <div className="page-head"><div className="grow"><h1 className="page-title">Messenger</h1>
-        <div className="page-sub">Khách nhắn vào Page Facebook: ai đang chờ trả lời, đến từ quảng cáo nào, đã chốt được bao nhiêu. Trả lời khách vẫn làm trong hộp thư Meta.</div></div></div>
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hop-thu', label: 'Hộp thư' }, { value: 'phan-tich', label: 'Phân tích' }, { value: 'kich-ban', label: 'Kịch bản quảng cáo' }]} />
+      <div className="page-head mx-head"><h1 className="page-title">Messenger</h1>
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hop-thu', label: 'Hộp thư' }, { value: 'phan-tich', label: 'Phân tích' }, { value: 'kich-ban', label: 'Trả lời tự động' }]} /></div>
       {tab === 'hop-thu' ? <Inbox go={nav.go} /> : tab === 'phan-tich' ? <Analytics /> : <Scripts />}
     </>
   );
 }
 
 // ---------- Đồng bộ tin cũ ----------
-function SyncBar({ sync, onStarted }) {
+function SyncBar({ sync, onStarted, mini }) {
   const { can } = useApp();
   const { run, busy } = useAction();
   if (!sync?.ready) return null;
+  if (mini) return can('messenger') ? <button type="button" className="icon-btn mx-sync-mini" disabled={busy} aria-label="Đồng bộ lại tin cũ"
+    title={`Đã đồng bộ ${sync.count} hội thoại · ${agoText(sync.at)}. Bấm để đồng bộ lại`} onClick={async () => { if (await run('fb_sync_start', {}, 'Đã bắt đầu đồng bộ tin cũ')) onStarted?.(); }}>
+    {busy ? <span className="mx-spin" aria-hidden="true" /> : <Icon name="refresh" size={16} />}</button> : null;
   const running = sync.status === 'cho' || sync.status === 'dang_chay';
   const text = sync.status === 'dang_chay' ? `Đang đồng bộ tin cũ… đã kéo ${sync.count} hội thoại`
     : sync.status === 'cho' ? (sync.next_at ? `Tạm dừng, tự chạy tiếp lúc ${hm(sync.next_at)} · đã kéo ${sync.count} hội thoại` : 'Đang chờ đồng bộ…')
@@ -81,7 +83,17 @@ function SyncBar({ sync, onStarted }) {
 }
 
 // ---------- Hộp thư ----------
-const QUIET = [['1', 'Khách im từ 1 ngày'], ['3', 'Khách im từ 3 ngày'], ['7', 'Khách im từ 7 ngày'], ['14', 'Khách im từ 14 ngày']];
+const QUIET = [['1', 'Im từ 1 ngày'], ['3', 'Im từ 3 ngày'], ['7', 'Im từ 7 ngày'], ['14', 'Im từ 14 ngày']];
+// Khung hộp thư cao vừa tới đáy màn hình: danh sách, hội thoại, hồ sơ khách tự cuộn bên trong, trang không phải cuộn
+function useFill(ref, min = 400) {
+  const [h, setH] = useState(null);
+  useLayoutEffect(() => {
+    const go = () => { const el = ref.current; if (el && window.innerWidth >= 900) setH(Math.max(min, Math.floor(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 14))); else setH(null); };
+    go(); window.addEventListener('resize', go);
+    return () => window.removeEventListener('resize', go);
+  }, [ref, min]);
+  return h ? { height: h } : undefined;
+}
 const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ['cham_soc', 'Cần chăm sóc lại'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
 
 function Inbox({ go }) {
@@ -95,23 +107,25 @@ function Inbox({ go }) {
   const syncing = d?.sync?.status === 'cho' || d?.sync?.status === 'dang_chay';
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), syncing ? 4000 : 30000); return () => clearInterval(id); }, [syncing]);
   useEffect(() => { if (!sel && d?.rows?.length && isWide()) setSel(d.rows[0].id); }, [d, sel]);
+  const box = useRef(null); const fit = useFill(box);
+  const synced = d?.sync?.status === 'xong';
   const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : k === 'cham_soc' ? d.care : d.counts[k]);
   const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.ad_name || a.ad_title || a.script_name || a.ad_id} (${a.n})` })),
     { value: 'none', label: 'Nhắn trực tiếp (không qua quảng cáo)' }], [d?.ads]);
   return (
     <div className="stack">
       {d && !d.page_id && <Note tone="warn">Chưa nối Page Facebook với sổ.{can('owner') ? <> Vào <b>Thiết lập → Messenger</b> để nối.</> : ' Báo quản lý sổ nối Page ở Thiết lập → Messenger.'}</Note>}
-      <SyncBar sync={d?.sync} onStarted={() => setTick((x) => x + 1)} />
+      {!synced && <SyncBar sync={d?.sync} onStarted={() => setTick((x) => x + 1)} />}
       <ErrorBox error={r.error} />
-      <div className={`mx${sel ? ' has-sel' : ''}${side ? ' show-side' : ''}`}>
+      <div ref={box} style={fit} className={`mx${sel ? ' has-sel' : ''}${side ? ' show-side' : ''}`}>
         <aside className="mx-list" aria-label="Danh sách hội thoại">
           <div className="mx-list-head">
-            <Search value={q} onChange={setQ} placeholder="Tìm tên, SĐT, nội dung, ghi chú" />
-            <div className="mx-filters" role="tablist">{FILTERS.map(([k, l]) => (
-              <button key={k} role="tab" aria-selected={filter === k} className={`chip${filter === k ? ' on' : ''}${(k === 'cho_tra_loi' || k === 'cham_soc') && count(k) ? ' hot' : ''}`} onClick={() => setFilter(k)}>
-                {l}{count(k) != null && <span className="mx-n">{count(k)}</span>}</button>))}</div>
-            {filter === 'cham_soc' && <Select value={quiet} onChange={setQuiet} options={QUIET.map(([v, lb]) => ({ value: v, label: lb }))} />}
-            {(d?.ads?.length > 0) && <Select value={ad} onChange={setAd} options={adOpts} />}
+            <div className="mx-search"><Search value={q} onChange={setQ} placeholder="Tìm tên, SĐT, nội dung, ghi chú" />{synced && <SyncBar mini sync={d.sync} onStarted={() => setTick((x) => x + 1)} />}</div>
+            <div className="mx-fsel">
+              <Select value={filter} onChange={setFilter} options={FILTERS.map(([k, l]) => ({ value: k, label: count(k) != null ? `${l} (${count(k)})` : l }))} />
+              {filter === 'cham_soc' ? <Select value={quiet} onChange={setQuiet} options={QUIET.map(([v, lb]) => ({ value: v, label: lb }))} />
+                : (d?.ads?.length > 0) && <Select value={ad} onChange={setAd} options={adOpts} />}
+            </div>
           </div>
           <div className="mx-items">
             {!d && !r.error && <div className="mx-empty muted">Đang tải…</div>}
@@ -264,30 +278,22 @@ function LeadSide({ l, go, onDeleted }) {
   return (
     <aside className="mx-side" aria-label="Thông tin khách">
       <div className="mx-side-sec">
-        <div className="mx-side-title">Trạng thái</div>
-        <div className="mx-status">{Object.entries(STATUS).map(([k, [lb, tone]]) => (
-          <button key={k} className={`mx-st-btn ${tone}${l.status === k ? ' on' : ''}`} disabled={!edit || busy} aria-pressed={l.status === k}
-            onClick={() => l.status !== k && run('fb_lead_update', { id, status: k }, `Đã chuyển sang “${lb}”`)}>{lb}</button>))}</div>
-      </div>
-      <div className="mx-side-sec stack-s">
-        <Field label="Tên khách"><Input value={f.name} onChange={set('name')} disabled={!edit} /></Field>
-        <Field label="Số điện thoại" hint="Tự điền khi khách gõ SĐT trong tin"><Input value={f.phone} onChange={set('phone')} disabled={!edit} inputMode="tel" /></Field>
-        <Field label="Ghi chú"><TextArea value={f.note} onChange={set('note')} rows={3} disabled={!edit} placeholder="Ví dụ: ban thờ 2m16, hỏi cặp lộc bình lam vàng" /></Field>
-        {edit && <Btn kind="primary" small busy={busy} disabled={!dirty} onClick={() => run('fb_lead_update', { id, ...f }, 'Đã lưu')}>Lưu thông tin</Btn>}
-      </div>
-      <div className="mx-side-sec">
-        <div className="mx-side-title">Khách hàng trong sổ</div>
-        {l.customer_id
-          ? <div className="small"><b>{l.customer_code}</b> · {l.customer_name} <Btn small onClick={() => go?.('khach-hang')}>Mở</Btn></div>
-          : <div className="stack-s">
-            {l.matches.map((c) => <Btn key={c.id} small disabled={!edit} busy={busy} onClick={() => run('fb_lead_to_customer', { id, customer_id: c.id }, `Đã gắn với ${c.code}`)}>Gắn với {c.code} · {c.name}</Btn>)}
-            {edit && can('sua_khach_hang') ? <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng</Btn>
-              : !l.matches.length && <span className="small muted">Chưa gắn</span>}
-          </div>}
+        <Select value={l.status} disabled={!edit || busy} aria-label="Trạng thái khách" options={Object.entries(STATUS).map(([k, [lb]]) => ({ value: k, label: lb }))}
+          onChange={(k) => k !== l.status && run('fb_lead_update', { id, status: k }, `Đã chuyển sang “${STATUS[k][0]}”`)} />
+        <div className="mx-side-2">
+          <Input value={f.name} onChange={set('name')} disabled={!edit} placeholder="Tên khách" aria-label="Tên khách" />
+          <Input value={f.phone} onChange={set('phone')} disabled={!edit} inputMode="tel" placeholder="Số điện thoại" aria-label="Số điện thoại" title="Tự điền khi khách gõ SĐT trong tin" />
+        </div>
+        <TextArea value={f.note} onChange={set('note')} rows={2} disabled={!edit} placeholder="Ghi chú, ví dụ: ban thờ 2m16, hỏi cặp lộc bình lam vàng" aria-label="Ghi chú" />
+        {edit && dirty && <Btn kind="primary" small busy={busy} onClick={() => run('fb_lead_update', { id, ...f }, 'Đã lưu')}>Lưu thông tin</Btn>}
+        <div className="small">{l.customer_id
+          ? <><span className="muted">Khách hàng: </span><b>{l.customer_code}</b> · {l.customer_name} <button type="button" className="kb-crumb-a" onClick={() => go?.('khach-hang')}>Mở</button></>
+          : <span className="mx-side-acts"><span className="muted">Chưa gắn khách hàng trong sổ</span>
+            {l.matches.map((c) => <Btn key={c.id} small disabled={!edit} busy={busy} onClick={() => run('fb_lead_to_customer', { id, customer_id: c.id }, `Đã gắn với ${c.code}`)}>Gắn {c.code} · {c.name}</Btn>)}
+            {edit && can('sua_khach_hang') && <Btn small icon="plus" busy={busy} onClick={() => run('fb_lead_to_customer', { id }, (x) => `Đã tạo khách hàng ${x.customer_code}`)}>Tạo khách hàng</Btn>}</span>}</div>
       </div>
       <div className="mx-side-sec">
-        <div className="mx-side-title">Nguồn</div>
-        {l.ad_id ? <AdCard ad={l.ad || { ad_id: l.ad_id, title: l.ad_title }} /> : <div className="small">Nhắn trực tiếp vào Page</div>}
+        {l.ad_id ? <AdCard ad={l.ad || { ad_id: l.ad_id, title: l.ad_title }} /> : <div className="small"><span className="muted">Nguồn: </span>nhắn trực tiếp vào Page</div>}
         {l.script_name && <div className="small">Kịch bản: <b>{l.script_name}</b>{l.script_sent_at ? ` · đã gửi ${dmyhm(l.script_sent_at)}` : ''}</div>}
         {l.choices?.length > 0 && <div className="small"><span className="muted">Khách đã chọn: </span>{l.choices.map((c) => c.q).join(' › ')}</div>}
         {l.ad_id && l.script_name && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
@@ -297,8 +303,8 @@ function LeadSide({ l, go, onDeleted }) {
           <dt>Page trả lời cuối</dt><dd>{l.last_out_at ? dmyhm(l.last_out_at) : 'Chưa'}</dd>
         </dl>
       </div>
-      {can('owner') && <div className="mx-side-sec">
-        <Btn small icon="trash" busy={busy} onClick={async () => {
+      {can('owner') && <div className="mx-side-sec mx-side-end">
+        <Btn small kind="ghost" icon="trash" busy={busy} onClick={async () => {
           if (window.confirm(`Xóa vĩnh viễn ${leadName(l)} và toàn bộ tin nhắn đã lưu? Dùng khi khách yêu cầu xóa dữ liệu. Không khôi phục được; khách hàng trong sổ (nếu đã tạo) vẫn giữ.`)
             && await run('fb_lead_delete', { id }, 'Đã xóa dữ liệu khách Messenger')) onDeleted();
         }}>Xóa dữ liệu khách</Btn></div>}
@@ -477,8 +483,12 @@ function AdCard({ ad, full }) {
 }
 
 // Trạng thái kéo quảng cáo từ Facebook
-function AdsBar({ s, canSync, owner, onRun }) {
+function AdsBar({ s, canSync, owner, onRun, mini }) {
   const { run, busy } = useAction();
+  if (mini) return (
+    <span className="mx-ads-mini small muted">Đã kéo {s.count} quảng cáo · {agoText(s.at)}
+      {canSync && <button type="button" className="icon-btn" disabled={busy} aria-label="Cập nhật quảng cáo từ Facebook" title="Cập nhật quảng cáo từ Facebook"
+        onClick={async () => { if (await run('fb_ads_sync', {}, 'Đang kéo quảng cáo từ Facebook')) onRun(); }}>{busy ? <span className="mx-spin" aria-hidden="true" /> : <Icon name="refresh" size={15} />}</button>}</span>);
   if (!s.ready) return (
     <Note>Đang hiện các quảng cáo khách đã bấm nhắn tin. Để thấy <b>mọi quảng cáo</b> của Page kèm tên, chiến dịch, nội dung, ảnh, chi tiêu và lượt nhắn, cần <b>mã đọc quảng cáo</b> của người quản lý tài khoản quảng cáo:
       {owner ? <> dán ở <b>Thiết lập → Messenger → Kéo quảng cáo từ Facebook</b>.</> : ' báo quản lý sổ dán ở Thiết lập → Messenger.'}</Note>);
@@ -499,6 +509,17 @@ function AdsBar({ s, canSync, owner, onRun }) {
 const AD_FILTERS = [['', 'Tất cả'], ['chay', 'Đang chạy'], ['khach', 'Có khách nhắn'], ['kb', 'Có kịch bản'], ['chua', 'Chưa có kịch bản']];
 const adPass = (a, f) => (f === 'chay' ? a.status === 'ACTIVE' : f === 'khach' ? a.leads > 0 : f === 'kb' ? !!a.script : f === 'chua' ? !a.script : true);
 const STALE_MS = 3 * 3600e3;   // mở tab mà quảng cáo kéo đã quá 3 giờ: tự kéo lại
+
+// Thẻ trả lời tự động không theo quảng cáo (kịch bản chung, tin ngoài giờ)
+function AutoCard({ icon, title, sub, sc, can, onOpen }) {
+  return (
+    <button type="button" className="kb-auto" onClick={can ? onOpen : undefined} disabled={!can && !sc}>
+      <span className="kb-auto-ico"><Icon name={icon} size={18} /></span>
+      <span className="kb-auto-main"><b>{title}</b><span className="small muted">{sub}</span></span>
+      <span className={`mx-ad-script${sc ? (sc.active ? ' on' : ' off') : ''}`}>{sc ? (sc.active ? 'Đang bật' : 'Đang tắt') : can ? 'Chưa soạn' : 'Chưa có'}</span>
+    </button>
+  );
+}
 
 function Scripts() {
   const { rpc, can } = useApp();
@@ -531,23 +552,23 @@ function Scripts() {
       <ErrorBox error={r.error} />
       {d && d.mode !== 'bat' && <Note tone="warn">Page đang ở chế độ <b>{MODE[d.mode]}</b>: kịch bản chưa tự gửi cho khách bấm quảng cáo. Bật ở <b>Thiết lập → Messenger</b>.
         {d.mode === 'thu' && <> Để thử, nhắn vào Page “<b>#thu</b> &lt;mã quảng cáo&gt;”.</>}</Note>}
-      {s && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
-      <div className="small muted">Bấm vào một quảng cáo để xem chi tiết và soạn kịch bản. Khi khách bấm “Gửi tin nhắn” trên quảng cáo có kịch bản đang bật, sổ gửi bước đầu của kịch bản: các tin bạn soạn (chữ, ảnh), mỗi tin cách nhau vài giây kèm “đang soạn tin…” như người thật, rồi các nút cho khách chọn; khách bấm nút nào sổ gửi tiếp bước của nút đó, có thể xin SĐT để gửi báo giá. Mỗi khách nhận kịch bản của một quảng cáo tối đa mỗi ngày một lần.</div>
+      {s && !(s.ready && s.status === 'xong') && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
+      {d && <div className="kb-autos">
+        <AutoCard icon="chat" title="Khách nhắn thẳng vào Page" sub="Lần đầu, không qua quảng cáo" sc={d.page_script} can={d.can_edit}
+          onOpen={() => setForm(d.scripts.find((x) => x.id === d.page_script?.id) || { ad_id: 'page' })} />
+        <AutoCard icon="clock" title="Tin nhắn ngoài giờ" sub={d.away_script ? `Ngoài ${d.away_script.hours.replace('-', '–')}` : 'Khách nhắn ngoài giờ làm việc'} sc={d.away_script} can={d.can_edit}
+          onOpen={() => setForm(d.scripts.find((x) => x.id === d.away_script?.id) || { ad_id: 'away' })} />
+      </div>}
+      <div className="kb-ads-head"><b>Kịch bản theo quảng cáo</b><span className="small muted">khách bấm “Gửi tin nhắn” trên quảng cáo · mỗi khách tối đa mỗi ngày một lần</span></div>
       <div className="row gap wrap">
         <div style={{ flex: '1 1 260px', maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tìm tên quảng cáo, chiến dịch, nội dung, ID" /></div>
         <div className="mx-filters">{AD_FILTERS.map(([k, l]) => (
           <button key={k} className={`chip${flt === k ? ' on' : ''}`} onClick={() => setFlt(k)}>{l}<span className="mx-n">{ads.filter((a) => adPass(a, k)).length}</span></button>))}</div>
         <span className="grow" />
+        {s?.ready && s.status === 'xong' && <AdsBar mini s={s} canSync={d.can_sync} onRun={() => setTick((x) => x + 1)} />}
         {d?.can_edit && <Btn kind="primary" icon="plus" onClick={() => setForm({})}>Thêm kịch bản</Btn>}
       </div>
       {!d && !r.error && <div className="muted">Đang tải…</div>}
-      {d && <button className="mx-ad-card kb-general" onClick={() => (d.can_edit ? setForm(d.scripts.find((x) => x.id === d.page_script?.id) || { ad_id: 'page' }) : null)} disabled={!d.can_edit && !d.page_script}>
-        <span className="kb-general-ico"><Icon name="chat" size={26} /></span>
-        <span className="mx-ad-main"><b className="mx-ad-name">Kịch bản chung: khách nhắn thẳng vào Page</b>
-          <span className="small muted">Gửi cho khách nhắn vào Page lần đầu mà không qua quảng cáo: hỏi khách cần gì, rẽ nhánh theo lựa chọn, xin SĐT để gửi báo giá.</span>
-          <span className={`mx-ad-script${d.page_script ? (d.page_script.active ? ' on' : ' off') : ''}`}>
-            {d.page_script ? `Kịch bản: ${d.page_script.name}${d.page_script.active ? '' : ' (đang tắt)'}` : d.can_edit ? 'Chưa có kịch bản · bấm để soạn' : 'Chưa có kịch bản'}</span></span>
-      </button>}
       {d && shown.length === 0 && <div className="mx-empty"><Icon name="chat" size={28} /><div>{ads.length ? 'Không có quảng cáo khớp bộ lọc' : 'Chưa có quảng cáo nào'}</div></div>}
       <div className="mx-ads">{shown.map((a) => (
         <button key={a.ad_id} className="mx-ad-card" onClick={() => open(a)}>
@@ -857,13 +878,22 @@ function Phone({ nodes, natural, onAt }) {
   );
 }
 
+// Mẫu tin ngoài giờ: báo đã ngoài giờ, xin SĐT để gọi lại, cảm ơn
+function awayFlow() {
+  const thanks = newNode('Cảm ơn khách', 'Dạ em cảm ơn anh/chị ạ. Sáng mai nhân viên bên em sẽ gọi lại tư vấn cho anh/chị sớm nhất nhé!');
+  return [{ ...newNode('Báo ngoài giờ'), id: 'start', ask: 'phone', after: thanks.id,
+    steps: [say('Dạ Gốm Vũ Gia cảm ơn anh/chị đã nhắn tin ạ. Hiện bên em đã ngoài giờ làm việc, nhân viên sẽ trả lời anh/chị sớm nhất có thể. Anh/chị để lại số điện thoại để bên em gọi lại tư vấn nhé!', 0)] }, thanks];
+}
+
 function ScriptForm({ script, ads = [], onClose }) {
   const { rpc } = useApp();
   const { run, busy } = useAction();
   const adItems = useMemo(() => ads.map((a) => ({ ...a, id: a.ad_id, code: a.ad_id })), [ads]);
-  const general = script.ad_id === 'page';
-  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || (general ? 'Kịch bản chung' : ''), active: s.active !== false, natural: s.natural !== false,
-    nodes: s.nodes ? s.nodes.map((n) => ({ ...n, steps: withKeys(n.steps), buttons: (n.buttons || []).map((b) => btn(b.q, b.to)) }))
+  const away = script.ad_id === 'away';
+  const general = script.ad_id === 'page' || away;
+  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || (away ? 'Tin nhắn ngoài giờ' : general ? 'Kịch bản chung' : ''), active: s.active !== false, natural: s.natural !== false,
+    hours: s.hours || '08:00-21:00',
+    nodes: s.nodes ? s.nodes.map((n) => ({ ...n, steps: withKeys(n.steps), buttons: (n.buttons || []).map((b) => btn(b.q, b.to)) })) : away ? awayFlow()
       : [{ ...newNode('Bắt đầu'), id: 'start', steps: [say('Dạ Gốm Vũ Gia xin chào anh/chị ạ. Anh/chị đang quan tâm dòng sản phẩm nào để em tư vấn ạ?', 0)] }] });
   const [f, setF] = useState(() => (script.id ? null : init(script)));
   const [err, setErr] = useState(null);
@@ -917,37 +947,41 @@ function ScriptForm({ script, ads = [], onClose }) {
     if (bad) { setTried(true); setSel(bad.id); return; }
     const nodes = f.nodes.map((n) => ({ id: n.id, title: n.title, ask: n.ask, after: n.after, steps: stepsOut(n.steps),
       buttons: n.buttons.filter((b) => b.q.trim() || b.to).map((b) => ({ q: b.q.trim(), to: b.to })) }));
-    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes }, 'Đã lưu kịch bản')) onClose();
+    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes, ...(away ? { hours: f.hours } : {}) }, 'Đã lưu kịch bản')) onClose();
   };
   const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách sẽ không còn nhận tin tự động theo kịch bản này.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
   const ad = f && ads.find((a) => a.ad_id === f.ad_id.trim());
   const pickAd = (id) => setF((x) => ({ ...x, ad_id: id, name: x.name || adName(ads.find((a) => a.ad_id === id) || { ad_id: id }).slice(0, 100) }));
   return (
-    <Modal title={general ? 'Kịch bản chung: khách nhắn thẳng vào Page' : script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" className="kb-modal" onClose={onClose}
+    <Modal title={away ? 'Tin nhắn ngoài giờ làm việc' : general ? 'Kịch bản chung: khách nhắn thẳng vào Page' : script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" className="kb-modal" onClose={onClose}
       footer={f && <><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" />
         <Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
       <ErrorBox error={err} />
       {!f && !err && <div className="muted">Đang mở kịch bản…</div>}
       {f && <div className="stack">
-        <section className="kb-sec">
-          <h4><span className="kb-sec-n">1</span>{general ? 'Khi nào gửi' : 'Quảng cáo'}</h4>
-          {general ? <div className="small">Gửi bước đầu cho khách <b>nhắn vào Page lần đầu</b> mà không qua quảng cáo (khách bấm quảng cáo thì nhận kịch bản của quảng cáo đó).</div> : <>
+        <div className="kb-top">
+          {away ? <div className="small muted">Gửi khi khách nhắn <b>ngoài giờ làm việc</b> mà không kịch bản nào khác trả lời; mỗi khách tối đa 12 giờ một lần. Thử bằng “#thu ngoai gio”.</div>
+            : general ? <div className="small muted">Gửi cho khách <b>nhắn vào Page lần đầu</b> mà không qua quảng cáo (khách bấm quảng cáo thì nhận kịch bản của quảng cáo đó). Thử bằng “#thu chung”.</div> : <>
             {ads.length > 0 && <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
               getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} />}
             {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span><b className="mx-ell">{adName(ad)}</b>
               {ad.campaign_name && <span className="small muted mx-ell">{ad.campaign_name}</span>}<AdLinks ad={ad} /></span></div>}
           </>}
-          <div className="grid-2">
+          <div className="kb-top-row">
             <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Tư vấn ban thờ men lam" /></Field>
+            {away && <Field label="Giờ làm việc (ngoài giờ này thì gửi)"><span className="kb-hours">
+              <input type="time" className="inp" value={f.hours.slice(0, 5)} onChange={(e) => set('hours')(`${e.target.value}-${f.hours.slice(6)}`)} aria-label="Bắt đầu làm việc" />
+              <span className="muted">đến</span>
+              <input type="time" className="inp" value={f.hours.slice(6)} onChange={(e) => set('hours')(`${f.hours.slice(0, 5)}-${e.target.value}`)} aria-label="Hết giờ làm việc" /></span></Field>}
             {!general && <Field label="Mã quảng cáo (Ad ID)" required hint={ads.length ? 'Tự điền khi chọn quảng cáo ở trên' : 'Chép từ Trình quản lý quảng cáo → cột ID quảng cáo'}>
               <Input value={f.ad_id} onChange={set('ad_id')} inputMode="numeric" /></Field>}
+            <Check checked={f.natural} onChange={set('natural')}><span title="Hiện “đang soạn tin…” khi chờ, thời gian chờ lệch ngẫu nhiên một chút">Gửi tự nhiên như người thật</span></Check>
           </div>
-          <Check checked={f.natural} onChange={set('natural')}>Gửi tự nhiên như người thật: hiện “đang soạn tin…” khi chờ, thời gian chờ lệch ngẫu nhiên một chút</Check>
-        </section>
-        <section className="kb-sec">
-          <h4><span className="kb-sec-n">2</span>Các bước hội thoại<span className="grow" /><span className="small muted">{f.nodes.length}/{MAX_NODES} bước</span></h4>
-          <div className="small muted">Mỗi bước gửi vài tin rồi hiện các lựa chọn cho khách bấm; thêm lựa chọn là sổ tự tạo bước tiếp theo, bấm <b>Soạn</b> để viết tin cho bước đó, <b>Quay lại</b> để về bước trước. Ví dụ: Bắt đầu (hỏi dòng men) → Men lam → Hỏi kích thước ban thờ → Xin SĐT → Cảm ơn.</div>
-          {f.nodes.length === 1 && !f.nodes[0].buttons.length && <div className="kb-sample">
+        </div>
+        <div className="kb-flow-wrap">
+          <div className="kb-flow-head"><b>Các bước hội thoại</b><span className="small muted grow">Thêm lựa chọn là sổ tự tạo bước tiếp theo · <b>Soạn</b> để viết tin cho bước đó · <b>Quay lại</b> để về bước trước</span>
+            <span className="small muted">{f.nodes.length}/{MAX_NODES} bước</span></div>
+          {!away && f.nodes.length === 1 && !f.nodes[0].buttons.length && <div className="kb-sample">
             <span className="grow small">Chưa biết bắt đầu thế nào? Dùng mẫu có sẵn: hỏi dòng men (Men lam, Men lam vẽ vàng, Men hoàng thổ) → hỏi cỡ ban thờ → xin SĐT gửi báo giá → cảm ơn. Sửa lại chữ và thêm ảnh cho từng bước.</span>
             <Btn small kind="primary" onClick={() => setF((x) => ({ ...x, nodes: sampleFlow(x.nodes[0].id) }))}>Dùng mẫu tư vấn ban thờ</Btn></div>}
           {todo.length > 0 && <div className={`kb-todo${tried && todo.some((t) => t.bad) ? ' bad' : ''}`}>
@@ -963,7 +997,7 @@ function ScriptForm({ script, ads = [], onClose }) {
             </div>
             <div className="kb-side"><div className="field-label">Khách sẽ nhận</div><Phone nodes={f.nodes} natural={f.natural} onAt={setSel} /></div>
           </div>
-        </section>
+        </div>
       </div>}
     </Modal>
   );

@@ -21,6 +21,23 @@ const SCRIPT_REPEAT_MS = 24 * 3600e3;   // cùng một quảng cáo: gửi lại
 const MAX_REPLIES = 10; const QR_TITLE = 20; const TEXT_MAX = 2000;
 const MAX_STEPS = 20; const MAX_REPLY_STEPS = 10; const MAX_NODES = 40; const NODE_ID = /^[A-Za-z0-9_-]{1,24}$/;
 export const PAGE_SCRIPT = 'page';   // kịch bản chung: khách nhắn thẳng vào Page lần đầu (không qua quảng cáo)
+export const AWAY_SCRIPT = 'away';   // tin ngoài giờ: khách nhắn ngoài giờ làm việc mà không có kịch bản nào khác trả lời
+const AWAY_REPEAT_MS = 12 * 3600e3;   // mỗi khách nhận tin ngoài giờ tối đa 12 giờ một lần
+const HOURS = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
+const DEFAULT_HOURS = '08:00-21:00';
+// Giờ làm việc "08:00-21:00" theo giờ Việt Nam; giờ bắt đầu sau giờ kết thúc = làm qua đêm
+export function inHours(hours, at = Date.now()) {
+  const [a, b] = (HOURS.test(hours || '') ? hours : DEFAULT_HOURS).split('-').map((x) => { const [h, m] = x.split(':'); return h * 60 + Number(m); });
+  const d = new Date(at + 7 * 3600e3); const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return a === b || (a < b ? m >= a && m < b : m >= a || m < b);
+}
+// Khách nhắn ngoài giờ: gửi kịch bản ngoài giờ (đang bật), mỗi khách tối đa 12 giờ một lần
+function queueAway(page, lead, eventId, at) {
+  const sc = one(`select id, active, hours from fb_ad_scripts where book_id = ? and ad_id = ?`, page.book_id, AWAY_SCRIPT);
+  if (!sc?.active || inHours(sc.hours, at)) return false;
+  if (one(`select 1 from fb_outbox where lead_id = ? and kind = 'script' and ref = ? and created_at > ?`, lead.id, sc.id, new Date(Date.now() - AWAY_REPEAT_MS).toISOString())) return false;
+  return queueScript(page, lead, AWAY_SCRIPT, eventId, true);
+}
 const WAIT_PHONE_MS = 24 * 3600e3; const MAX_IMAGES = 10; const MAX_DELAY = 60; const IMG_MAX = 8_000_000;   // ký tự base64 (~6 MB)
 
 const newVerifyToken = () => crypto.randomBytes(24).toString('base64url');
@@ -253,7 +270,8 @@ function keywordCmd(page, text) {
   const t = text.trim(); const kw = page.test_keyword;
   if (!t.toLowerCase().startsWith(kw.toLowerCase())) return null;
   const rest = t.slice(kw.length).trim();
-  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : rest.toLowerCase() === 'chung' ? { ad_id: PAGE_SCRIPT } : { test: true };
+  const word = fold(rest);
+  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : word === 'chung' ? { ad_id: PAGE_SCRIPT } : word === 'ngoai gio' ? { ad_id: AWAY_SCRIPT } : { test: true };
 }
 
 // Ghi nhật ký, cập nhật khách, xếp các tin cần gửi. Chữ ký sai → 403, không ghi gì.
@@ -292,7 +310,8 @@ export function messengerIngest({ raw, signature }) {
           || (kw?.test && queue(page, lead, 'test', null, ev))
           || (kw?.ad_id && queueScript(page, lead, kw.ad_id, ev, true))
           || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev))
-          || (page.mode === 'bat' && !ref?.ad_id && lead.fresh && queueScript(page, lead, PAGE_SCRIPT, ev)));
+          || (page.mode === 'bat' && !ref?.ad_id && lead.fresh && queueScript(page, lead, PAGE_SCRIPT, ev))
+          || (page.mode === 'bat' && queueAway(page, lead, ev, m.timestamp || Date.now())));
       } else if (m.postback) {
         const lead = touchLead(page, psid, { text: m.postback.title, ref, incoming: true });
         const ev = logEvent({ ...base, kind: 'khac', sender_id: psid, text: m.postback.title || m.postback.payload, note: fromAd || 'Bấm nút' });
@@ -659,7 +678,7 @@ export function fb_scripts(p) {
     .map((r) => [r.ad_id, r]));
   const scriptBy = new Map(scripts.map((s) => [s.ad_id, s]));
   const ads = all(`select * from fb_ads where book_id = ?`, b).map(adOut);
-  for (const s of scripts) if (s.ad_id !== PAGE_SCRIPT && !ads.some((a) => a.ad_id === s.ad_id)) ads.push({ ad_id: s.ad_id, name: null, title: null, from_meta: false });
+  for (const s of scripts) if (s.ad_id !== PAGE_SCRIPT && s.ad_id !== AWAY_SCRIPT && !ads.some((a) => a.ad_id === s.ad_id)) ads.push({ ad_id: s.ad_id, name: null, title: null, from_meta: false });
   for (const a of ads) {
     const s = scriptBy.get(a.ad_id); const l = leadsBy.get(a.ad_id);
     Object.assign(a, { leads: l?.n || 0, last_lead_at: l?.last_at || null, script: s ? { id: s.id, name: s.name, active: s.active } : null });
@@ -667,8 +686,9 @@ export function fb_scripts(p) {
   const live = (a) => (a.status === 'ACTIVE' ? 0 : a.status && a.status !== 'ARCHIVED' && a.status !== 'DELETED' ? 1 : 2);
   ads.sort((x, y) => live(x) - live(y) || y.leads - x.leads || String(y.created_time || y.seen_at || '').localeCompare(String(x.created_time || x.seen_at || '')));
   const page = one(`select mode from messenger_pages where book_id = ?`, b);
-  const ps = scriptBy.get(PAGE_SCRIPT);
-  return { scripts, ads, page_script: ps ? { id: ps.id, name: ps.name, active: ps.active } : null, ads_sync: adsState(b), mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
+  const ps = scriptBy.get(PAGE_SCRIPT); const aw = scriptBy.get(AWAY_SCRIPT);
+  return { scripts, ads, page_script: ps ? { id: ps.id, name: ps.name, active: ps.active } : null,
+    away_script: aw ? { id: aw.id, name: aw.name, active: aw.active, hours: aw.hours || DEFAULT_HOURS } : null, ads_sync: adsState(b), mode: page?.mode || 'tat', can_edit: can(b, 'kich_ban_messenger'),
     can_sync: can(b, 'messenger') || can(b, 'kich_ban_messenger') };
 }
 
@@ -748,8 +768,10 @@ export function fb_script_save(p) {
   const ex = id ? one(`select * from fb_ad_scripts where id = ? and book_id = ?`, id, b) : null;
   if (id && !ex) fail('Không tìm thấy kịch bản');
   const adId = str(p.ad_id);
-  if (adId !== PAGE_SCRIPT && !/^\d{5,25}$/.test(adId)) fail('Mã quảng cáo (Ad ID) chỉ gồm chữ số, xem trong Trình quản lý quảng cáo');
-  if (one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ? and id is not ?`, b, adId, id)) fail(adId === PAGE_SCRIPT ? 'Đã có kịch bản chung cho khách nhắn thẳng vào Page' : 'Quảng cáo này đã có kịch bản khác');
+  if (adId !== PAGE_SCRIPT && adId !== AWAY_SCRIPT && !/^\d{5,25}$/.test(adId)) fail('Mã quảng cáo (Ad ID) chỉ gồm chữ số, xem trong Trình quản lý quảng cáo');
+  if (one(`select 1 from fb_ad_scripts where book_id = ? and ad_id = ? and id is not ?`, b, adId, id)) fail(adId === PAGE_SCRIPT ? 'Đã có kịch bản chung cho khách nhắn thẳng vào Page' : adId === AWAY_SCRIPT ? 'Đã có tin nhắn ngoài giờ' : 'Quảng cáo này đã có kịch bản khác');
+  const hours = adId === AWAY_SCRIPT ? str(p.hours) || DEFAULT_HOURS : null;
+  if (hours && (!HOURS.test(hours) || hours.slice(0, 5) === hours.slice(6))) fail('Giờ làm việc cần dạng 08:00-21:00, giờ bắt đầu khác giờ kết thúc');
   const name = str(p.name);
   if (!name || name.length > 100) fail('Tên kịch bản cần 1–100 ký tự');
   const sid = id || uuid();
@@ -757,7 +779,7 @@ export function fb_script_save(p) {
   const nodes = cleanNodes(b, sid, p, used);
   const now = nowIso();
   const first = nodes[0].steps.find((s) => s.type === 'text');
-  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, natural: p.natural === false ? 0 : 1, flow: JSON.stringify({ nodes }), steps: null, replies: '[]',
+  const row = { ad_id: adId, name, active: p.active === false ? 0 : 1, natural: p.natural === false ? 0 : 1, hours, flow: JSON.stringify({ nodes }), steps: null, replies: '[]',
     greeting: first?.text || '', products: '[]', closing: null, updated_at: now };
   if (ex) update('fb_ad_scripts', { id }, row);
   else insert('fb_ad_scripts', { id: sid, book_id: b, ...row, created_at: now });
