@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import { config } from './config.js';
 import { ctx, AppError } from './lib/context.js';
 import { callRpc } from './domain/rpc.js';
+import { mediaFile } from './domain/altar.js';
 import * as auth from './lib/auth.js';
 import { flushMailSoon } from './lib/mail.js';
 import { PERM_GROUPS } from './lib/labels.js';
@@ -23,7 +24,7 @@ const MAX_BODY = 25 * 1024 * 1024;   // tệp 15 MB gửi dạng base64 (~20 MB)
 const READ_ONLY = new Set(['q', 'my_books', 'rpt_overview', 'rpt_drill', 'rpt_monthly', 'rpt_products', 'rpt_groups', 'rpt_stock', 'rpt_expenses',
   'my_notifications', 'get_doc_info', 'carrier_webhook_log', 'export_book',
   'customer_files', 'get_customer_file', 'vat_invoice_todo', 'detach_preview', 'data_archives', 'data_archive_get',
-  'altar_load', 'altar_image', 'altar_export', 'altar_quotes', 'altar_wholesale_pdf', 'messenger_settings', 'fb_leads', 'fb_lead', 'fb_scripts', 'fb_script_get', 'fb_stats']);
+  'altar_load', 'altar_image', 'altar_export', 'altar_quotes', 'altar_wholesale_pdf', 'altar_media', 'messenger_settings', 'fb_leads', 'fb_lead', 'fb_scripts', 'fb_script_get', 'fb_stats']);
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -158,6 +159,15 @@ async function route(req, res) {
     return res.end(text);
   }
   if (method === 'POST' && p === '/api/hooks/messenger') { const [s, body] = messengerWebhook(req.headers, await readBody(req)); return send(res, s, body); }
+
+  // Ảnh sản phẩm đồ thờ: đường dẫn công khai cố định (mã ảnh không đổi nội dung nên cho trình duyệt / Meta lưu lại)
+  const media = method === 'GET' && /^\/api\/media\/([^/]+)\/([^/]+)$/.exec(p);
+  if (media) {
+    const f = mediaFile(decodeURIComponent(media[1]), decodeURIComponent(media[2]));
+    if (!f) return send(res, 404, { error: 'Không tìm thấy' });
+    res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': f.data.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(f.data);
+  }
 
   if (p.startsWith('/api/') || p === '/api') return send(res, 404, { error: 'Không tìm thấy' });
   if (method === 'GET' || method === 'HEAD') return serveStatic(req, res, p);

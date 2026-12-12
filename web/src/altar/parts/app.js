@@ -123,6 +123,7 @@ async function loadAll(keepDraft = false) {
   if (!keepDraft) { S.imgURL.forEach(u => URL.revokeObjectURL(u)); S.imgURL.clear(); S.imgMeta.clear(); }
   const kvm = Object.fromEntries(kv.map(x => [x.k, x.v]));
   S.meta = kvm.meta || { groups: [], counters: {}, priceVersion: 0, createdAt: new Date().toISOString() };
+  S.lineImg = new Map(kv.filter(x => x.k.startsWith("line:") && x.v?.image).map(x => [x.k, x.v.image]));
   prods.forEach(p => S.products.set(p.code, p));
   recs.forEach(r => S.records.set(r.id, r));
   if (!keepDraft) { S.draft = kvm.draft?.draft || newDraft(); S.draftBase = kvm.draft?.base || ""; }

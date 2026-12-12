@@ -113,6 +113,42 @@ export function altar_image(p) {
   return r ? imageOut(r) : null;
 }
 
+// ---------- Kho ảnh sản phẩm (cho giao diện và bot chăm sóc khách) ----------
+// Ảnh gắn ở hai cấp: ảnh của TỪNG MÃ (trường image trong phần hiển thị của sản phẩm) và ảnh ĐẠI DIỆN của DÒNG SẢN PHẨM (nhóm hàng theo từng dòng men,
+// lưu ở kv với khóa "line:<dòng men>|<nhóm>", giá trị {image}). Ảnh của một mã thiếu thì lấy ảnh dòng. Mỗi ảnh có đường dẫn công khai cố định
+// /api/media/<mã sổ>/<mã ảnh> (chỉ phục vụ ảnh đang gắn vào sản phẩm hoặc dòng sản phẩm), để bot đưa thẳng cho khách.
+const LINE_PREFIX = 'line:';
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+const mediaPath = (book, id) => `/api/media/${book}/${encodeURIComponent(id)}`;
+const imageRef = (book, id) => (id ? { id, url: mediaPath(book, id) } : null);
+// p: {glaze?, group?, q?} lọc theo dòng men / nhóm / từ khóa (không phân biệt hoa thường, dấu)
+export function altar_media(p) {
+  const b = p.book_id;
+  requirePerm(b, 'xem_do_tho');
+  const covers = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'kv' and k like 'line:%'`, b).map((r) => [r.k, JSON.parse(r.v).v?.image || null]));
+  const fg = plain(p.glaze); const fp = plain(p.group); const fq = plain(p.q);
+  const lines = new Map();
+  for (const x of altarProducts(b)) {
+    if (!x.active) continue;
+    const group = x.group || 'Khác'; const glaze = x.glaze || '';
+    if ((fg && plain(glaze) !== fg) || (fp && plain(group) !== fp)) continue;
+    if (fq && !plain([glaze, group, x.name, x.size, x.code].join(' ')).includes(fq)) continue;
+    const key = `${LINE_PREFIX}${glaze}|${x.group || ''}`;
+    if (!lines.has(key)) lines.set(key, { key, glaze, group, image: imageRef(b, covers.get(key)), products: [] });
+    const line = lines.get(key);
+    line.products.push({ code: x.code, name: x.name, size: x.size, unit: x.unit, price: x.price, image: imageRef(b, x.image), photo: imageRef(b, x.image || covers.get(key)) });
+  }
+  return { lines: [...lines.values()].sort((a, c) => a.glaze.localeCompare(c.glaze, 'vi') || a.group.localeCompare(c.group, 'vi')) };
+}
+// Ảnh cho đường dẫn công khai: chỉ ảnh đang gắn vào sản phẩm hoặc dòng sản phẩm (ảnh ban thờ của báo giá khách không lộ ra ngoài)
+export function mediaFile(book, id) {
+  const used = one(`select 1 from altar_docs where book_id = ? and ((store = 'products' and json_extract(v, '$.image') = ?)
+    or (store = 'kv' and k like 'line:%' and json_extract(v, '$.v.image') = ?))`, book, id, id);
+  const r = used && one(`select meta, data from altar_images where book_id = ? and id = ?`, book, id);
+  const type = r && JSON.parse(r.meta).type;
+  return type && /^image\/(jpeg|png|webp|gif)$/.test(type) ? { type, data: r.data } : null;
+}
+
 // File PDF bảng giá sỉ (server/src/assets/bang-gia-si): không để công khai, chỉ người có quyền xem giá sỉ tải được
 const WHOLESALE_PDFS = ['si-men-lam.pdf', 'si-lam-ve-vang.pdf', 'si-hoang-tho.pdf', 'si-hoang-tho-ve-vang.pdf', 'si-men-ran.pdf'];
 export function altar_wholesale_pdf(p) {

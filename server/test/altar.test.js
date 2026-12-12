@@ -1,5 +1,6 @@
 // Kiểm thử báo giá đồ thờ: bảng giá dùng chung Hàng hóa, quyền từng thao tác, bản nháp riêng, trùng mã báo giá, ảnh, sao lưu / khôi phục — chạy: node test/altar.test.js
 import { freshDb, makeApi, suite, finish } from './harness.js';
+import { mediaFile } from '../src/domain/altar.js';
 
 const { G, C, E } = suite();
 freshDb();
@@ -47,6 +48,22 @@ await tx(sale, [{ op: 'put', store: 'images', obj: { id: 'img_1', type: 'image/p
   { op: 'put', store: 'products', obj: { ...p0, image: 'img_1', updatedAt: 'x' } }]);
 C('Nhân viên bán hàng được thay ảnh sản phẩm', (await load(owner)).products.find((p) => p.code === p0.code).image, 'img_1');
 C('Đọc lại được ảnh', (await api.as(viewer).call('altar_image', { book_id: VG, id: 'img_1' })).data, 'data:image/png;base64,iVBORw0KGgo=');
+G('Kho ảnh cho bot');
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+await tx(sale, [{ op: 'put', store: 'images', obj: { id: 'img_line', type: 'image/png', w: 1, h: 1, data: PNG } }, { op: 'put', store: 'kv', obj: { k: 'line:Men lam|Bát hương rồng', v: { image: 'img_line' } } }]);
+await tx(sale, [{ op: 'put', store: 'images', obj: { id: 'img_ban_tho', type: 'image/png', w: 1, h: 1, data: PNG } }]);
+C('Ảnh dòng sản phẩm tải về cùng dữ liệu', (await load(viewer)).kv.find((x) => x.k === 'line:Men lam|Bát hương rồng')?.v, { image: 'img_line' });
+await E('Chỉ xem không gắn được ảnh dòng', () => tx(viewer, [{ op: 'put', store: 'kv', obj: { k: 'line:Men lam|X', v: { image: 'img_line' } } }]), 'Tạo / sửa mẫu ban thờ');
+const media = await api.as(viewer).call('altar_media', { book_id: VG });
+const mline = media.lines.find((l) => l.glaze === 'Men lam' && l.group === 'Bát hương rồng');
+C('Kho ảnh: dòng có ảnh đại diện và đường dẫn công khai', mline.image, { id: 'img_line', url: `/api/media/${VG}/img_line` });
+C('Kho ảnh: mã có ảnh riêng dùng ảnh riêng, mã chưa có dùng ảnh dòng',
+  mline.products.map((p) => [p.code, p.image?.id ?? null, p.photo?.id]), [['TYC027', 'img_1', 'img_1'], ['TYC029', null, 'img_line']]);
+C('Kho ảnh lọc theo từ khóa không dấu', (await api.as(viewer).call('altar_media', { book_id: VG, q: 'bat huong ronG', glaze: 'men lam' })).lines.length, 1);
+C('Đường dẫn công khai trả ảnh đang gắn vào sản phẩm / dòng', [mediaFile(VG, 'img_1')?.type, mediaFile(VG, 'img_line')?.type], ['image/png', 'image/png']);
+C('Ảnh không gắn vào sản phẩm (ảnh ban thờ) hoặc sổ khác thì không phục vụ', [mediaFile(VG, 'img_ban_tho'), mediaFile(TH, 'img_1'), mediaFile(VG, 'khong_co')], [null, null, null]);
+await tx(sale, [{ op: 'del', store: 'kv', key: 'line:Men lam|Bát hương rồng' }, { op: 'del', store: 'images', key: 'img_line' }, { op: 'del', store: 'images', key: 'img_ban_tho' }]);
+C('Bỏ ảnh dòng thì đường dẫn công khai ngừng phục vụ', mediaFile(VG, 'img_line'), null);
 await tx(owner, [{ op: 'put', store: 'products', obj: { ...p0, image: 'img_1', price: 25000000 } }]);
 C('Quản lý sổ đổi được giá', (await load(sale)).products.find((p) => p.code === p0.code).price, 25000000);
 C('Đổi giá ở bảng giá đồ thờ là đổi giá lẻ trong Hàng hóa, giữ các mức giá khác', [(await hh('TYC027')).price1, (await hh('TYC027')).price2], [25000000, 275000]);

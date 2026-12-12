@@ -67,7 +67,7 @@ export const RPC = {
   ...pick(documents, ['get_doc_info', 'save_doc_info']),
   ...pick(drivers, ['save_driver', 'save_trip', 'delete_trip', 'pay_driver']),
   ...pick(quotes, ['save_quote', 'set_quote_status']),
-  ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx', 'altar_quotes', 'altar_wholesale_pdf']),
+  ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx', 'altar_quotes', 'altar_wholesale_pdf', 'altar_media']),
   ...pick(messenger, ['messenger_settings', 'messenger_save', 'fb_leads', 'fb_lead', 'fb_lead_update', 'fb_lead_to_customer', 'fb_lead_send_script', 'fb_lead_care', 'fb_lead_delete', 'fb_sync_start', 'fb_stats', 'fb_media_load', 'fb_ads_sync',
     'fb_scripts', 'fb_script_get', 'fb_script_save', 'fb_script_delete']),
   ...pick(contracts, ['save_contract', 'set_contract_reconciled', 'upload_attachment', 'get_attachment', 'delete_attachment']),
