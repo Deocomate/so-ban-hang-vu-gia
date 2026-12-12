@@ -24,8 +24,8 @@ await api.call('admin_save_user', { id: sale, books: { [VG]: { access: 'staff', 
 api.as(owner);
 
 G('Luật nhận dạng (không tốn token)');
-C('Kích thước khách gõ', ['1m53', 'ban 1m5 a', '1,75m', 'loại 2m', '153cm', 'ban thờ 216', 'sdt 0987654321', '2 mẫu'].map(sizeCm), [153, 150, 175, 200, 153, 216, null, null]);
-C('Viết kích thước', [cmText(153), cmText(200), cmText(105)], ['1m53', '2m', '1m05']);
+C('Kích thước khách gõ', ['1m53', 'ban 1m5 a', '1,75m', 'loại 2m', '153cm', 'ban thờ 216', 'sdt 0987654321', '2 mẫu', '88x48 (cm)'].map(sizeCm), [153, 150, 175, 200, 153, 216, null, null, 88]);
+C('Viết kích thước', [cmText(153), cmText(200), cmText(105), cmText(88)], ['1m53', '2m', '1m05', '88cm']);
 C('Dòng men; chữ "làm" không bị hiểu là men lam', ['men lam vẽ vàng', 'lam vàng', 'Men rạn', 'hoàng thổ viền vàng', 'xanh lam', 'em muốn làm ban thờ', 'vâng ạ'].map(glazeOf),
   ['lam-vang', 'lam-vang', 'ran', 'hoang-tho-vang', 'lam', null, null]);
 C('RAG lấy đúng đoạn liên quan, bỏ đoạn không liên quan', retrieve(['Giao hàng toàn quốc, Đà Nẵng 3-4 ngày', 'Bảo hành men 10 năm', 'Cửa hàng mở 8h-21h'], 'giao hàng ra đà nẵng bao lâu'),
@@ -150,6 +150,14 @@ C('Sau câu trả lời vẫn kéo khách về bước xin SĐT', lastQr('503')[
 const calls = await api.sql(`select role, cost from ai_calls where book_id = ? order by id`, [VG]);
 C('Ghi chi phí từng lần gọi', calls.map((c) => [c.role, c.cost]), [['jev', 0.0002], ['jev', 0.0002], ['agent', 0.0002]]);
 
+G('Câu khó: bot im lặng, để nhân viên trả lời');
+reset();
+llmReplies.push({ route: 'agent', why: 'hỏi bảo hành' }, { reply: '', skip: true, send_templates: false, handoff: false });
+await hook(msg('503', 'Men này dùng lâu có bị bong không, bảo hành mấy năm?'));
+let ai503 = (await api.call('fb_lead', { book_id: VG, id: (await api.sql(`select id from fb_leads where psid = '503'`))[0].id })).ai;
+C('Agent bỏ qua: không nhắn gì, bot dừng với khách, ghi câu khách hỏi', [to('503').length, !!ai503.paused_until, /bảo hành/.test(ai503.handoff_note)], [0, true, true]);
+C('Agent được dặn không lộ là AI, câu khó thì bỏ qua', [/không nhắc tới AI/.test(llm[1]?.messages[0].content), /"skip"/.test(llm[1]?.messages[0].content)], [true, true]);
+
 G('Chuyển nhân viên');
 reset();
 llmReplies.push({ size_cm: null, glaze: null, phone: null, route: 'human', why: 'muốn đặt cọc' });
@@ -175,7 +183,7 @@ reset();
 await hook(msg('505', 'Cho mình hỏi bộ nào hợp với phòng thờ nhỏ ở chung cư'));
 C('Vượt ngân sách ngày: không gọi model, vẫn hỏi kích thước bằng nút', [llm.length, lastQr('505').at(-1)], [0, 'Cỡ khác']);
 s = await api.as(owner).call('ai_settings', { book_id: VG });
-C('Cài đặt hiện chi phí hôm nay (4 lần gọi)', Math.round(s.spend.day * 1e4), 8);
+C('Cài đặt hiện chi phí hôm nay (6 lần gọi)', Math.round(s.spend.day * 1e4), 12);
 
 G('Chế độ thử');
 await api.as(owner).call('ai_save', { book_id: VG, settings: { mode: 'thu', budget: { convo: 1, day: 1, week: 5, month: 15 } } });

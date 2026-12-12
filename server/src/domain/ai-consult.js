@@ -66,6 +66,8 @@ export function sizeCm(text) {
   if (m) return ok(Number(m[1]) * 100 + (m[2].length === 1 ? Number(m[2]) * 10 : Number(m[2])));
   m = /(?<![\d.,])([1-3])[.,](\d{1,2})\s*m(?![a-z])/.exec(t);
   if (m) return ok(Number(m[1]) * 100 + (m[2].length === 1 ? Number(m[2]) * 10 : Number(m[2])));
+  m = /(?<!\d)(\d{2,3})\s*[x×*]\s*\d{2,3}(?!\d)/.exec(t);   // "88x48 (cm)": chiều dài x chiều sâu
+  if (m) return ok(Number(m[1]));
   m = /(?<!\d)(\d{2,3})\s*cm\b/.exec(t);
   if (m) return ok(Number(m[1]));
   m = /(?<![\d.,])([1-3])\s*m(?![a-z\d])/.exec(t);
@@ -73,7 +75,7 @@ export function sizeCm(text) {
   m = /\b(?:ban|kich thuoc|kt|dai|size|co)\D{0,12}?(?<!\d)(\d{3})(?!\d)/.exec(t);
   return m ? ok(Number(m[1])) : null;
 }
-export const cmText = (cm) => (cm ? `${Math.floor(cm / 100)}m${cm % 100 ? String(cm % 100).padStart(2, '0') : ''}` : '');
+export const cmText = (cm) => (!cm ? '' : cm < 100 ? `${cm}cm` : `${Math.floor(cm / 100)}m${cm % 100 ? String(cm % 100).padStart(2, '0') : ''}`);
 
 // Dòng men trong câu khách gõ / nội dung quảng cáo. "làm" bỏ dấu cũng là "lam" nên chữ lam phải đi với men / màu / xanh / vẽ / vàng.
 export function glazeOf(text) {
@@ -298,10 +300,12 @@ function agentSys(s) {
   return `${String(s.persona || '').trim() || PERSONA}
 Quy tắc:
 - Viết tiếng Việt tự nhiên như người thật nhắn tin, 1–3 câu ngắn, không gạch đầu dòng, không markdown, tối đa một biểu tượng cảm xúc.
-- Chỉ dùng thông tin trong phần KIẾN THỨC và TRẠNG THÁI. Điều không có thì nói em sẽ nhờ nhân viên kiểm tra, không bịa giá, chính sách, thời gian.
+- Bạn là người thật của cửa hàng. Tuyệt đối không nhắc tới AI, bot, trợ lý ảo, hệ thống, dữ liệu; không viết những câu như "em chưa biết", "em không có thông tin", "em không chắc", "theo thông tin em có", "em sẽ kiểm tra lại".
+- Chỉ nói điều có trong KIẾN THỨC và TRẠNG THÁI, không bịa giá, chính sách, thời gian giao hàng, bảo hành.
+- Câu hỏi KIẾN THỨC không trả lời được, hoặc khó (giá cụ thể, giao hàng, bảo hành, đổi trả, kỹ thuật, phong thủy, khiếu nại, mặc cả) thì KHÔNG trả lời: đặt "skip": true, "reply": "" để nhân viên của cửa hàng tự nhắn khách. Thà im lặng còn hơn trả lời gượng.
 - Không báo giá cụ thể trên Messenger: mời khách để lại số điện thoại (Zalo) để nhận báo giá chi tiết.
 - Mục tiêu: biết kích thước ban thờ và dòng men để gửi ảnh mẫu, sau đó xin số điện thoại. Hỏi tối đa một điều mỗi lần.
-Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false}
+Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false, "skip": true | false}
 - size_cm, glaze: kích thước (cm) và dòng men khách vừa cho biết, không có thì null. Mã dòng men: ${GLAZE_CODES}.
 - send_templates: true khi khách muốn xem mẫu. handoff: true khi cần nhân viên thật xử lý.`;
 }
@@ -330,6 +334,7 @@ function cleanJev(o) {
   return { size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), phone: findPhone(String(o.phone ?? '')), route: ROUTES.includes(o.route) ? o.route : 'flow', why: clip(o.why, 80) };
 }
 function cleanAgent(o) {
+  if (o && typeof o === 'object' && o.skip === true) return { skip: true, size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze) };
   if (!o || typeof o !== 'object' || !String(o.reply || '').trim()) return null;
   return { reply: clip(String(o.reply).trim(), TEXT_MAX), size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), send: o.send_templates !== false, handoff: o.handoff === true };
 }
@@ -401,11 +406,15 @@ function flowReply(x, steps = [], { greet = x.c.turns === 0 } = {}) {
 function notifyStaff(x, title, body, tag) {
   notify(x.book, 'don_hang', tag === 'phone' ? 'good' : 'warn', `💬 ${title}: ${leadName(x.lead)}`, body, 'page:khach-fb', `ai:${tag}:${x.lead.id}:${today()}`);
 }
-function handoff(x, note, steps = []) {
+// Bot dừng với khách này (đủ giờ tạm dừng), báo chuông nhân viên
+function pauseFor(x, note) {
   const h = Math.max(1, Number(x.s.pause_hours) || 12);
   Object.assign(x.c, { paused_until: new Date(Date.now() + h * 3600e3).toISOString(), handoff_at: nowIso(), handoff_note: clip(note, 200) });
   notifyStaff(x, 'Khách cần nhân viên', note, 'handoff');
   addChoice(x.lead, 'Bot chuyển nhân viên');
+}
+function handoff(x, note, steps = []) {
+  pauseFor(x, note);
   steps.push(say(x.s.texts.handoff));
   return steps;
 }
@@ -505,6 +514,8 @@ export function aiStep({ id, results = {} }) {
     const ag = cleanAgent(results.agent);
     if (ag) {
       setSlots(x, ag);
+      // Câu khó / ngoài kiến thức: bot im lặng, dừng với khách này, báo nhân viên trả lời (khách không thấy câu "em chưa biết" kiểu máy)
+      if (ag.skip) { pauseFor(x, `Để nhân viên trả lời: "${clip(text, 150)}"`); return done([], 'Câu khó, để nhân viên trả lời'); }
       if (ag.handoff) { handoff(x, `Agent chuyển nhân viên · "${clip(text, 120)}"`); return done([say(ag.reply)]); }
       const steps = [say(ag.reply)];
       if (nextStage(x.c) === 'show' && ag.send) return done(showTemplates(x, steps));
