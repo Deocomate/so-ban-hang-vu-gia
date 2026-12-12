@@ -99,7 +99,21 @@ export async function deliverSteps(j, steps) {
     for (const s of steps) {
       if (s.profile) { name = await fetchName(j.token, j.psid, j.page_id); continue; }
       const qr = s.quick_replies?.length ? { quick_replies: s.quick_replies } : {};
-      if (s.image) {
+      if (s.images) {
+        // Nhiều ảnh trong một tin (Messenger hiện dạng lưới, tối đa 30 ảnh); Meta không nhận thì gửi lần lượt từng ảnh
+        const ids = [];
+        for (const img of s.images) {
+          let id = img.attachment_id;
+          if (!id) { id = await uploadImage(j.token, img); attachments.push({ k: img.k, attachment_id: id }); }
+          ids.push(id);
+        }
+        await typingWait(j.token, j.psid, s.delay);
+        try {
+          await send(j.token, j.psid, { attachments: ids.slice(0, 30).map((id) => ({ type: 'image', payload: { attachment_id: id } })), ...qr });
+        } catch {
+          for (const [n, id] of ids.entries()) await send(j.token, j.psid, { attachment: { type: 'image', payload: { attachment_id: id } }, ...(n === ids.length - 1 ? qr : {}) });
+        }
+      } else if (s.image) {
         let id = s.image.attachment_id;
         if (!id) { id = await uploadImage(j.token, s.image); attachments.push({ k: s.image.k, attachment_id: id }); }
         await typingWait(j.token, j.psid, s.delay);

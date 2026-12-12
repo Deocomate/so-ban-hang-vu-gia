@@ -116,7 +116,7 @@ export function AiConsultSettings() {
       <Section title="Cách bot làm việc">
         <div className="ai-grid">
           <Field label="Số mẫu gửi mỗi lần" hint="Bấm “Xem mẫu khác” để gửi tiếp"><Input type="number" min="1" max="5" value={f.max_templates} onChange={numSet('max_templates')} /></Field>
-          <Field label="Ảnh vật phẩm tối đa mỗi mẫu" hint="Ngoài ảnh toàn ban"><Input type="number" min="0" max="20" value={f.max_photos} onChange={numSet('max_photos')} /></Field>
+          <Field label="Ảnh vật phẩm tối đa mỗi mẫu" hint="Gom trong một tin dạng lưới (tối đa 30), ảnh toàn ban gửi riêng"><Input type="number" min="0" max="30" value={f.max_photos} onChange={numSet('max_photos')} /></Field>
           <Field label="Sai lệch kích thước (cm)" hint="Ban khách lệch mẫu trong khoảng này vẫn coi là vừa"><Input type="number" min="0" max="100" value={f.size_tolerance} onChange={numSet('size_tolerance')} /></Field>
           <Field label="Gom tin (giây)" hint="Chờ khách gõ xong nhiều tin liên tiếp rồi mới trả lời một lần"><Input type="number" min="0" max="20" value={f.gather_sec} onChange={numSet('gather_sec')} /></Field>
           <Field label="Nhân viên trả lời thì bot dừng (giờ)" hint="Nhân viên nhắn tay trong hộp thư Meta"><Input type="number" min="0" max="168" value={f.pause_hours} onChange={numSet('pause_hours')} /></Field>

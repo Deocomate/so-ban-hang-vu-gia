@@ -32,7 +32,7 @@ C('RAG lấy đúng đoạn liên quan, bỏ đoạn không liên quan', retriev
   ['Giao hàng toàn quốc, Đà Nẵng 3-4 ngày']);
 
 // ---------- Meta Graph + OpenRouter giả ----------
-const sent = []; const uploads = []; const llm = []; const llmReplies = [];
+const sent = []; const uploads = []; const llm = []; const llmReplies = []; let rejectGroup = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
@@ -47,6 +47,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.includes('/message_attachments')) { uploads.push(u); return new Response(JSON.stringify({ attachment_id: `att${uploads.length}` }), { status: 200 }); }
   if ((opts.method || 'GET') === 'GET') return new Response(JSON.stringify(u.includes('/me?') ? { id: PAGE } : { data: [] }), { status: 200 });
   const b = JSON.parse(opts.body);
+  if (rejectGroup && b.message?.attachments) return new Response(JSON.stringify({ error: { code: 100, message: 'Invalid parameter' } }), { status: 400 });
   if (b.message) sent.push(b);
   return new Response(JSON.stringify({ recipient_id: '1', message_id: 'm1' }), { status: 200 });
 };
@@ -82,7 +83,7 @@ await api.call('altar_tx', { book_id: VG, ops: [
   prod('BH-R20', 'Bát hương', 'Ø20', 'Men rạn', 'Bát hương'),
   { op: 'put', store: 'kv', obj: { k: 'line:Men lam vẽ vàng|Lộc bình', v: { image: 'img_line', images: ['img_line'] } } },
   tpl('tpl_1', 'Phúc Liên Hoa', '1m53', 'lam-vang', [{ code: 'BH-LV20', name: 'Bát hương', size: 'Ø20', qty: 1 }, { code: 'LB-LV', name: 'Lộc bình', size: 'H57', qty: 2 }], 'img_t1'),
-  tpl('tpl_2', 'Song Long', '1m75', 'lam-vang', [{ code: 'BH-LV20', name: 'Bát hương', size: 'Ø20', qty: 1 }]),
+  tpl('tpl_2', 'Song Long', '1M75, 1M27', 'lam-vang', [{ code: 'BH-LV20', name: 'Bát hương', size: 'Ø20', qty: 1 }]),
   tpl('tpl_3', 'Rạn cổ', '1m53', 'ran', [{ code: 'BH-R20', name: 'Bát hương', size: 'Ø20', qty: 1 }], 'img_t3'),
 ] });
 await api.call('messenger_save', { book_id: VG, page_id: PAGE, page_token: TOKEN, app_secret: SECRET, mode: 'bat' });
@@ -97,18 +98,19 @@ let s = await api.as(owner).call('ai_save', { book_id: VG, api_key: KEY, setting
   knowledge: 'Gốm Vũ Gia chuyên đồ thờ gốm sứ.\n\nGiao hàng toàn quốc, Đà Nẵng 3-4 ngày, miễn phí lắp đặt.\n\nBảo hành men 10 năm.' } });
 C('Lưu khóa: báo đã có khóa nhưng không trả khóa về', [s.settings.has_key, JSON.stringify(s).includes(KEY), s.settings.mode, s.templates.length], [true, false, 'bat', 3]);
 C('Mẫu ban thờ đọc đúng kích thước và dòng men', s.templates.map((t) => [t.size, t.glaze, t.image]), [[153, 'lam-vang', true], [175, 'lam-vang', false], [153, 'ran', true]]);
+C('Mẫu ghi nhiều cỡ dùng được cho mọi cỡ đó', s.templates[1].size_text, '1M75, 1M27');
 C('Quảng cáo đoán sẵn dòng men từ tên', s.ads.find((a) => a.ad_id === '120000000077')?.auto, 'ran');
 
 G('Luồng nút bấm: không gọi model');
 reset();
 await hook(msg('501', 'Chào shop'));
-C('Khách chào: bot chào, hỏi kích thước kèm nút các cỡ đang có mẫu', [texts('501').length, /chào/i.test(texts('501')[0]), lastQr('501')], [2, true, ['Ban 1m53', 'Ban 1m75', 'Cỡ khác']]);
+C('Khách chào: bot chào, hỏi kích thước kèm nút các cỡ đang có mẫu', [texts('501').length, /chào/i.test(texts('501')[0]), lastQr('501')], [2, true, ['Ban 1m27', 'Ban 1m53', 'Ban 1m75', 'Cỡ khác']]);
 await hook(btn('501', 'Ban 1m53', 'ai:size:153'));
 C('Chọn cỡ: hỏi dòng men, chỉ hiện men có mẫu cỡ đó', lastQr('501'), ['Lam vẽ vàng', 'Rạn']);
 await hook(btn('501', 'Lam vẽ vàng', 'ai:glaze:lam-vang'));
 const t501 = texts('501');
 C('Chọn men: gửi mẫu đúng cỡ + men kèm danh sách vật phẩm', [t501.some((t) => t.includes('Phúc Liên Hoa') && t.includes('Lộc bình H57 x2')), t501.some((t) => t.includes('Song Long'))], [true, false]);
-C('Gửi ảnh toàn ban + ảnh từng vật phẩm (ảnh dòng khi mã chưa có ảnh riêng)', [uploads.length, to('501').filter((x) => x.message.attachment).length], [3, 3]);
+C('Ảnh toàn ban gửi riêng, ảnh vật phẩm gom trong một tin (ảnh dòng khi mã chưa có ảnh riêng)', [uploads.length, to('501').filter((x) => x.message.attachment).length, to('501').filter((x) => x.message.attachments).map((x) => x.message.attachments.length)], [3, 1, [2]]);
 C('Cuối cùng xin SĐT kèm nút gửi số điện thoại', lastQr('501'), ['user_phone_number', 'Xem mẫu khác', 'Gặp nhân viên']);
 await hook(msg('501', 'sdt em 0987 654 321'));
 let lead = (await api.sql(`select * from fb_leads where psid = '501'`))[0];
@@ -118,6 +120,13 @@ C('Cả luồng không gọi model nào', llm.length, 0);
 reset();
 await hook(btn('501', 'Xem mẫu khác', 'ai:more'));
 C('Lần sau gửi ảnh: dùng lại mã ảnh đã tải lên Meta', uploads.length, 0);
+reset(); rejectGroup = true;
+await hook(msg('509', 'ban 1m53 men lam vẽ vàng'));
+C('Meta không nhận tin nhiều ảnh: gửi lần lượt từng ảnh, không mất ảnh', [to('509').filter((x) => x.message.attachment).length, to('509').some((x) => x.message.attachments)], [3, false]);
+rejectGroup = false;
+reset();
+await hook(msg('510', 'ban 1m27 men lam vẽ vàng'));
+C('Khách ban 1m27: chọn mẫu ghi "1M75, 1M27", câu giới thiệu theo cỡ của khách', texts('510').some((t) => t.includes('Song Long') && t.includes('ban 1m27')), true);
 
 G('Dòng men lấy từ quảng cáo, câu ngắn có kích thước');
 reset();

@@ -96,14 +96,21 @@ export function templates(book) {
   const colors = new Map(all(`select sku, color from products where book_id = ?`, book).map((r) => [r.sku.toLowerCase(), r.color || '']));
   return all(`select v from altar_docs where book_id = ? and store = 'records'`, book).map((r) => json(r.v, null))
     .filter((r) => r?.kind === 'template' && r.id)
-    .map((r) => ({ id: r.id, name: r.name || 'Mẫu ban thờ', desc: r.desc || '', size_text: r.altarSize || '', size: sizeCm(r.altarSize) ?? sizeCm(r.name),
+    .map((r) => ({ id: r.id, name: r.name || 'Mẫu ban thờ', desc: r.desc || '', size_text: r.altarSize || '', ...sizesOf(r),
       glaze: GLAZE_LABEL[r.category] ? r.category : glazeFromItems(r.items, colors), image: r.imageId || null, updated: r.updatedAt || '',
       items: (r.items || []).map((l) => ({ code: l.code, name: l.name || l.code, size: l.size || '', qty: Number(l.qty) || 1 })) }));
 }
+// Một mẫu dùng được cho nhiều cỡ ban ("1M53, 1M27"): sizes = mọi cỡ ghi trong ô kích thước ban thờ (không có thì đọc trong tên mẫu)
+function sizesOf(r) {
+  const sizes = [...new Set(String(r.altarSize || '').split(/[,;/+]|\s(?:va|và|hoac|hoặc)\s/i).map(sizeCm).filter(Boolean))];
+  if (!sizes.length && sizeCm(r.name)) sizes.push(sizeCm(r.name));
+  return { sizes, size: sizes[0] ?? null };
+}
+const gap = (t, size) => (t.sizes.length && size ? Math.min(...t.sizes.map((x) => Math.abs(x - size))) : 999);
 // Mẫu hợp nhất: đúng dòng men, kích thước gần nhất (trong khoảng sai lệch cho phép), chưa gửi; ưu tiên mẫu có ảnh toàn ban
 function pickTemplates(tpls, { size, glaze, shown, limit, tol }) {
   const pool = tpls.filter((t) => t.glaze === glaze && !shown.includes(t.id));
-  const dist = (t) => (t.size && size ? Math.abs(t.size - size) : 999);
+  const dist = (t) => gap(t, size);
   const ranked = pool.sort((a, b) => dist(a) - dist(b) || (b.image ? 1 : 0) - (a.image ? 1 : 0) || b.updated.localeCompare(a.updated));
   const close = ranked.filter((t) => dist(t) <= tol);
   return close.length ? { list: close.slice(0, limit), near: false } : { list: ranked.slice(0, Math.min(1, limit)), near: ranked.length > 0 };
@@ -135,12 +142,12 @@ function itemPhotos(book, codes) {
 // ---------- Nút bấm ----------
 const btn = (title, payload) => ({ content_type: 'text', title: clip(title, QR_TITLE), payload });
 function sizeButtons(tpls, glaze) {
-  const sized = tpls.filter((t) => t.size); const mine = sized.filter((t) => !glaze || t.glaze === glaze);
-  const sizes = [...new Set((mine.length ? mine : sized).map((t) => t.size))].sort((a, b) => a - b).slice(0, 9);
+  const sized = tpls.filter((t) => t.sizes.length); const mine = sized.filter((t) => !glaze || t.glaze === glaze);
+  const sizes = [...new Set((mine.length ? mine : sized).flatMap((t) => t.sizes))].sort((a, b) => a - b).slice(0, 9);
   return [...sizes.map((s) => btn(`Ban ${cmText(s)}`, `ai:size:${s}`)), btn('Cỡ khác', 'ai:size:other')];
 }
 function glazeButtons(tpls, size, tol) {
-  const has = new Set(tpls.filter((t) => !size || !t.size || Math.abs(t.size - size) <= tol).map((t) => t.glaze).filter(Boolean));
+  const has = new Set(tpls.filter((t) => !size || !t.sizes.length || gap(t, size) <= tol).map((t) => t.glaze).filter(Boolean));
   const list = GLAZES.filter(([k]) => has.has(k));
   return (list.length ? list : GLAZES).map(([k, l]) => btn(l, `ai:glaze:${k}`));
 }
@@ -310,7 +317,7 @@ function jevRequest(x, text) {
 function agentRequest(x, text) {
   const { first, chunks } = knowledgeChunks(x.book, x.s, x.tpls);
   const found = retrieve(chunks, [text, GLAZE_LABEL[x.c.glaze] || '', x.c.size_cm ? cmText(x.c.size_cm) : ''].join(' '));
-  const sizes = [...new Set(x.tpls.filter((t) => t.size).map((t) => t.size))].sort((a, b) => a - b).map(cmText).join(', ') || 'chưa có';
+  const sizes = [...new Set(x.tpls.flatMap((t) => t.sizes))].sort((a, b) => a - b).map(cmText).join(', ') || 'chưa có';
   const user = `KIẾN THỨC:\n${[first, ...found].filter(Boolean).map((k) => `- ${k}`).join('\n') || '(trống)'}\n\nTRẠNG THÁI: ${stateLine(x.c)}\nCác cỡ ban đang có mẫu: ${sizes}\n\n`
     + `HỘI THOẠI:\n${history(x.book, x.lead.psid, Math.max(2, Number(x.s.history) || 8), x.upto)}\n\nKHÁCH VỪA NHẮN:\n${clip(text, 1500)}`;
   return { role: 'agent', model: x.s.models.agent, json: true, max_tokens: 350, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
@@ -346,7 +353,7 @@ function showTemplates(x, steps) {
   const { c, s, tpls, book } = x;
   const shown = json(c.shown, []);
   const { list, near } = pickTemplates(tpls, { size: c.size_cm, glaze: c.glaze, shown, limit: Math.max(1, Number(s.max_templates) || 2), tol: Number(s.size_tolerance) || 15 });
-  const vars = { kich_thuoc: cmText(c.size_cm), kich_thuoc_khach: cmText(c.size_cm), dong_men: (GLAZE_LABEL[c.glaze] || '').toLowerCase() };
+  const vars = { kich_thuoc: cmText(c.size_cm), kich_thuoc_khach: cmText(c.size_cm), dong_men: `men ${(GLAZE_LABEL[c.glaze] || '').toLowerCase()}` };
   if (!list.length) {
     steps.push(say(fill(shown.length ? s.texts.no_more : s.texts.no_match, vars)));
     c.stage = 'phone';
@@ -357,16 +364,19 @@ function showTemplates(x, steps) {
   const maxPhotos = Math.max(0, Number(s.max_photos) || 0);
   for (const t of list) {
     const items = t.items.map((i, n) => `${n + 1}. ${[i.name, i.size].filter(Boolean).join(' ')}${i.qty > 1 ? ` x${i.qty}` : ''}`);
-    steps.push(say(`${fill(s.texts.intro, { ...vars, ten_mau: t.name, kich_thuoc: t.size_text || cmText(t.size) || vars.kich_thuoc })}${items.length ? `\nBộ gồm:\n${items.join('\n')}` : ''}`, 2));
+    steps.push(say(`${fill(s.texts.intro, { ...vars, ten_mau: t.name, kich_thuoc: gap(t, c.size_cm) <= (Number(s.size_tolerance) || 15) ? vars.kich_thuoc : t.size_text || cmText(t.size) || vars.kich_thuoc })}${items.length ? `\nBộ gồm:\n${items.join('\n')}` : ''}`, 2));
     const whole = t.image && altarImage(book, t.image);
     if (whole) steps.push({ image: whole, delay: 1 });
-    const seen = new Set(); let n = 0;
+    // Ảnh vật phẩm gom thành một tin (Messenger hiện dạng lưới), theo thứ tự danh sách; ảnh toàn ban gửi riêng cho to
+    const seen = new Set(); const group = [];
     for (const id of itemPhotos(book, t.items.map((i) => i.code))) {
-      if (!id || seen.has(id) || n >= maxPhotos) continue;
+      if (!id || seen.has(id) || group.length >= maxPhotos) continue;
       seen.add(id);
       const im = altarImage(book, id);
-      if (im) { steps.push({ image: im, delay: 0 }); n++; }
+      if (im) group.push(im);
     }
+    if (group.length === 1) steps.push({ image: group[0], delay: 0 });
+    else if (group.length) steps.push({ images: group, delay: 0 });
     shown.push(t.id);
   }
   c.shown = JSON.stringify(shown);
@@ -582,7 +592,7 @@ export function ai_save(p) {
     mode: i.mode ?? cur.mode, priority: i.priority ?? cur.priority,
     models: { jev: model(i.models?.jev, cur.models.jev), agent: model(i.models?.agent, cur.models.agent) },
     budget: Object.fromEntries(Object.keys(PERIOD).map((k) => [k, num(bud[k], 0, 10000, AI_DEFAULTS.budget[k])])),
-    max_templates: num(i.max_templates ?? cur.max_templates, 1, 5, 2), max_photos: num(i.max_photos ?? cur.max_photos, 0, 20, 10),
+    max_templates: num(i.max_templates ?? cur.max_templates, 1, 5, 2), max_photos: num(i.max_photos ?? cur.max_photos, 0, 30, 10),
     pause_hours: num(i.pause_hours ?? cur.pause_hours, 0, 168, 12), gather_sec: num(i.gather_sec ?? cur.gather_sec, 0, 20, 4),
     history: num(i.history ?? cur.history, 2, 30, 8), size_tolerance: num(i.size_tolerance ?? cur.size_tolerance, 0, 100, 15),
     knowledge, persona, texts, ad_glaze: adGlaze,
