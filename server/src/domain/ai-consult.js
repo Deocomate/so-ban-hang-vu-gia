@@ -16,24 +16,25 @@ import { findPhone, niceText } from './messenger.js';
 export const GLAZES = [['lam-vang', 'Lam vẽ vàng'], ['lam', 'Lam'], ['hoang-tho', 'Hoàng thổ'], ['hoang-tho-vang', 'Hoàng thổ vẽ vàng'], ['ran', 'Rạn'], ['ran-vang', 'Rạn vẽ vàng']];
 const GLAZE_LABEL = Object.fromEntries(GLAZES);
 const MODES = ['tat', 'thu', 'bat'];
-const STAGES = ['size', 'glaze', 'phone', 'done'];
+const STAGES = ['size', 'glaze', 'confirm', 'phone', 'done'];
 const ROUTES = ['flow', 'agent', 'human', 'none'];
 const TEXT_MAX = 1900; const QR_TITLE = 20;
 
 const TEXTS = {
-  greet: 'Dạ Gốm Vũ Gia chào anh/chị ạ. Cảm ơn anh/chị đã quan tâm tới đồ thờ của Vũ Gia 🙏',
-  ask_size: 'Anh/chị đang cần bộ đồ thờ cho ban thờ kích thước bao nhiêu ạ? Anh/chị chọn nhanh bên dưới hoặc nhắn kích thước (ví dụ 1m53) giúp em nhé.',
-  other_size: 'Dạ anh/chị nhắn giúp em chiều dài mặt ban thờ (ví dụ 1m27, 1m53, 1m75, 2m16) ạ.',
-  ask_glaze: 'Dạ anh/chị thích dòng men nào ạ?',
-  intro: 'Dạ em gửi anh/chị mẫu {ten_mau} cho ban {kich_thuoc}, dòng {dong_men} ạ.',
-  near: 'Dạ hiện em chưa có mẫu đúng ban {kich_thuoc_khach}, em gửi anh/chị mẫu gần nhất để mình tham khảo ạ.',
-  ask_phone: 'Anh/chị để lại số điện thoại (Zalo) giúp em, em gửi báo giá chi tiết và tư vấn thêm qua Zalo cho tiện ạ.',
-  thanks: 'Dạ em cảm ơn anh/chị. Nhân viên Vũ Gia sẽ liên hệ qua Zalo số {sdt} trong ít phút nữa ạ.',
-  no_match: 'Dạ mẫu cho ban {kich_thuoc} dòng {dong_men} em cần kiểm tra lại. Anh/chị để lại số điện thoại, nhân viên Vũ Gia gửi ảnh và báo giá qua Zalo ngay ạ.',
-  no_more: 'Dạ đây là các mẫu hiện có cho ban này rồi ạ. Anh/chị để lại số điện thoại, nhân viên gửi thêm mẫu và báo giá qua Zalo cho mình nhé.',
-  handoff: 'Dạ em chuyển anh/chị sang nhân viên tư vấn, anh/chị đợi em một chút ạ.',
+  greet: 'Dạ Gốm Vũ Gia xin chào anh/chị ạ 🙏 Em cảm ơn anh/chị đã quan tâm tới đồ thờ bên em. Sắm sửa ban thờ là việc hệ trọng của gia đình, anh/chị cứ thong thả, em tư vấn kỹ để mình chọn được bộ ưng ý nhất ạ.',
+  ask_size: 'Để em chọn đúng cỡ bát hương và bộ đồ cân với ban, anh/chị cho em xin chiều dài ban thờ nhà mình với ạ? Mình bấm chọn nhanh bên dưới hoặc nhắn số đo (ví dụ 1m53) giúp em nhé.',
+  other_size: 'Dạ vâng, anh/chị nhắn giúp em chiều dài mặt ban thờ nhà mình (ví dụ 1m27, 1m53, 1m75, 2m17) là em chọn mẫu vừa vặn cho mình ngay ạ.',
+  ask_glaze: 'Dạ em cảm ơn anh/chị. Nhà mình thích dòng men nào ạ? Anh/chị chọn giúp em để em gửi đúng mẫu mình cần nhé.',
+  intro: 'Dạ em gửi anh/chị tham khảo mẫu {ten_mau}, hợp với ban {kich_thuoc}, dòng {dong_men} ạ.',
+  near: 'Dạ với ban {kich_thuoc_khach}, em gửi anh/chị mẫu có cỡ gần nhất để mình xem trước ạ.',
+  ask_fit: 'Anh/chị xem giúp em mẫu này đã ưng ý chưa ạ? Nếu nhà mình muốn bộ gọn hơn, ít vật phẩm hơn thì anh/chị cứ nói, em gửi mẫu khác để mình so sánh nhé.',
+  ask_phone: 'Anh/chị cho em xin số điện thoại (Zalo) nhé, em gửi báo giá chi tiết từng món qua Zalo để mình xem cho rõ và tiện trao đổi hơn ạ.',
+  thanks: 'Dạ em cảm ơn anh/chị nhiều ạ 🙏 Nhân viên Vũ Gia sẽ nhắn Zalo số {sdt} gửi báo giá cho mình sớm nhất. Chúc gia đình mình luôn bình an, mạnh khỏe ạ.',
+  no_match: 'Dạ ban {kich_thuoc} {dong_men} em muốn chọn kỹ mẫu cho vừa ý mình ạ. Anh/chị để lại số điện thoại, nhân viên Vũ Gia gửi ảnh và báo giá qua Zalo cho mình nhé.',
+  no_more: 'Dạ mẫu vừa rồi là bộ gọn nhất bên em đang có cho ban này ạ. Anh/chị để lại số điện thoại, nhân viên gửi thêm lựa chọn và báo giá qua Zalo để mình cân nhắc nhé.',
+  handoff: 'Dạ vâng, anh/chị chờ em một chút, bạn tư vấn bên em sẽ hỗ trợ kỹ hơn cho mình ạ.',
 };
-const PERSONA = 'Bạn là nhân viên tư vấn đồ thờ gốm sứ của Gốm Vũ Gia, nhắn tin với khách qua Messenger. Giọng nhẹ nhàng, lễ phép, chân thành, '
+const PERSONA = 'Bạn là nhân viên tư vấn đồ thờ gốm sứ của Gốm Vũ Gia ở làng gốm Bát Tràng, nhắn tin với khách qua Messenger. Giọng nhẹ nhàng, lễ phép, chân thành, chu đáo như người bán hàng lâu năm, '
   + 'hiểu văn hóa thờ cúng của người Việt. Xưng "em", gọi khách là "anh/chị" (hoặc theo cách khách tự xưng).';
 
 export const AI_DEFAULTS = {
@@ -41,7 +42,7 @@ export const AI_DEFAULTS = {
   priority: 'script',       // script: quảng cáo / tin đầu có kịch bản đang bật thì chạy kịch bản trước · bot: bot tư vấn ngay
   models: { jev: 'qwen/qwen4-35b-a3b', agent: 'anthropic/claude-haiku-5.5' },
   budget: { convo: 0.05, day: 1, week: 5, month: 15 },   // USD; 0 = không giới hạn
-  max_templates: 2, max_photos: 10, pause_hours: 12, gather_sec: 4, history: 8, size_tolerance: 15,
+  max_photos: 10, pause_hours: 12, gather_sec: 4, history: 8, size_tolerance: 15,
   knowledge: '', persona: '', texts: TEXTS, ad_glaze: {},
 };
 
@@ -97,7 +98,7 @@ function glazeFromItems(items, colors) {
 export function templates(book) {
   const colors = new Map(all(`select sku, color from products where book_id = ?`, book).map((r) => [r.sku.toLowerCase(), r.color || '']));
   return all(`select v from altar_docs where book_id = ? and store = 'records'`, book).map((r) => json(r.v, null))
-    .filter((r) => r?.kind === 'template' && r.id)
+    .filter((r) => r?.kind === 'template' && r.id && !/\bban sao\b/.test(fold(r.name)))   // mẫu "(bản sao)" là bản nháp chép ra, không gửi khách
     .map((r) => ({ id: r.id, name: r.name || 'Mẫu ban thờ', desc: r.desc || '', size_text: r.altarSize || '', ...sizesOf(r),
       glaze: GLAZE_LABEL[r.category] ? r.category : glazeFromItems(r.items, colors), image: r.imageId || null, updated: r.updatedAt || '',
       items: (r.items || []).map((l) => ({ code: l.code, name: l.name || l.code, size: l.size || '', qty: Number(l.qty) || 1 })) }));
@@ -110,12 +111,20 @@ function sizesOf(r) {
 }
 const gap = (t, size) => (t.sizes.length && size ? Math.min(...t.sizes.map((x) => Math.abs(x - size))) : 999);
 // Mẫu hợp nhất: đúng dòng men, kích thước gần nhất (trong khoảng sai lệch cho phép), chưa gửi; ưu tiên mẫu có ảnh toàn ban
-function pickTemplates(tpls, { size, glaze, shown, limit, tol }) {
-  const pool = tpls.filter((t) => t.glaze === glaze && !shown.includes(t.id));
-  const dist = (t) => gap(t, size);
-  const ranked = pool.sort((a, b) => dist(a) - dist(b) || (b.image ? 1 : 0) - (a.image ? 1 : 0) || b.updated.localeCompare(a.updated));
-  const close = ranked.filter((t) => dist(t) <= tol);
-  return close.length ? { list: close.slice(0, limit), near: false } : { list: ranked.slice(0, Math.min(1, limit)), near: ranked.length > 0 };
+// Mỗi lần một mẫu. Trong các mẫu khớp cỡ khách nhất: mẫu nhiều vật phẩm trước, khách muốn ít hơn thì giảm dần.
+// Không có mẫu nào trong khoảng sai số: gửi một mẫu gần cỡ nhất (near). Đã gửi hết mẫu khớp cỡ: list rỗng.
+const itemCount = (t) => t.items.length * 1000 + t.items.reduce((n, i) => n + i.qty, 0);
+function pickTemplates(tpls, { size, glaze, shown, tol }) {
+  const pool = tpls.filter((t) => t.glaze === glaze);
+  if (!pool.length) return { list: [], near: false };
+  const best = Math.min(...pool.map((t) => gap(t, size)));
+  const order = (a, b) => itemCount(b) - itemCount(a) || (b.image ? 1 : 0) - (a.image ? 1 : 0) || b.updated.localeCompare(a.updated);
+  if (best > tol) {
+    if (shown.length) return { list: [], near: false };
+    return { list: pool.sort((a, b) => gap(a, size) - gap(b, size) || order(a, b)).slice(0, 1), near: true };
+  }
+  const fit = pool.filter((t) => gap(t, size) <= best + 3).sort(order).filter((t) => !shown.includes(t.id));
+  return { list: fit.slice(0, 1), near: false };
 }
 
 // ---------- Ảnh gửi khách (tải lên Meta một lần, lưu mã ảnh để dùng lại) ----------
@@ -153,11 +162,13 @@ function glazeButtons(tpls, size, tol) {
   const list = GLAZES.filter(([k]) => has.has(k));
   return (list.length ? list : GLAZES).map(([k, l]) => btn(l, `ai:glaze:${k}`));
 }
-const phoneButtons = () => [{ content_type: 'user_phone_number' }, btn('Xem mẫu khác', 'ai:more'), btn('Gặp nhân viên', 'ai:human')];
+const phoneButtons = () => [{ content_type: 'user_phone_number' }, btn('Mẫu ít đồ hơn', 'ai:more'), btn('Gặp nhân viên', 'ai:human')];
+const confirmButtons = () => [btn('Phù hợp rồi', 'ai:ok'), btn('Mẫu ít đồ hơn', 'ai:more'), btn('Gặp nhân viên', 'ai:human')];
 function stageButtons(x) {
   const { c, tpls, s } = x;
   if (c.stage === 'size') return sizeButtons(tpls, c.glaze);
   if (c.stage === 'glaze') return glazeButtons(tpls, c.size_cm, s.size_tolerance);
+  if (c.stage === 'confirm') return confirmButtons();
   if (c.stage === 'phone') return phoneButtons();
   return [];
 }
@@ -299,7 +310,12 @@ Chỉ trả về MỘT đối tượng JSON, không giải thích: {"size_cm": s
 function agentSys(s) {
   return `${String(s.persona || '').trim() || PERSONA}
 Quy tắc:
-- Viết tiếng Việt tự nhiên như người thật nhắn tin, 1–3 câu ngắn, không gạch đầu dòng, không markdown, tối đa một biểu tượng cảm xúc.
+- Viết tiếng Việt tự nhiên như người thật nhắn tin, 1–3 câu ngắn, không gạch đầu dòng, không markdown, tối đa một biểu tượng cảm xúc (thường là 🙏).
+- Lễ phép, ấm áp: mở đầu bằng "Dạ", cuối câu có "ạ" / "nhé" tự nhiên; gọi "nhà mình", "gia đình mình" thay cho "bạn".
+- Ghi nhận điều khách nói trước rồi mới trả lời: cảm ơn khi khách cho biết thông tin, khách băn khoăn thì nói "dạ em hiểu ạ" và trấn an, khách khen thì cảm ơn chân thành.
+- Trân trọng việc thờ cúng gia tiên; không thúc ép mua, khách còn cân nhắc thì mời khách thong thả tham khảo. Không dùng lời quảng cáo khoa trương ("tuyệt vời nhất", "số 1", "giá rẻ nhất").
+- Trả lời đúng điều khách hỏi trước, sau đó mới hỏi tiếp một điều và nói lý do hỏi (ví dụ: để em chọn đúng cỡ bát hương cho ban nhà mình).
+- Khách cảm ơn, chào tạm biệt: đáp lễ và chúc gia đình bình an. Không lặp lại nguyên văn câu đã nhắn trước đó.
 - Bạn là người thật của cửa hàng. Tuyệt đối không nhắc tới AI, bot, trợ lý ảo, hệ thống, dữ liệu; không viết những câu như "em chưa biết", "em không có thông tin", "em không chắc", "theo thông tin em có", "em sẽ kiểm tra lại".
 - Chỉ nói điều có trong KIẾN THỨC và TRẠNG THÁI, không bịa giá, chính sách, thời gian giao hàng, bảo hành.
 - Câu hỏi KIẾN THỨC không trả lời được, hoặc khó (giá cụ thể, giao hàng, bảo hành, đổi trả, kỹ thuật, phong thủy, khiếu nại, mặc cả) thì KHÔNG trả lời: đặt "skip": true, "reply": "" để nhân viên của cửa hàng tự nhắn khách. Thà im lặng còn hơn trả lời gượng.
@@ -307,7 +323,7 @@ Quy tắc:
 - Mục tiêu: biết kích thước ban thờ và dòng men để gửi ảnh mẫu, sau đó xin số điện thoại. Hỏi tối đa một điều mỗi lần.
 Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false, "skip": true | false}
 - size_cm, glaze: kích thước (cm) và dòng men khách vừa cho biết, không có thì null. Mã dòng men: ${GLAZE_CODES}.
-- send_templates: true khi khách muốn xem mẫu. handoff: true khi cần nhân viên thật xử lý.`;
+- send_templates: true khi khách muốn xem mẫu, hoặc (bước=confirm, đã gửi mẫu) muốn xem mẫu khác / mẫu ít vật phẩm hơn. handoff: true khi cần nhân viên thật xử lý.`;
 }
 function history(book, psid, n, uptoId) {
   const rows = all(`select dir, text from fb_messages where book_id = ? and psid = ? and id <= ? order by created_at desc, id desc limit ?`, book, psid, uptoId, n).reverse();
@@ -336,7 +352,7 @@ function cleanJev(o) {
 function cleanAgent(o) {
   if (o && typeof o === 'object' && o.skip === true) return { skip: true, size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze) };
   if (!o || typeof o !== 'object' || !String(o.reply || '').trim()) return null;
-  return { reply: clip(String(o.reply).trim(), TEXT_MAX), size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), send: o.send_templates !== false, handoff: o.handoff === true };
+  return { reply: clip(String(o.reply).trim(), TEXT_MAX), size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), send: o.send_templates !== false, more: o.send_templates === true, handoff: o.handoff === true };
 }
 
 // ---------- Trả lời ----------
@@ -351,13 +367,13 @@ function addChoice(lead, q) {
   update('fb_leads', { id: lead.id }, { choices: JSON.stringify(list.slice(-30)) });
 }
 const leadName = (lead) => one(`select name from fb_leads where id = ?`, lead.id)?.name || 'Khách Messenger';
-function nextStage(c) { return !c.size_cm ? 'size' : !c.glaze ? 'glaze' : json(c.shown, []).length ? (c.stage === 'done' ? 'done' : 'phone') : 'show'; }
+function nextStage(c) { return !c.size_cm ? 'size' : !c.glaze ? 'glaze' : json(c.shown, []).length ? (['done', 'confirm'].includes(c.stage) ? c.stage : 'phone') : 'show'; }
 
 // Gửi mẫu: giới thiệu + danh sách vật phẩm, ảnh toàn ban, ảnh từng vật phẩm; cuối cùng xin SĐT
 function showTemplates(x, steps) {
   const { c, s, tpls, book } = x;
   const shown = json(c.shown, []);
-  const { list, near } = pickTemplates(tpls, { size: c.size_cm, glaze: c.glaze, shown, limit: Math.max(1, Number(s.max_templates) || 2), tol: Number(s.size_tolerance) || 15 });
+  const { list, near } = pickTemplates(tpls, { size: c.size_cm, glaze: c.glaze, shown, tol: Number(s.size_tolerance) || 15 });
   const vars = { kich_thuoc: cmText(c.size_cm), kich_thuoc_khach: cmText(c.size_cm), dong_men: `men ${(GLAZE_LABEL[c.glaze] || '').toLowerCase()}` };
   if (!list.length) {
     steps.push(say(fill(shown.length ? s.texts.no_more : s.texts.no_match, vars)));
@@ -385,9 +401,9 @@ function showTemplates(x, steps) {
     shown.push(t.id);
   }
   c.shown = JSON.stringify(shown);
-  c.stage = 'phone';
-  steps.push(say(s.texts.ask_phone, 2));
-  return withButtons(steps, phoneButtons());
+  c.stage = 'confirm';
+  steps.push(say(s.texts.ask_fit, 2));
+  return withButtons(steps, confirmButtons());
 }
 
 // Tiếp luồng: hỏi điều còn thiếu, hoặc gửi mẫu khi đã đủ kích thước + dòng men
@@ -399,6 +415,7 @@ function flowReply(x, steps = [], { greet = x.c.turns === 0 } = {}) {
   c.stage = st;
   if (st === 'size') steps.push(say(s.texts.ask_size));
   else if (st === 'glaze') steps.push(say(s.texts.ask_glaze));
+  else if (st === 'confirm') steps.push(say(s.texts.ask_fit));
   else if (st === 'phone') steps.push(say(s.texts.ask_phone));
   return withButtons(steps, st === 'done' ? [] : stageButtons({ c, tpls, s }));
 }
@@ -428,6 +445,14 @@ function gotPhone(x, phone, steps = []) {
   steps.push(say(fill(x.s.texts.thanks, { sdt: phone })));
   return steps;
 }
+// Khách ưng mẫu vừa gửi: ghi lại mẫu, xin SĐT
+function fitOk(x) {
+  const id = json(x.c.shown, []).at(-1);
+  const t = x.tpls.find((r) => r.id === id);
+  if (t) addChoice(x.lead, `Ưng mẫu ${t.name}`);
+  x.c.stage = 'phone';
+  return withButtons([say(x.s.texts.ask_phone)], phoneButtons());
+}
 function setSlots(x, { size, glaze }) {
   if (size && size !== x.c.size_cm) { x.c.size_cm = size; x.c.shown = '[]'; addChoice(x.lead, `Ban ${cmText(size)}`); }
   if (glaze && glaze !== x.c.glaze) { x.c.glaze = glaze; x.c.shown = '[]'; addChoice(x.lead, GLAZE_LABEL[glaze]); }
@@ -441,6 +466,7 @@ function buttonReply(x, payload) {
   if (kind === 'size') setSlots(x, { size: cleanSize(val) });
   else if (kind === 'glaze') setSlots(x, { glaze: cleanGlaze(val) });
   else if (kind === 'more') return showTemplates(x, []);
+  else if (kind === 'ok') return fitOk(x);
   else if (kind === 'human') return handoff(x, 'Khách bấm "Gặp nhân viên"');
   return flowReply(x, [], { greet: false });
 }
@@ -489,6 +515,12 @@ export function aiStep({ id, results = {} }) {
     notifyStaff(x, 'Khách gửi ảnh / tệp', 'Bot không đọc ảnh, nhân viên xem giúp.', 'media');
     return done([], 'Khách gửi ảnh, đã báo nhân viên');
   }
+  // Đang hỏi "mẫu này phù hợp chưa": câu ngắn đồng ý / muốn ít đồ hơn thì luật xử lý luôn
+  if (c.stage === 'confirm' && !found) {
+    const f = fold(text); const short = f.split(/[^a-z]+/).filter(Boolean).length <= 8;
+    if (short && /\b(it|bot|gon|nho hon|don gian hon|mau khac|khong (phu hop|hop|thich|ung)|chua (phu hop|ung))\b/.test(f)) return done(showTemplates(x, []));
+    if (short && /\b(ok|oke|okay|duoc|phu hop|hop ly|dep|ung|thich|chot|lay mau nay|on)\b/.test(f)) return done(fitOk(x));
+  }
   let route = 'flow'; let slots = rule;
   if (!plainEnough(text, found)) {
     // Tầng 2: Jev
@@ -519,6 +551,7 @@ export function aiStep({ id, results = {} }) {
       if (ag.handoff) { handoff(x, `Agent chuyển nhân viên · "${clip(text, 120)}"`); return done([say(ag.reply)]); }
       const steps = [say(ag.reply)];
       if (nextStage(x.c) === 'show' && ag.send) return done(showTemplates(x, steps));
+      if (x.c.stage === 'confirm' && ag.more) return done(showTemplates(x, steps));
       if (nextStage(x.c) !== 'show') x.c.stage = nextStage(x.c);
       return done(withButtons(steps, x.c.stage === 'done' ? [] : stageButtons(x)));
     }
@@ -603,7 +636,7 @@ export function ai_save(p) {
     mode: i.mode ?? cur.mode, priority: i.priority ?? cur.priority,
     models: { jev: model(i.models?.jev, cur.models.jev), agent: model(i.models?.agent, cur.models.agent) },
     budget: Object.fromEntries(Object.keys(PERIOD).map((k) => [k, num(bud[k], 0, 10000, AI_DEFAULTS.budget[k])])),
-    max_templates: num(i.max_templates ?? cur.max_templates, 1, 5, 2), max_photos: num(i.max_photos ?? cur.max_photos, 0, 30, 10),
+    max_photos: num(i.max_photos ?? cur.max_photos, 0, 30, 10),
     pause_hours: num(i.pause_hours ?? cur.pause_hours, 0, 168, 12), gather_sec: num(i.gather_sec ?? cur.gather_sec, 0, 20, 4),
     history: num(i.history ?? cur.history, 2, 30, 8), size_tolerance: num(i.size_tolerance ?? cur.size_tolerance, 0, 100, 15),
     knowledge, persona, texts, ad_glaze: adGlaze,

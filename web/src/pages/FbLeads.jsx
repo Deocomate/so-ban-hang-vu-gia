@@ -10,7 +10,7 @@ const STATUS = { moi: ['Chưa tư vấn', 'warn'], da_tu_van: ['Đã tư vấn',
 const MODE = { tat: 'Tắt', thu: 'Thử', bat: 'Bật' };
 const WHO = { nhan_vien: 'Nhân viên', tu_dong: 'Trả lời tự động', so: 'Sổ gửi', page: 'Page' };
 const leadName = (l) => l.name || `Khách …${String(l.psid).slice(-4)}`;
-const AI_STAGE = { size: 'đang hỏi kích thước', glaze: 'đang hỏi dòng men', phone: 'đã gửi mẫu, chờ SĐT', done: 'đã có SĐT' };
+const AI_STAGE = { size: 'đang hỏi kích thước', glaze: 'đang hỏi dòng men', confirm: 'đã gửi mẫu, chờ khách chọn', phone: 'khách ưng mẫu, chờ SĐT', done: 'đã có SĐT' };
 const adLabel = (l) => l.ad_name || l.ad_title || l.script_name || (l.ad_id ? `Quảng cáo ${l.ad_id}` : '');
 // Trạng thái hiệu lực của quảng cáo trên Meta
 const AD_ST = { ACTIVE: ['Đang chạy', 'good'], PAUSED: ['Tạm dừng', ''], CAMPAIGN_PAUSED: ['Chiến dịch tạm dừng', ''], ADSET_PAUSED: ['Nhóm quảng cáo tạm dừng', ''],

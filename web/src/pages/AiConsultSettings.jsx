@@ -10,8 +10,8 @@ const STAGE = { size: 'Hỏi kích thước', glaze: 'Hỏi dòng men', phone: '
 const TEXT_LABELS = {
   greet: 'Lời chào (tin đầu tiên)', ask_size: 'Hỏi kích thước ban thờ', other_size: 'Khách bấm "Cỡ khác"', ask_glaze: 'Hỏi dòng men',
   intro: 'Giới thiệu mẫu ({ten_mau}, {kich_thuoc}, {dong_men})', near: 'Không có mẫu đúng cỡ, gửi mẫu gần nhất ({kich_thuoc_khach})',
-  ask_phone: 'Xin số điện thoại (sau khi gửi mẫu)', thanks: 'Cảm ơn khi khách gửi SĐT ({sdt})', no_match: 'Chưa có mẫu phù hợp ({kich_thuoc}, {dong_men})',
-  no_more: 'Khách bấm "Xem mẫu khác" khi đã hết mẫu', handoff: 'Chuyển nhân viên',
+  ask_fit: 'Hỏi khách mẫu vừa gửi đã ưng chưa', ask_phone: 'Xin số điện thoại (khi khách ưng mẫu)', thanks: 'Cảm ơn khi khách gửi SĐT ({sdt})', no_match: 'Chưa có mẫu phù hợp ({kich_thuoc}, {dong_men})',
+  no_more: 'Khách muốn mẫu ít đồ hơn khi đã hết mẫu', handoff: 'Chuyển nhân viên',
 };
 const PERIODS = [['convo', 'Mỗi cuộc trò chuyện'], ['day', 'Mỗi ngày'], ['week', 'Mỗi tuần'], ['month', 'Mỗi tháng']];
 
@@ -115,7 +115,6 @@ export function AiConsultSettings() {
 
       <Section title="Cách bot làm việc">
         <div className="ai-grid">
-          <Field label="Số mẫu gửi mỗi lần" hint="Bấm “Xem mẫu khác” để gửi tiếp"><Input type="number" min="1" max="5" value={f.max_templates} onChange={numSet('max_templates')} /></Field>
           <Field label="Ảnh vật phẩm tối đa mỗi mẫu" hint="Gom trong một tin dạng lưới (tối đa 30), ảnh toàn ban gửi riêng"><Input type="number" min="0" max="30" value={f.max_photos} onChange={numSet('max_photos')} /></Field>
           <Field label="Sai lệch kích thước (cm)" hint="Ban khách lệch mẫu trong khoảng này vẫn coi là vừa"><Input type="number" min="0" max="100" value={f.size_tolerance} onChange={numSet('size_tolerance')} /></Field>
           <Field label="Gom tin (giây)" hint="Chờ khách gõ xong nhiều tin liên tiếp rồi mới trả lời một lần"><Input type="number" min="0" max="20" value={f.gather_sec} onChange={numSet('gather_sec')} /></Field>
