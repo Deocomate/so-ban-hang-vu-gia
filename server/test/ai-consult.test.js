@@ -116,11 +116,11 @@ C('Chọn men: gửi MỘT mẫu đúng cỡ + men, mẫu nhiều vật phẩm n
 C('Ảnh toàn ban gửi riêng, ảnh vật phẩm gom trong một tin (ảnh dòng khi mã chưa có ảnh riêng)', [uploads.length, to('501').filter((x) => x.message.attachment).length, to('501').filter((x) => x.message.attachments).map((x) => x.message.attachments.length)], [3, 1, [2]]);
 C('Gửi mẫu xong hỏi khách đã ưng chưa', [/ưng ý chưa/.test(texts('501').at(-1)), lastQr('501')], [true, ['Phù hợp rồi', 'Mẫu ít đồ hơn', 'Gặp nhân viên']]);
 const ix501 = (re) => to('501').findIndex((x) => re.test(x.message.text || ''));
-C('Sau ảnh chi tiết, trước câu hỏi ưng chưa: nói tay nghề đúng dòng men lam vẽ vàng', [ix501(/tô vàng kim/) > to('501').findIndex((x) => x.message.attachments), ix501(/tô vàng kim/) < ix501(/ưng ý chưa/)], [true, true]);
+C('Sau ảnh chi tiết, trước câu hỏi ưng chưa: nói tay nghề đúng dòng men lam vẽ vàng', [ix501(/thợ tô tay/) > to('501').findIndex((x) => x.message.attachments), ix501(/thợ tô tay/) < ix501(/ưng ý chưa/)], [true, true]);
 reset();
 await hook(btn('501', 'Mẫu ít đồ hơn', 'ai:more'));
 C('Khách muốn ít đồ hơn: gửi mẫu kế tiếp ít vật phẩm hơn, dùng lại ảnh đã tải lên Meta', [texts('501').some((t) => t.includes('Phúc Lộc')), uploads.length, lastQr('501')], [true, 0, ['Phù hợp rồi', 'Mẫu ít đồ hơn', 'Gặp nhân viên']]);
-C('Mẫu kế tiếp không nhắc lại đoạn tay nghề', texts('501').some((t) => /tô vàng kim/.test(t)), false);
+C('Mẫu kế tiếp không nhắc lại đoạn tay nghề', texts('501').some((t) => /thợ tô tay/.test(t)), false);
 reset();
 await hook(btn('501', 'Mẫu ít đồ hơn', 'ai:more'));
 C('Hết mẫu cho cỡ này: báo đã là bộ gọn nhất, xin SĐT', [/gọn nhất/.test(texts('501').join(' ')), lastQr('501')[0]], [true, 'user_phone_number']);
