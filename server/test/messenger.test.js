@@ -442,4 +442,67 @@ await api.sql(`update fb_leads set status = 'chot_don' where id = 'care1'`);
 C('Khách đã chốt đơn: không nhắc chăm sóc', (await care('5050'))[1], false);
 await E('Thủ kho không đánh dấu được', () => api.as(kho).call('fb_lead_care', { book_id: VG, id: 'care1' }), 'chưa được cấp quyền');
 
+G('Tự động hóa');
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'bat' });
+const anode = (id, title, text, buttons = []) => ({ id, title, steps: text ? [say(text)] : [], buttons });
+const kwScript = (x = {}) => ({ book_id: VG, ad_id: 'kw:new', name: 'Địa chỉ cửa hàng', keywords: ['địa chỉ', 'ở đâu', 'Địa Chỉ'], steps: [say('Dạ cửa hàng ở 18 Cao Giang, Bát Tràng ạ.')], ...x });
+await E('Từ khóa: cần ít nhất một từ khóa', () => api.as(owner).call('fb_script_save', kwScript({ keywords: [' '] })), 'ít nhất một từ khóa');
+await E('Nhân viên bán hàng không thêm được từ khóa', () => api.as(sale).call('fb_script_save', kwScript()), 'Sửa kịch bản');
+let auto = await api.as(owner).call('fb_script_save', kwScript());
+const kw1 = auto.keyword_scripts[0];
+C('Lưu mục từ khóa: tự đặt mã, bỏ từ khóa trùng (không dấu, hoa thường)', [auto.keyword_scripts.length, kw1.keywords, auto.ads.some((a) => a.ad_id.startsWith('kw:'))], [1, ['địa chỉ', 'ở đâu'], false]);
+let n0 = sent.length;
+await hook(msg('7001', 'Shop ở đâu vậy ạ'));
+C('Tin chứa từ khóa: gửi câu trả lời của mục từ khóa', sent.slice(n0).map((x) => x.body.message?.text).filter(Boolean), ['Dạ cửa hàng ở 18 Cao Giang, Bát Tràng ạ.']);
+n0 = sent.length;
+await hook(msg('7001', 'ở đâu thế'));
+await hook(msg('7002', 'Đâu rồi'));
+await hook(msg('7002', 'diachi'));
+await hook(msg('7002', 'Shop ở đâu, gọi em số 0987 654 321'));
+C('Cùng khách nhắn lại trong 10 phút: không gửi lặp; chỉ khớp trọn từ khóa; tin có SĐT không tính', sent.slice(n0).filter((x) => x.body.message?.text).length, 0);
+auto = await api.as(owner).call('fb_script_active', { book_id: VG, id: kw1.id, active: false });
+n0 = sent.length;
+await hook(msg('7003', 'địa chỉ shop'));
+C('Tắt mục từ khóa: không gửi nữa', [auto.keyword_scripts[0].active, sent.slice(n0).filter((x) => x.body.message?.text).length], [false, 0]);
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'thu' });
+n0 = sent.length;
+await hook(msg('7004', '#thu cho xin địa chỉ'));
+C('Chế độ thử: "#thu <câu>" chạy cả mục từ khóa đang tắt', sent.slice(n0).map((x) => x.body.message?.text).filter(Boolean), ['Dạ cửa hàng ở 18 Cao Giang, Bát Tràng ạ.']);
+await api.as(owner).call('messenger_save', { book_id: VG, mode: 'bat' });
+
+const ice = (buttons) => ({ book_id: VG, ad_id: 'ice', name: 'Câu hỏi thường gặp', nodes: [anode('start', 'Câu hỏi', '', buttons),
+  anode('a', 'Địa chỉ', 'Dạ 18 Cao Giang, Bát Tràng ạ.'), anode('g', 'Giờ', 'Dạ bên em mở cửa 8h–21h ạ.')] });
+await E('Câu hỏi thường gặp tối đa 4 câu', () => api.as(owner).call('fb_script_save', ice(['1', '2', '3', '4', '5'].map((q) => ({ q: `Câu ${q}`, to: 'a' })))), 'tối đa 4');
+n0 = sent.length;
+auto = await api.as(owner).call('fb_script_save', ice([{ q: 'Cửa hàng Gốm Vũ Gia ở đâu ạ, em muốn qua xem hàng?', to: 'a' }, { q: 'Giờ mở cửa?', to: 'g' }]));
+flushMessengerSoon(); await repliesSettled();
+let prof = sent.slice(n0).find((x) => x.url.includes('/me/messenger_profile'));
+const iceIds = prof?.body.ice_breakers?.[0]?.call_to_actions || [];
+C('Lưu câu hỏi thường gặp (câu dài hơn nút thường): đẩy lên Messenger Profile của Page', [iceIds.map((x) => x.question), (await api.as(owner).call('fb_scripts', { book_id: VG })).ice_sync.status],
+  [['Cửa hàng Gốm Vũ Gia ở đâu ạ, em muốn qua xem hàng?', 'Giờ mở cửa?'], 'xong']);
+n0 = sent.length;
+await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: '7005' }, recipient: { id: PAGE }, timestamp: Date.now(), postback: { mid: 'pb1', title: 'Giờ mở cửa?', payload: iceIds[1]?.payload } }] }] });
+C('Khách bấm câu hỏi thường gặp: gửi câu trả lời', sent.slice(n0).map((x) => x.body.message?.text).filter(Boolean), ['Dạ bên em mở cửa 8h–21h ạ.']);
+n0 = sent.length;
+await api.as(owner).call('fb_script_delete', { book_id: VG, id: auto.ice_script.id });
+flushMessengerSoon(); await repliesSettled();
+prof = sent.slice(n0).find((x) => x.url.includes('/me/messenger_profile'));
+C('Xóa câu hỏi thường gặp: gỡ khỏi Page', prof?.body, { fields: ['ice_breakers'] });
+
+await E('Không giao khách cho người không xem được Messenger', () => api.as(owner).call('fb_assign_save', { book_id: VG, user_id: kho }), 'chưa được xem Messenger');
+auto = await api.as(owner).call('fb_assign_save', { book_id: VG, user_id: owner });
+await hook(msg('7006', 'Chào shop'));
+const mine = await api.as(owner).call('fb_leads', { book_id: VG, mine: true });
+C('Khách mới giao cho người phụ trách, lọc "Khách của tôi"', [auto.assign_to === owner, mine.rows.map((l) => l.psid), mine.mine], [true, ['7006'], 1]);
+const l7006 = mine.rows[0];
+await api.as(owner).call('fb_lead_update', { book_id: VG, id: l7006.id, assignee: null });
+C('Đổi người phụ trách của một khách', (await api.as(owner).call('fb_leads', { book_id: VG, mine: true })).mine, 0);
+await api.as(owner).call('fb_assign_save', { book_id: VG, user_id: null });
+
+const pageSc = await api.as(owner).call('fb_script_save', { book_id: VG, ad_id: 'page', name: 'Tin trả lời tự động', steps: [say('Dạ Gốm Vũ Gia chào anh/chị ạ.')] });
+n0 = sent.length;
+await hook(msg('7007', 'Alo'));
+C('Bot tư vấn tắt: khách nhắn lần đầu nhận tin trả lời tự động', sent.slice(n0).map((x) => x.body.message?.text).filter(Boolean), ['Dạ Gốm Vũ Gia chào anh/chị ạ.']);
+C('Danh sách tự động hóa đếm số lần chạy 7 ngày', [pageSc.page_script.runs, (await api.as(owner).call('fb_scripts', { book_id: VG })).page_script.runs], [0, 1]);
+
 finish('Messenger');

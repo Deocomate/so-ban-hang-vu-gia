@@ -54,8 +54,8 @@ export function FbLeadsPage(nav) {
   return (
     <>
       <div className="page-head mx-head"><h1 className="page-title">Messenger</h1>
-        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hop-thu', label: 'Hộp thư' }, { value: 'phan-tich', label: 'Phân tích' }, { value: 'kich-ban', label: 'Trả lời tự động' }]} /></div>
-      {tab === 'hop-thu' ? <Inbox go={nav.go} /> : tab === 'phan-tich' ? <Analytics /> : <Scripts />}
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hop-thu', label: 'Hộp thư' }, { value: 'phan-tich', label: 'Phân tích' }, { value: 'kich-ban', label: 'Tự động hóa' }]} /></div>
+      {tab === 'hop-thu' ? <Inbox go={nav.go} /> : tab === 'phan-tich' ? <Analytics /> : <Scripts go={nav.go} />}
     </>
   );
 }
@@ -95,7 +95,7 @@ function useFill(ref, min = 400) {
   }, [ref, min]);
   return h ? { height: h } : undefined;
 }
-const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ['cham_soc', 'Cần chăm sóc lại'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
+const FILTERS = [['', 'Tất cả'], ['cho_tra_loi', 'Chờ trả lời'], ['cua_toi', 'Khách của tôi'], ['cham_soc', 'Cần chăm sóc lại'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])];
 
 function Inbox({ go }) {
   const { can } = useApp();
@@ -103,14 +103,14 @@ function Inbox({ go }) {
   const [q, setQ] = useState(''); const [term, setTerm] = useState('');
   const [tick, setTick] = useState(0); const [sel, setSel] = useState(null); const [side, setSide] = useState(false);
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
-  const r = useRpcData('fb_leads', { status: filter || null, ad_id: ad || null, q: term, quiet: Number(quiet), t: tick });
+  const r = useRpcData('fb_leads', { status: filter && filter !== 'cua_toi' ? filter : null, mine: filter === 'cua_toi', ad_id: ad || null, q: term, quiet: Number(quiet), t: tick });
   const d = r.data;
   const syncing = d?.sync?.status === 'cho' || d?.sync?.status === 'dang_chay';
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), syncing ? 4000 : 30000); return () => clearInterval(id); }, [syncing]);
   useEffect(() => { if (!sel && d?.rows?.length && isWide()) setSel(d.rows[0].id); }, [d, sel]);
   const box = useRef(null); const fit = useFill(box);
   const synced = d?.sync?.status === 'xong';
-  const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : k === 'cham_soc' ? d.care : d.counts[k]);
+  const count = (k) => (!d ? null : k === '' ? d.all : k === 'cho_tra_loi' ? d.waiting : k === 'cua_toi' ? d.mine : k === 'cham_soc' ? d.care : d.counts[k]);
   const adOpts = useMemo(() => [{ value: '', label: 'Mọi nguồn' }, ...(d?.ads || []).map((a) => ({ value: a.ad_id, label: `${a.ad_name || a.ad_title || a.script_name || a.ad_id} (${a.n})` })),
     { value: 'none', label: 'Nhắn trực tiếp (không qua quảng cáo)' }], [d?.ads]);
   return (
@@ -281,6 +281,9 @@ function LeadSide({ l, go, onDeleted }) {
       <div className="mx-side-sec">
         <Select value={l.status} disabled={!edit || busy} aria-label="Trạng thái khách" options={Object.entries(STATUS).map(([k, [lb]]) => ({ value: k, label: lb }))}
           onChange={(k) => k !== l.status && run('fb_lead_update', { id, status: k }, `Đã chuyển sang “${STATUS[k][0]}”`)} />
+        {l.members?.length > 0 && <Select value={l.assignee || ''} disabled={!edit || busy} aria-label="Người phụ trách"
+          options={[{ value: '', label: 'Chưa có người phụ trách' }, ...l.members.map((m) => ({ value: m.id, label: `Phụ trách: ${m.name}` }))]}
+          onChange={(v) => v !== (l.assignee || '') && run('fb_lead_update', { id, assignee: v || null }, v ? 'Đã giao người phụ trách' : 'Đã bỏ người phụ trách')} />}
         <div className="mx-side-2">
           <Input value={f.name} onChange={set('name')} disabled={!edit} placeholder="Tên khách" aria-label="Tên khách" />
           <Input value={f.phone} onChange={set('phone')} disabled={!edit} inputMode="tel" placeholder="Số điện thoại" aria-label="Số điện thoại" title="Tự điền khi khách gõ SĐT trong tin" />
@@ -521,19 +524,209 @@ const AD_FILTERS = [['', 'Tất cả'], ['chay', 'Đang chạy'], ['khach', 'Có
 const adPass = (a, f) => (f === 'chay' ? a.status === 'ACTIVE' : f === 'khach' ? a.leads > 0 : f === 'kb' ? !!a.script : f === 'chua' ? !a.script : true);
 const STALE_MS = 3 * 3600e3;   // mở tab mà quảng cáo kéo đã quá 3 giờ: tự kéo lại
 
-// Thẻ trả lời tự động không theo quảng cáo (kịch bản chung, tin ngoài giờ)
-function AutoCard({ icon, title, sub, sc, can, onOpen }) {
+// ---------- Tự động hóa: các mục của Page (thay mục Tự động hóa của Meta Business Suite) ----------
+const GOAL = { chao: 'Chào mừng mọi người', tin: 'Chia sẻ thông tin', xep: 'Sắp xếp tin nhắn', hd: 'Tạo hoạt động', tv: 'Tư vấn bán hàng' };
+const AI_MODE = { tat: 'Đang tắt', thu: 'Chỉ chạy thử (#thu ai)', bat: 'Đang bật' };
+const ICE_SYNC = { cho: ['Đang đưa lên Messenger…', ''], dang_gui: ['Đang đưa lên Messenger…', ''], xong: ['Đã hiện trên Messenger', 'on'], loi: ['Chưa đưa lên Messenger được', 'bad'] };
+const MAP_LINK = 'https://www.google.com/maps/search/?api=1&query=18+Cao+Giang+B%C3%A1t+Tr%C3%A0ng+H%C3%A0+N%E1%BB%99i';
+const PLACEHOLDER_TEXT = /\[[^\]]{3,}\]/;   // "[điền số của cửa hàng]": phần mẫu chưa thay
+// Mẫu điền sẵn cho các mục từ khóa (giống các gợi ý Giờ hoạt động / Thông tin liên hệ / Vị trí của Meta)
+function kwPresets(hours) {
+  const h = (hours || '08:00-21:00').replace('-', ' đến ');
+  return {
+    custom: { icon: 'tag', title: 'Từ khóa tùy chỉnh', desc: 'Trả lời tin nhắn chứa từ khóa cụ thể.', name: '', keywords: [], text: '' },
+    hours: { icon: 'clock', title: 'Giờ hoạt động', desc: 'Trả lời tin nhắn hỏi về giờ mở cửa.', name: 'Giờ hoạt động',
+      keywords: ['giờ mở cửa', 'mấy giờ mở cửa', 'mấy giờ đóng cửa', 'giờ làm việc', 'mở cửa đến mấy giờ', 'có mở cửa không'],
+      text: `Dạ Gốm Vũ Gia mở cửa từ ${h} hằng ngày ạ. Anh/chị cứ qua cửa hàng xem hàng trực tiếp, hoặc nhắn em tư vấn ngay tại đây nhé.` },
+    contact: { icon: 'phone', title: 'Thông tin liên hệ', desc: 'Trả lời tin nhắn hỏi số điện thoại, Zalo của cửa hàng.', name: 'Thông tin liên hệ',
+      keywords: ['số điện thoại shop', 'sđt shop', 'hotline', 'zalo shop', 'số zalo', 'liên hệ thế nào', 'xin số điện thoại'],
+      text: 'Dạ anh/chị liên hệ Gốm Vũ Gia qua số điện thoại / Zalo [điền số của cửa hàng], hoặc nhắn ngay tại đây, em luôn sẵn sàng tư vấn cho mình ạ.' },
+    place: { icon: 'route', title: 'Vị trí', desc: 'Trả lời tin nhắn hỏi địa chỉ cửa hàng.', name: 'Vị trí cửa hàng',
+      keywords: ['địa chỉ', 'ở đâu', 'cửa hàng ở', 'shop ở', 'chỉ đường', 'vị trí cửa hàng'],
+      text: `Dạ cửa hàng Gốm Vũ Gia ở 18 Cao Giang, Bát Tràng, Hà Nội ạ. Anh/chị qua xem hàng trực tiếp nhé, bản đồ đây ạ: ${MAP_LINK}` },
+  };
+}
+const kwNodes = (text) => [{ ...newNode('Bắt đầu'), id: 'start', steps: [say(text, 0)] }];
+
+function AutoSwitch({ on, disabled, onChange, label }) {
   return (
-    <button type="button" className="kb-auto" onClick={can ? onOpen : undefined} disabled={!can && !sc}>
-      <span className="kb-auto-ico"><Icon name={icon} size={18} /></span>
-      <span className="kb-auto-main"><b>{title}</b><span className="small muted">{sub}</span></span>
-      <span className={`mx-ad-script${sc ? (sc.active ? ' on' : ' off') : ''}`}>{sc ? (sc.active ? 'Đang bật' : 'Đang tắt') : can ? 'Chưa soạn' : 'Chưa có'}</span>
-    </button>
+    <button type="button" role="switch" aria-checked={!!on} aria-label={label} title={on ? 'Đang bật · bấm để tắt' : 'Đang tắt · bấm để bật'}
+      className={`au-sw${on ? ' on' : ''}`} disabled={disabled} onClick={() => onChange(!on)}><span /></button>
+  );
+}
+// Một dòng trong danh sách: trạng thái (công tắc / nhãn), tên + mô tả, mục tiêu, số lần chạy 7 ngày, nút sửa
+function AutoRow({ icon, name, sub, goal, state, runs, last, action, children }) {
+  return (
+    <div className="au-row">
+      <div className="au-state">{state}</div>
+      <span className="au-ico"><Icon name={icon} size={17} /></span>
+      <div className="au-main"><b>{name}</b>{sub && <span className="small muted">{sub}</span>}{children}</div>
+      <span className="au-goal small">{goal}</span>
+      <span className="au-runs small muted">{runs == null ? '' : runs ? <><b>{runs}</b> lần / 7 ngày{last ? <><br />gần nhất {agoText(last)}</> : null}</> : 'Chưa chạy trong 7 ngày'}</span>
+      <div className="au-act">{action}</div>
+    </div>
+  );
+}
+const Fixed = ({ children = 'Luôn bật', tone = '' }) => <span className={`au-fixed ${tone}`}>{children}</span>;
+
+function Automations({ d, go, onForm, onIce, onAds, reload }) {
+  const { can } = useApp();
+  const { run, busy } = useAction();
+  const [q, setQ] = useState('');
+  const ed = d.can_edit;
+  const P = kwPresets(d.away_script?.hours);
+  const full = (sc) => sc && d.scripts.find((x) => x.id === sc.id);
+  const toggle = (sc, name) => (active) => run('fb_script_active', { id: sc.id, active }, `${active ? 'Đã bật' : 'Đã tắt'} “${name}”`).then((x) => x && reload());
+  const sw = (sc, name) => (sc ? <AutoSwitch on={sc.active} disabled={!ed || busy} onChange={toggle(sc, name)} label={`Bật/tắt ${name}`} /> : <Fixed tone="muted">Chưa thiết lập</Fixed>);
+  const editBtn = (sc, onOpen) => (ed || sc ? <Btn small onClick={onOpen}>{!sc ? 'Thiết lập' : ed ? 'Chỉnh sửa' : 'Xem'}</Btn> : null);
+  const newKw = (k) => onForm({ ad_id: 'kw:new', name: P[k].name, keywords: P[k].keywords, nodes: kwNodes(P[k].text) });
+  const ice = d.ice_script; const sync = ICE_SYNC[d.ice_sync?.status];
+  const adOn = d.scripts.filter((s) => /^\d+$/.test(s.ad_id) && s.active).length;
+  const members = [{ value: '', label: 'Không giao' }, ...d.members.map((m) => ({ value: m.id, label: m.name }))];
+  const rows = [
+    { k: 'ai', name: 'Bot tư vấn AI', goal: GOAL.tv, el: <AutoRow icon="chat" name="Bot tư vấn AI" goal={GOAL.tv}
+      sub="Hỏi cỡ ban thờ, dòng men, gửi mẫu kèm ảnh rồi xin SĐT. Trả lời các tin không khớp mục từ khóa nào."
+      state={<Fixed tone={d.ai.mode === 'bat' ? 'on' : 'muted'}>{AI_MODE[d.ai.mode] || 'Đang tắt'}</Fixed>}
+      action={can('owner') ? <Btn small onClick={() => go?.('cai-dat', 'ai-bot')}>Thiết lập</Btn> : null} /> },
+    { k: 'page', name: 'Tin trả lời tự động', goal: GOAL.chao, el: <AutoRow icon="chat" name="Tin trả lời tự động" goal={GOAL.chao} state={sw(d.page_script, 'Tin trả lời tự động')}
+      sub="Gửi khi khách nhắn vào Page lần đầu (không qua quảng cáo) mà bot tư vấn không trả lời khách đó."
+      runs={d.page_script?.runs} last={d.page_script?.last_run} action={editBtn(d.page_script, () => onForm(full(d.page_script) || { ad_id: 'page' }))} /> },
+    { k: 'away', name: 'Tin nhắn vắng mặt', goal: GOAL.chao, el: <AutoRow icon="clock" name="Tin nhắn vắng mặt" goal={GOAL.chao} state={sw(d.away_script, 'Tin nhắn vắng mặt')}
+      sub={d.away_script ? `Gửi khi khách nhắn ngoài giờ ${d.away_script.hours.replace('-', '–')}, mỗi khách tối đa 12 giờ một lần.` : 'Gửi khi khách nhắn ngoài giờ làm việc.'}
+      runs={d.away_script?.runs} last={d.away_script?.last_run} action={editBtn(d.away_script, () => onForm(full(d.away_script) || { ad_id: 'away' }))} /> },
+    { k: 'ice', name: 'Câu hỏi thường gặp', goal: GOAL.tin, el: <AutoRow icon="info" name="Câu hỏi thường gặp" goal={GOAL.tin} state={sw(ice, 'Câu hỏi thường gặp')}
+      sub={ice?.questions?.length ? ice.questions.join(' · ') : 'Tối đa 4 câu hỏi hiện sẵn khi khách mở hộp thư lần đầu, khách bấm là nhận câu trả lời.'}
+      runs={ice?.runs} last={ice?.last_run} action={editBtn(ice, () => onIce(ice ? { id: ice.id } : {}))}>
+      {ice && sync && <span className={`au-sync small ${sync[1]}`} title={d.ice_sync.note || ''}>{ice.active ? sync[0] : 'Đang tắt: đã gỡ khỏi Messenger'}{ice.active && d.ice_sync.note ? `: ${d.ice_sync.note}` : ''}</span>}
+    </AutoRow> },
+    ...d.keyword_scripts.map((s) => ({ k: s.id, name: s.name, goal: GOAL.tin, el: <AutoRow icon="tag" name={s.name} goal={GOAL.tin} state={sw(s, s.name)}
+      sub={<>Từ khóa: {s.keywords.join(', ')}</>} runs={s.runs} last={s.last_run} action={editBtn(s, () => onForm(full(s)))} /> })),
+    { k: 'assign', name: 'Chỉ định người phụ trách', goal: GOAL.xep, el: <AutoRow icon="users" name="Chỉ định người phụ trách" goal={GOAL.xep}
+      state={<Fixed tone={d.assign_to ? 'on' : 'muted'}>{d.assign_to ? 'Đang bật' : 'Đang tắt'}</Fixed>}
+      sub="Khách mới nhắn vào Page tự giao cho người này. Hộp thư có lọc “Khách của tôi”, đổi người phụ trách từng khách ở cột bên phải hội thoại.">
+      <div className="au-inline"><Select value={d.assign_to || ''} disabled={!ed || busy} options={members} aria-label="Người phụ trách khách mới"
+        onChange={(v) => run('fb_assign_save', { user_id: v || null }, v ? 'Đã chọn người phụ trách khách mới' : 'Đã thôi giao khách mới').then((x) => x && reload())} /></div>
+    </AutoRow> },
+    { k: 'wait', name: 'Xác định tin nhắn chưa trả lời', goal: GOAL.xep, el: <AutoRow icon="bell" name="Xác định tin nhắn chưa trả lời" goal={GOAL.xep} state={<Fixed />}
+      sub="Khách nhắn sau lần Page trả lời cuối hiện ở lọc “Chờ trả lời” của Hộp thư; khách im lâu hiện ở “Cần chăm sóc lại”." /> },
+    { k: 'lead', name: 'Khách hàng tiềm năng', goal: GOAL.hd, el: <AutoRow icon="star" name="Khách hàng tiềm năng" goal={GOAL.hd} state={<Fixed />}
+      sub="Khách để lại số điện thoại tự chuyển “Tiềm năng”; nhân viên trả lời trong hộp thư tự chuyển “Đã tư vấn”." /> },
+    { k: 'ads', name: 'Kịch bản theo quảng cáo', goal: GOAL.chao, el: <AutoRow icon="chart" name="Kịch bản theo quảng cáo" goal={GOAL.chao}
+      state={<Fixed tone={adOn ? 'on' : 'muted'}>{adOn ? `${adOn} đang bật` : 'Chưa bật'}</Fixed>} runs={d.ad_runs}
+      sub="Khách bấm “Gửi tin nhắn” trên quảng cáo nhận kịch bản của quảng cáo đó, mỗi khách tối đa mỗi ngày một lần." action={<Btn small onClick={onAds}>Xem</Btn>} /> },
+    { k: 'cmt', name: 'Bình luận để nhắn tin', goal: GOAL.tin, el: <AutoRow icon="ext" name="Bình luận để nhắn tin" goal={GOAL.tin} state={<Fixed tone="muted">Do Meta làm</Fixed>}
+      sub="Khách bình luận bài viết thì Page tự nhắn riêng. Mục này để Meta Business Suite xử lý."
+      action={<a className="btn btn-sm" href="https://business.facebook.com/latest/inbox/automated_responses" target="_blank" rel="noreferrer">Mở Meta</a>} /> },
+  ];
+  const t = norm(q.trim());
+  const shown = rows.filter((r) => !t || norm(`${r.name} ${r.goal}`).includes(t));
+  const hasKw = (name) => d.keyword_scripts.some((s) => norm(s.name) === norm(name));
+  const tips = !ed ? [] : [
+    ...Object.entries(P).filter(([k, p]) => k === 'custom' || !hasKw(p.name)).map(([k, p]) => ({ k, icon: p.icon, title: p.title, desc: p.desc, open: () => newKw(k) })),
+    ...(!ice ? [{ k: 'ice', icon: 'info', title: 'Câu hỏi thường gặp', desc: 'Câu hỏi khách bấm được ngay khi mở hộp thư.', open: () => onIce({}) }] : []),
+    ...(!d.page_script ? [{ k: 'page', icon: 'chat', title: 'Tin trả lời tự động', desc: 'Chào khách nhắn vào Page lần đầu.', open: () => onForm({ ad_id: 'page' }) }] : []),
+    ...(!d.away_script ? [{ k: 'away', icon: 'clock', title: 'Tin nhắn vắng mặt', desc: 'Báo khách khi nhắn ngoài giờ làm việc.', open: () => onForm({ ad_id: 'away' }) }] : []),
+  ];
+  return (
+    <div className="stack">
+      <div className="au-intro small muted">Các mục ở đây thay cho <b>Hộp thư → Tự động hóa</b> của Meta Business Suite. Mục nào bật trong sổ thì tắt mục tương ứng bên Meta, để khách không nhận hai tin.
+        Thứ tự trả lời một tin của khách: nút khách bấm → mục từ khóa → kịch bản quảng cáo → bot tư vấn AI → tin trả lời tự động / vắng mặt.</div>
+      {tips.length > 0 && <div className="au-tips-wrap"><b>Gợi ý cho bạn</b>
+        <div className="au-tips">{tips.map((x) => (
+          <div key={x.k} className="au-tip"><span className="au-ico"><Icon name={x.icon} size={17} /></span><b>{x.title}</b><span className="small muted grow">{x.desc}</span>
+            <Btn small onClick={x.open}>Dùng thử</Btn></div>))}</div></div>}
+      <div className="au-list">
+        <div className="au-list-head"><b>Tự động hóa của bạn</b><span className="grow" /><div style={{ flex: '0 1 300px' }}><Search value={q} onChange={setQ} placeholder="Tìm theo tên hoặc mục tiêu" /></div>
+          {ed && <Btn kind="primary" small icon="plus" onClick={() => newKw('custom')}>Thêm mục từ khóa</Btn>}</div>
+        <div className="au-cols small muted"><span>Trạng thái</span><span /><span>Tên</span><span>Mục tiêu</span><span>Đã chạy</span><span /></div>
+        {shown.map((r) => <React.Fragment key={r.k}>{r.el}</React.Fragment>)}
+        {shown.length === 0 && <div className="mx-empty muted">Không có mục nào khớp “{q}”</div>}
+      </div>
+    </div>
   );
 }
 
-function Scripts() {
+// Từ khóa: gõ rồi Enter hoặc dấu phẩy để thêm; dán danh sách cách nhau bằng dấu phẩy
+function KeywordInput({ value, onChange }) {
+  const [t, setT] = useState('');
+  const add = (s) => {
+    const list = s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+    const seen = new Set(value.map((x) => norm(x)));
+    const fresh = list.filter((x) => { const k = norm(x); if (seen.has(k)) return false; seen.add(k); return true; });
+    if (fresh.length) onChange([...value, ...fresh].slice(0, 30));
+    setT('');
+  };
+  return (
+    <div className="au-kw">
+      {value.map((k) => <span key={k} className="au-chip">{k}<button type="button" aria-label={`Bỏ từ khóa ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}><Icon name="x" size={12} /></button></span>)}
+      <input className="au-kw-in" value={t} maxLength={60} placeholder={value.length ? 'Thêm từ khóa…' : 'Gõ từ khóa rồi Enter, ví dụ: địa chỉ'}
+        onChange={(e) => (/[,;]/.test(e.target.value) ? add(e.target.value) : setT(e.target.value))}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(t); } else if (e.key === 'Backspace' && !t && value.length) onChange(value.slice(0, -1)); }}
+        onBlur={() => t.trim() && add(t)} onPaste={(e) => { const s = e.clipboardData.getData('text'); if (/[,;\n]/.test(s)) { e.preventDefault(); add(s); } }} />
+    </div>
+  );
+}
+
+// Câu hỏi thường gặp: tối đa 4 câu (Meta hiện sẵn trên hộp thư trống của khách), mỗi câu kèm các tin trả lời
+const MAX_ICE = 4;
+const iceRow = (q = '', text = '') => ({ k: uid(), q, steps: [say(text, 0)] });
+function IceForm({ script, onClose }) {
+  const { rpc } = useApp();
+  const { run, busy } = useAction();
+  const [f, setF] = useState(() => (script.id ? null : { id: null, name: 'Câu hỏi thường gặp', active: true, natural: true, rows: [
+    iceRow('Cửa hàng ở đâu ạ?', 'Dạ cửa hàng Gốm Vũ Gia ở 18 Cao Giang, Bát Tràng, Hà Nội ạ. Anh/chị qua xem hàng trực tiếp nhé.'),
+    iceRow('Tư vấn bộ đồ thờ theo cỡ ban', 'Dạ anh/chị cho em xin chiều dài ban thờ nhà mình (ví dụ 1m53, 1m75) để em gửi mẫu phù hợp ạ.')] }));
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    if (!script.id) return;
+    rpc('fb_script_get', { id: script.id }).then((s) => {
+      const start = s.nodes[0];
+      setF({ id: s.id, name: s.name, active: s.active, natural: s.natural,
+        rows: start.buttons.map((b) => ({ k: uid(), q: b.q, steps: withKeys(s.nodes.find((n) => n.id === b.to)?.steps || []) })) });
+    }).catch(setErr);
+  }, [script.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const upd = (k, v) => setF((x) => ({ ...x, rows: x.rows.map((r) => (r.k === k ? { ...r, ...v } : r)) }));
+  const save = async () => {
+    const bad = f.rows.findIndex((r) => !r.q.trim() || !r.steps.some(filled));
+    if (!f.rows.length) { setErr('Thêm ít nhất một câu hỏi'); return; }
+    if (bad >= 0) { setErr(`Câu hỏi ${bad + 1} cần có chữ và ít nhất một tin trả lời`); return; }
+    setErr(null);
+    const nodes = [{ id: 'start', title: 'Câu hỏi thường gặp', steps: [], ask: null, after: null, buttons: f.rows.map((r, i) => ({ q: r.q.trim(), to: `q${i + 1}` })) },
+      ...f.rows.map((r, i) => ({ id: `q${i + 1}`, title: r.q.trim().slice(0, 60), steps: stepsOut(r.steps), buttons: [], ask: null, after: null }))];
+    if (await run('fb_script_save', { id: f.id, ad_id: 'ice', name: f.name, active: f.active, natural: f.natural, nodes }, 'Đã lưu câu hỏi thường gặp')) onClose();
+  };
+  const del = async () => { if (window.confirm('Xóa câu hỏi thường gặp? Các câu hỏi sẽ được gỡ khỏi Messenger.') && await run('fb_script_delete', { id: f.id }, 'Đã xóa câu hỏi thường gặp')) onClose(); };
+  return (
+    <Modal title="Câu hỏi thường gặp" size="xl" className="kb-modal" onClose={onClose}
+      footer={f && <><Check checked={f.active} onChange={(v) => setF((x) => ({ ...x, active: v }))}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa</Btn>}<span className="grow" />
+        <Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu</Btn></>}>
+      <ErrorBox error={err} />
+      {!f && !err && <div className="muted">Đang mở…</div>}
+      {f && <div className="au-ice">
+        <div className="stack">
+          <div className="small muted">Khách mở hộp thư với Page lần đầu sẽ thấy sẵn các câu hỏi này (tối đa {MAX_ICE} câu, mỗi câu tối đa 80 ký tự). Khách bấm câu nào, sổ gửi các tin trả lời của câu đó.
+            Lưu xong sổ tự đưa câu hỏi lên Messenger; tắt hoặc xóa thì gỡ xuống.</div>
+          {f.rows.map((r, i) => (
+            <div key={r.k} className="au-ice-q">
+              <div className="row gap"><span className="kb-num">{i + 1}</span>
+                <Input value={r.q} onChange={(q) => upd(r.k, { q })} maxLength={80} placeholder="Ví dụ: Cửa hàng ở đâu ạ?" aria-label={`Câu hỏi ${i + 1}`} />
+                <span className="small muted">{r.q.length}/80</span>
+                <button type="button" className="icon-btn" aria-label={`Bỏ câu hỏi ${i + 1}`} title="Bỏ câu hỏi" onClick={() => setF((x) => ({ ...x, rows: x.rows.filter((y) => y.k !== r.k) }))}><Icon name="trash" size={15} /></button></div>
+              <StepList steps={r.steps} onChange={(steps) => upd(r.k, { steps })} max={MAX_REPLY_STEPS} hint="Câu trả lời gửi khi khách bấm câu hỏi này" />
+            </div>))}
+          {f.rows.length < MAX_ICE && <div><Btn icon="plus" onClick={() => setF((x) => ({ ...x, rows: [...x.rows, iceRow()] }))}>Thêm câu hỏi</Btn></div>}
+        </div>
+        <div className="kb-side"><div className="field-label">Khách thấy khi mở hộp thư</div>
+          <div className="au-ice-prev">{f.rows.filter((r) => r.q.trim()).map((r) => <span key={r.k} className="au-ice-pill">{r.q.trim()}</span>)}
+            {!f.rows.some((r) => r.q.trim()) && <span className="small muted">Chưa có câu hỏi</span>}</div></div>
+      </div>}
+    </Modal>
+  );
+}
+
+function Scripts({ go }) {
   const { rpc, can } = useApp();
+  const [ice, setIce] = useState(null); const adsRef = useRef(null);
   const [tick, setTick] = useState(0);
   const r = useRpcData('fb_scripts', { t: tick });
   const d = r.data; const s = d?.ads_sync;
@@ -564,13 +757,8 @@ function Scripts() {
       {d && d.mode !== 'bat' && <Note tone="warn">Page đang ở chế độ <b>{MODE[d.mode]}</b>: kịch bản chưa tự gửi cho khách bấm quảng cáo. Bật ở <b>Thiết lập → Messenger</b>.
         {d.mode === 'thu' && <> Để thử, nhắn vào Page “<b>#thu</b> &lt;mã quảng cáo&gt;”.</>}</Note>}
       {s && !(s.ready && s.status === 'xong') && <AdsBar s={s} canSync={d.can_sync} owner={can('owner')} onRun={() => setTick((x) => x + 1)} />}
-      {d && <div className="kb-autos">
-        <AutoCard icon="chat" title="Khách nhắn thẳng vào Page" sub="Lần đầu, không qua quảng cáo" sc={d.page_script} can={d.can_edit}
-          onOpen={() => setForm(d.scripts.find((x) => x.id === d.page_script?.id) || { ad_id: 'page' })} />
-        <AutoCard icon="clock" title="Tin nhắn ngoài giờ" sub={d.away_script ? `Ngoài ${d.away_script.hours.replace('-', '–')}` : 'Khách nhắn ngoài giờ làm việc'} sc={d.away_script} can={d.can_edit}
-          onOpen={() => setForm(d.scripts.find((x) => x.id === d.away_script?.id) || { ad_id: 'away' })} />
-      </div>}
-      <div className="kb-ads-head"><b>Kịch bản theo quảng cáo</b><span className="small muted">khách bấm “Gửi tin nhắn” trên quảng cáo · mỗi khách tối đa mỗi ngày một lần</span></div>
+      {d && <Automations d={d} go={go} onForm={setForm} onIce={setIce} onAds={() => adsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} reload={() => setTick((x) => x + 1)} />}
+      <div className="kb-ads-head" ref={adsRef}><b>Kịch bản theo quảng cáo</b><span className="small muted">khách bấm “Gửi tin nhắn” trên quảng cáo · mỗi khách tối đa mỗi ngày một lần</span></div>
       <div className="row gap wrap">
         <div style={{ flex: '1 1 260px', maxWidth: 420 }}><Search value={q} onChange={setQ} placeholder="Tìm tên quảng cáo, chiến dịch, nội dung, ID" /></div>
         <div className="mx-filters">{AD_FILTERS.map(([k, l]) => (
@@ -597,7 +785,8 @@ function Scripts() {
         </button>))}</div>
       {view && <Modal title="Chi tiết quảng cáo" onClose={() => setView(null)}><AdCard ad={view} full />
         {view.script && <div className="small" style={{ marginTop: 8 }}>Kịch bản: <b>{view.script.name}</b> · {view.script.active ? 'đang bật' : 'đang tắt'}</div>}</Modal>}
-      {form && d && <ScriptForm script={form} ads={ads} onClose={() => setForm(null)} />}
+      {form && d && <ScriptForm script={form} ads={ads} onClose={() => { setForm(null); setTick((x) => x + 1); }} />}
+      {ice && <IceForm script={ice} onClose={() => { setIce(null); setTick((x) => x + 1); }} />}
     </div>
   );
 }
@@ -901,10 +1090,11 @@ function ScriptForm({ script, ads = [], onClose }) {
   const { run, busy } = useAction();
   const adItems = useMemo(() => ads.map((a) => ({ ...a, id: a.ad_id, code: a.ad_id })), [ads]);
   const away = script.ad_id === 'away';
-  const general = script.ad_id === 'page' || away;
-  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || (away ? 'Tin nhắn ngoài giờ' : general ? 'Kịch bản chung' : ''), active: s.active !== false, natural: s.natural !== false,
-    hours: s.hours || '08:00-21:00',
-    nodes: s.nodes ? s.nodes.map((n) => ({ ...n, steps: withKeys(n.steps), buttons: (n.buttons || []).map((b) => btn(b.q, b.to)) })) : away ? awayFlow()
+  const kw = String(script.ad_id || '').startsWith('kw:');
+  const general = script.ad_id === 'page' || away || kw;
+  const init = (s) => ({ id: s.id || null, ad_id: s.ad_id || '', name: s.name || (away ? 'Tin nhắn vắng mặt' : kw ? '' : general ? 'Tin trả lời tự động' : ''), active: s.active !== false, natural: s.natural !== false,
+    hours: s.hours || '08:00-21:00', keywords: s.keywords || [],
+    nodes: s.nodes ? s.nodes.map((n) => ({ ...n, steps: withKeys(n.steps), buttons: (n.buttons || []).map((b) => btn(b.q, b.to)) })) : away ? awayFlow() : kw ? kwNodes('')
       : [{ ...newNode('Bắt đầu'), id: 'start', steps: [say('Dạ Gốm Vũ Gia xin chào anh/chị ạ. Anh/chị đang quan tâm dòng sản phẩm nào để em tư vấn ạ?', 0)] }] });
   const [f, setF] = useState(() => (script.id ? null : init(script)));
   const [err, setErr] = useState(null);
@@ -956,15 +1146,20 @@ function ScriptForm({ script, ads = [], onClose }) {
   const save = async () => {
     const bad = todo.find((t) => t.bad);
     if (bad) { setTried(true); setSel(bad.id); return; }
+    if (kw && !f.keywords.length) { setErr('Thêm ít nhất một từ khóa'); return; }
+    const ph = f.nodes.find((n) => n.steps.some((s) => s.type === 'text' && PLACEHOLDER_TEXT.test(s.text)));
+    if (ph) { setErr('Thay phần trong ngoặc vuông [ ] bằng thông tin thật của cửa hàng trước khi lưu'); setSel(ph.id); return; }
+    setErr(null);
     const nodes = f.nodes.map((n) => ({ id: n.id, title: n.title, ask: n.ask, after: n.after, steps: stepsOut(n.steps),
       buttons: n.buttons.filter((b) => b.q.trim() || b.to).map((b) => ({ q: b.q.trim(), to: b.to })) }));
-    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes, ...(away ? { hours: f.hours } : {}) }, 'Đã lưu kịch bản')) onClose();
+    if (await run('fb_script_save', { id: f.id, ad_id: f.ad_id.trim(), name: f.name, active: f.active, natural: f.natural, nodes, ...(away ? { hours: f.hours } : {}), ...(kw ? { keywords: f.keywords } : {}) },
+      kw ? 'Đã lưu mục từ khóa' : 'Đã lưu kịch bản')) onClose();
   };
   const del = async () => { if (window.confirm(`Xóa kịch bản “${f.name}”? Khách sẽ không còn nhận tin tự động theo kịch bản này.`) && await run('fb_script_delete', { id: f.id }, 'Đã xóa kịch bản')) onClose(); };
   const ad = f && ads.find((a) => a.ad_id === f.ad_id.trim());
   const pickAd = (id) => setF((x) => ({ ...x, ad_id: id, name: x.name || adName(ads.find((a) => a.ad_id === id) || { ad_id: id }).slice(0, 100) }));
   return (
-    <Modal title={away ? 'Tin nhắn ngoài giờ làm việc' : general ? 'Kịch bản chung: khách nhắn thẳng vào Page' : script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" className="kb-modal" onClose={onClose}
+    <Modal title={away ? 'Tin nhắn vắng mặt (ngoài giờ làm việc)' : kw ? (script.id ? 'Sửa mục từ khóa' : 'Thêm mục từ khóa') : general ? 'Tin trả lời tự động: khách nhắn vào Page lần đầu' : script.id ? 'Sửa kịch bản quảng cáo' : 'Thêm kịch bản quảng cáo'} size="xl" className="kb-modal" onClose={onClose}
       footer={f && <><Check checked={f.active} onChange={set('active')}>Đang bật</Check>{f.id && <Btn icon="trash" busy={busy} onClick={del}>Xóa kịch bản</Btn>}<span className="grow" />
         <Btn onClick={onClose}>Hủy</Btn><Btn kind="primary" busy={busy} onClick={save}>Lưu kịch bản</Btn></>}>
       <ErrorBox error={err} />
@@ -972,14 +1167,16 @@ function ScriptForm({ script, ads = [], onClose }) {
       {f && <div className="stack">
         <div className="kb-top">
           {away ? <div className="small muted">Gửi khi khách nhắn <b>ngoài giờ làm việc</b> mà không kịch bản nào khác trả lời; mỗi khách tối đa 12 giờ một lần. Thử bằng “#thu ngoai gio”.</div>
-            : general ? <div className="small muted">Gửi cho khách <b>nhắn vào Page lần đầu</b> mà không qua quảng cáo (khách bấm quảng cáo thì nhận kịch bản của quảng cáo đó). Thử bằng “#thu chung”.</div> : <>
+            : kw ? <div className="small muted">Tin khách <b>chứa một trong các từ khóa</b> (không phân biệt dấu, hoa thường) thì sổ gửi các tin dưới đây, trước bot tư vấn. Tin có số điện thoại không tính; cùng khách tối đa 10 phút một lần. Thử bằng “#thu &lt;câu có từ khóa&gt;”.</div>
+            : general ? <div className="small muted">Gửi cho khách <b>nhắn vào Page lần đầu</b> mà không qua quảng cáo, khi bot tư vấn AI không trả lời khách đó (bot tắt hoặc đang tạm dừng). Khách bấm quảng cáo thì nhận kịch bản của quảng cáo đó. Thử bằng “#thu chung”.</div> : <>
             {ads.length > 0 && <Picker items={adItems} value={ad ? ad.ad_id : null} placeholder="Chọn quảng cáo…" getLabel={adName}
               getSub={(a) => [AD_ST[a.status]?.[0], a.campaign_name, `ID ${a.ad_id}`, a.script && a.script.id !== f.id ? 'đã có kịch bản' : ''].filter(Boolean).join(' · ')} onChange={pickAd} />}
             {ad && <div className="kb-ad"><AdThumb url={ad.image_url} size={48} /><span><b className="mx-ell">{adName(ad)}</b>
               {ad.campaign_name && <span className="small muted mx-ell">{ad.campaign_name}</span>}<AdLinks ad={ad} /></span></div>}
           </>}
           <div className="kb-top-row">
-            <Field label="Tên kịch bản" required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder="Ví dụ: Tư vấn ban thờ men lam" /></Field>
+            <Field label={kw ? 'Tên mục' : 'Tên kịch bản'} required><Input value={f.name} onChange={set('name')} maxLength={100} placeholder={kw ? 'Ví dụ: Giờ hoạt động' : 'Ví dụ: Tư vấn ban thờ men lam'} /></Field>
+            {kw && <Field label="Từ khóa" required hint="Enter hoặc dấu phẩy để thêm, tối đa 30 từ khóa"><KeywordInput value={f.keywords} onChange={set('keywords')} /></Field>}
             {away && <Field label="Giờ làm việc (ngoài giờ này thì gửi)"><span className="kb-hours">
               <input type="time" className="inp" value={f.hours.slice(0, 5)} onChange={(e) => set('hours')(`${e.target.value}-${f.hours.slice(6)}`)} aria-label="Bắt đầu làm việc" />
               <span className="muted">đến</span>
@@ -992,7 +1189,7 @@ function ScriptForm({ script, ads = [], onClose }) {
         <div className="kb-flow-wrap">
           <div className="kb-flow-head"><b>Các bước hội thoại</b><span className="small muted grow">Thêm lựa chọn là sổ tự tạo bước tiếp theo · <b>Soạn</b> để viết tin cho bước đó · <b>Quay lại</b> để về bước trước</span>
             <span className="small muted">{f.nodes.length}/{MAX_NODES} bước</span></div>
-          {!away && f.nodes.length === 1 && !f.nodes[0].buttons.length && <div className="kb-sample">
+          {!away && !kw && f.nodes.length === 1 && !f.nodes[0].buttons.length && <div className="kb-sample">
             <span className="grow small">Chưa biết bắt đầu thế nào? Dùng mẫu có sẵn: hỏi dòng men (Men lam, Men lam vẽ vàng, Men hoàng thổ) → hỏi cỡ ban thờ → xin SĐT gửi báo giá → cảm ơn. Sửa lại chữ và thêm ảnh cho từng bước.</span>
             <Btn small kind="primary" onClick={() => setF((x) => ({ ...x, nodes: sampleFlow(x.nodes[0].id) }))}>Dùng mẫu tư vấn ban thờ</Btn></div>}
           {todo.length > 0 && <div className={`kb-todo${tried && todo.some((t) => t.bad) ? ' bad' : ''}`}>

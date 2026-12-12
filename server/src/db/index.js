@@ -11,7 +11,7 @@ import { addAnamtileBook, defaultDocs, VARIANTS } from '../domain/books.js';
 import { DEFAULT_ROLES } from '../lib/labels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 
 // Bảng ghi nhật ký chỉnh sửa; cột bỏ qua khi so sánh UPDATE (do hệ thống tự cập nhật)
 const AUDIT_TABLES = {
@@ -157,6 +157,9 @@ const ADDED_COLUMNS = [
   ['fb_messages', 'attachments', 'text'], ['fb_messages', 'media_want', 'integer not null default 0'],
   ['fb_ad_scripts', 'steps', 'text'], ['fb_ad_scripts', 'natural', 'integer not null default 1'], ['fb_ad_scripts', 'flow', 'text'], ['fb_ad_scripts', 'hours', 'text'],
   ['fb_leads', 'choices', 'text'], ['fb_leads', 'script_wait', 'text'], ['fb_leads', 'script_wait_at', 'text'], ['fb_leads', 'care_at', 'text'],
+  // Tự động hóa Messenger: từ khóa của kịch bản từ khóa, người phụ trách khách, giao khách mới, câu hỏi thường gặp đẩy lên Meta
+  ['fb_ad_scripts', 'keywords', 'text'], ['fb_leads', 'assignee', 'text'], ['messenger_pages', 'assign_to', 'text'],
+  ['messenger_pages', 'ice_status', 'text'], ['messenger_pages', 'ice_note', 'text'], ['messenger_pages', 'ice_at', 'text'],
 ];
 
 // SQLite không sửa được CHECK của bảng đã có nên phải dựng lại bảng khách hàng để nhận đủ 5 mức giá
@@ -339,6 +342,7 @@ function migrate(db, from) {
   if (from > 0 && from < 23) seedFbAds(db);
   db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);
   db.exec(`update messenger_pages set ads_status = 'cho' where ads_status = 'dang_chay'`);
+  db.exec(`update messenger_pages set ice_status = 'cho' where ice_status = 'dang_gui'`);
   db.exec(`update fb_messages set media_want = 1 where media_want = 2`);
   // Bot tư vấn đang gửi dở khi máy chủ dừng: không gửi lại (khách có thể đã nhận một phần), lần nhắn sau bot trả lời tiếp
   db.exec(`update ai_jobs set status = 'loi', note = 'Máy chủ khởi động lại giữa chừng' where status = 'dang_gui'`);

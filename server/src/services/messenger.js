@@ -5,7 +5,7 @@
 // Việc của cùng một khách gửi lần lượt; khách khác nhau gửi song song (kịch bản có thời gian chờ giữa các tin không làm khách khác phải đợi).
 import { callService } from '../domain/rpc.js';
 import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken,
-  attText, mediaTake, mediaDone, adsTake, adsApply, adsFail, saveAdsToken } from '../domain/messenger.js';
+  attText, mediaTake, mediaDone, adsTake, adsApply, adsFail, saveAdsToken, iceTake, iceDone } from '../domain/messenger.js';
 import { flushAiSoon } from './ai-consult.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
@@ -44,6 +44,8 @@ export function flushMessengerSoon() {
           if (!items.length) break;
           for (let i = 0; i < items.length; i += MEDIA_PARALLEL) await Promise.all(items.slice(i, i + MEDIA_PARALLEL).map(runMedia));
         }
+        // Câu hỏi thường gặp vừa sửa: đẩy lên Messenger Profile của Page
+        for (let j = callService(iceTake); j; j = callService(iceTake)) await runIce(j);
       } while (again);
     } catch (e) { console.error(new Date().toISOString(), 'messenger outbox', e); }
     finally { flushing = null; }
@@ -126,6 +128,15 @@ export async function deliverSteps(j, steps) {
   } catch (e) { e.attachments = attachments; throw e; }
   return { attachments, name };
 }
+// Câu hỏi thường gặp hiện trên hộp thư trống của khách (ice_breakers); hết câu hỏi thì xóa khỏi Page
+async function runIce(j) {
+  try {
+    if (j.items.length) await graph('/me/messenger_profile', { token: j.token, json: { ice_breakers: [{ locale: 'default', call_to_actions: j.items }] } });
+    else await graph('/me/messenger_profile', { token: j.token, method: 'DELETE', json: { fields: ['ice_breakers'] } });
+    callService(iceDone, { book_id: j.book_id, ok: true });
+  } catch (e) { callService(iceDone, { book_id: j.book_id, ok: false, note: e.message }); }
+}
+
 async function runJob(j) {
   try {
     const { attachments, name } = await deliverSteps(j, j.steps);

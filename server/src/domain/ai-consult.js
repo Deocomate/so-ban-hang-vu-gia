@@ -197,6 +197,9 @@ function startConvo(book, lead, s, { tester = 0, adId = lead.ad_id, skip = false
   return convoOf(lead.id);
 }
 const botOn = (page, s, c) => page.mode !== 'tat' && s.mode !== 'tat' && (!!c?.tester || (s.mode === 'bat' && page.mode === 'bat'));
+// Bot có đang trả lời khách này không (bật cho Page, khách không bị tạm dừng): tin chào tự động của Page chỉ gửi khi bot không trả lời
+export function aiWillReply(page, lead) { const s = settingsOf(page.book_id); const c = convoOf(lead.id); return botOn(page, s, c) && !pausedNow(c); }
+export function aiSummary(book) { const s = settingsOf(book); return { mode: s.mode, priority: s.priority, has_key: !!s.api_key }; }
 export const aiFirst = (page) => { const s = settingsOf(page.book_id); return s.mode === 'bat' && page.mode === 'bat' && s.priority === 'bot'; };
 
 function queueJob(page, lead, kind, ref, eventId) {
