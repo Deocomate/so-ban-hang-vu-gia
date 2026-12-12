@@ -309,7 +309,7 @@ table.items .cell-inp{border-color:var(--line)}
 .tcard .tc-sel{position:absolute;top:8px;left:8px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--surface);border:1px solid var(--line-strong);cursor:pointer}
 .tcard .tc-sel input{width:20px;height:20px;margin:0;accent-color:var(--lam);cursor:pointer}
 /* Bảng giá đồ thờ: máy tính thu gọn bề ngang cho giá nằm gần tên; điện thoại mỗi sản phẩm một dòng (tên + mã·ĐVT | giá lẻ / giá sỉ) */
-#view-pricelist{max-width:960px}
+#view-pricelist{max-width:1240px}
 table.list.plist{min-width:0}
 .pl-meta{display:none;font-size:12.5px;margin-top:2px}
 table.plist tr.pl-group td{background:var(--lam-soft);color:var(--lam-ink);font-weight:700;padding:7px 10px}
@@ -322,7 +322,7 @@ table.plist tr.pl-group td{background:var(--lam-soft);color:var(--lam-ink);font-
 .pl-th.empty{border-style:dashed}
 .pl-th.lg{width:60px;height:60px;border-radius:10px}
 .pl-th{position:relative}
-.pl-n{position:absolute;right:2px;bottom:2px;background:rgba(0,0,0,.65);color:#fff;border-radius:8px;font-size:10px;line-height:1;padding:2px 5px}
+.pl-cnt{position:absolute;right:2px;bottom:2px;background:rgba(0,0,0,.65);color:#fff;border-radius:8px;font-size:10px;line-height:1;padding:2px 5px}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .gal-t{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--sunk);aspect-ratio:1}
 .gal-t img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block}

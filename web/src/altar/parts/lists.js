@@ -149,7 +149,7 @@ const ownImages = (kind, key) => kind === "line" ? S.lineImg.get(key) || [] : (p
 const lineImagesOf = p => S.lineImg.get(lineKey(p?.glaze, p?.group)) || [];
 function plThumb(kind, key, own, fallback, label, big) {
   const id = own || fallback, n = (kind === "line" ? ownImages(kind, key) : own ? ownImages(kind, key) : []).length;
-  return `<button type="button" class="pl-th${big ? " lg" : ""}${own ? "" : id ? " fb" : " empty"}" data-plimg="${kind}" data-k="${esc(key)}" aria-label="${esc(label)}" ${id || CAN.edit ? "" : "disabled"}>${id ? `<img loading="lazy" src="${mediaSrc(id)}" alt="">` : ICON.img}${n > 1 ? `<span class="pl-n">${n}</span>` : ""}</button>`;
+  return `<button type="button" class="pl-th${big ? " lg" : ""}${own ? "" : id ? " fb" : " empty"}" data-plimg="${kind}" data-k="${esc(key)}" aria-label="${esc(label)}" ${id || CAN.edit ? "" : "disabled"}>${id ? `<img loading="lazy" src="${mediaSrc(id)}" alt="">` : ICON.img}${n > 1 ? `<span class="pl-cnt">${n}</span>` : ""}</button>`;
 }
 /* Bỏ ảnh khỏi kho khi không còn nơi nào dùng */
 async function dropImageIfUnused(id) {
