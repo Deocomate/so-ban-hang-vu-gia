@@ -34,7 +34,15 @@ const TEXTS = {
   no_more: 'Dạ mẫu vừa rồi là bộ gọn nhất bên em đang có cho ban này ạ. Anh/chị để lại số điện thoại, nhân viên gửi thêm lựa chọn và báo giá qua Zalo để mình cân nhắc nhé.',
   handoff: 'Dạ vâng, anh/chị chờ em một chút, bạn tư vấn bên em sẽ hỗ trợ kỹ hơn cho mình ạ.',
   price: 'Dạ giá bộ đồ thờ bên em tùy theo kích thước ban thờ và số món trong bộ ạ, em hỏi thêm một chút để báo đúng giá cho nhà mình nhé.',
+  // Tay nghề theo dòng men: gửi sau ảnh chi tiết của mẫu đầu tiên
+  craft_lam_vang: 'Dạ em nói thêm về cách làm để anh/chị dễ hình dung ạ: hoa văn lam được vẽ dưới lớp men rồi nung trên 1.200°C, màu lam chín trong men nên không bong, không phai khi lau chùi. Sau đó thợ mới tô vàng kim lên từng đường viền, cánh sen, vảy rồng và nung thêm một lần nữa cho vàng bám chắc vào men. Anh/chị phóng to ảnh chi tiết sẽ thấy nét lam có chỗ đậm chỗ nhạt theo nét bút, viền vàng đều và sắc, khác hẳn hoa văn in phẳng một màu ạ.',
+  craft_lam: 'Dạ em nói thêm về cách làm để anh/chị dễ hình dung ạ: rồng, sen, mây được vẽ bằng men lam dưới lớp men trắng rồi nung trên 1.200°C, màu lam chín cùng men nên bền màu, không bong tróc khi lau chùi hằng ngày. Thợ đi nét đậm nhạt để rồng và cánh sen có khối, có chiều sâu; anh/chị phóng to ảnh chi tiết sẽ thấy rõ nét bút, khác hẳn hoa văn in phẳng một màu ạ.',
+  craft_hoang_tho: 'Dạ em nói thêm về dòng men này ạ: men hoàng thổ có sắc vàng nâu đất trầm ấm, men phủ dày và nung trên 1.200°C nên bề mặt mịn, chắc, màu men chuyển đậm nhạt tự nhiên sau khi nung, mỗi món có sắc riêng. Dòng này đặt trên ban gỗ màu trầm nhìn rất cổ kính và ấm cúng ạ.',
+  craft_hoang_tho_vang: 'Dạ em nói thêm về cách làm ạ: nền men hoàng thổ vàng nâu đất được nung trên 1.200°C cho men chín mịn, sau đó thợ tô vàng kim lên từng đường viền, họa tiết rồi nung thêm một lần nữa cho vàng bám chắc vào men. Sắc vàng kim trên nền men trầm làm bộ đồ thờ vừa cổ kính vừa sang, anh/chị phóng to ảnh chi tiết sẽ thấy rõ từng nét viền ạ.',
+  craft_ran: 'Dạ em nói thêm về men rạn ạ: vết rạn hình thành tự nhiên khi men và cốt gốm co lại khác nhau lúc nguội lò, sau đó thợ đánh màu vào từng đường rạn cho nổi rõ. Vì vậy mỗi món có vân rạn riêng, không món nào giống món nào, nhìn rất cổ và có chiều sâu; anh/chị phóng to ảnh chi tiết sẽ thấy rõ từng mạch rạn ạ.',
+  craft_ran_vang: 'Dạ em nói thêm về cách làm ạ: vân rạn hình thành tự nhiên khi men và cốt gốm co lại khác nhau lúc nguội lò, thợ đánh màu vào từng đường rạn cho nổi rõ, rồi tô vàng kim lên viền, họa tiết và nung thêm một lần cho vàng bám chắc. Mỗi món có vân rạn riêng, điểm vàng kim làm bộ đồ thờ vừa cổ vừa sang ạ.',
 };
+const craftKey = (glaze) => `craft_${String(glaze || '').replace(/-/g, '_')}`;
 const PERSONA = 'Bạn là nhân viên tư vấn đồ thờ gốm sứ của Gốm Vũ Gia ở làng gốm Bát Tràng, nhắn tin với khách qua Messenger. Giọng nhẹ nhàng, lễ phép, chân thành, chu đáo như người bán hàng lâu năm, '
   + 'hiểu văn hóa thờ cúng của người Việt. Xưng "em", gọi khách là "anh/chị" (hoặc theo cách khách tự xưng).';
 
@@ -300,7 +308,8 @@ function knowledgeChunks(book, s, tpls) {
     lines.get(key).add(p.size || p.name);
   }
   const prod = [...lines].map(([k, v]) => `Dòng sản phẩm ${k}: ${[...v].slice(0, 30).join(', ')}`);
-  return { first: own[0] || '', chunks: [...own.slice(1), ...tpl, ...prod] };
+  const craft = GLAZES.filter(([k]) => s.texts?.[craftKey(k)]).map(([k, l]) => `Cách làm dòng men ${l.toLowerCase()}: ${s.texts[craftKey(k)]}`);
+  return { first: own[0] || '', chunks: [...own.slice(1), ...craft, ...tpl, ...prod] };
 }
 
 // ---------- Lời nhắc cho model ----------
@@ -406,6 +415,9 @@ function showTemplates(x, steps) {
     else if (group.length) steps.push({ images: group, delay: 0 });
     shown.push(t.id);
   }
+  // Mẫu đầu tiên của cuộc tư vấn: nói về tay nghề của dòng men sau ảnh chi tiết (mẫu kế tiếp không nhắc lại)
+  const craft = !json(c.shown, []).length && s.texts[craftKey(list[0].glaze || c.glaze)];
+  if (craft) steps.push(say(craft, 3));
   c.shown = JSON.stringify(shown);
   c.stage = 'confirm';
   steps.push(say(s.texts.ask_fit, 2));

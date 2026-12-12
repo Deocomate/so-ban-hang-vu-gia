@@ -12,6 +12,8 @@ const TEXT_LABELS = {
   intro: 'Giới thiệu mẫu ({ten_mau}, {kich_thuoc}, {dong_men})', near: 'Không có mẫu đúng cỡ, gửi mẫu gần nhất ({kich_thuoc_khach})',
   ask_fit: 'Hỏi khách mẫu vừa gửi đã ưng chưa', ask_phone: 'Xin số điện thoại (khi khách ưng mẫu)', thanks: 'Cảm ơn khi khách gửi SĐT ({sdt})', no_match: 'Chưa có mẫu phù hợp ({kich_thuoc}, {dong_men})',
   no_more: 'Khách muốn mẫu ít đồ hơn khi đã hết mẫu', handoff: 'Chuyển nhân viên', price: 'Khách hỏi giá (trước câu hỏi tiếp theo)',
+  craft_lam_vang: 'Tay nghề men lam vẽ vàng (gửi sau ảnh chi tiết mẫu đầu)', craft_lam: 'Tay nghề men lam', craft_hoang_tho: 'Tay nghề men hoàng thổ',
+  craft_hoang_tho_vang: 'Tay nghề men hoàng thổ vẽ vàng', craft_ran: 'Tay nghề men rạn', craft_ran_vang: 'Tay nghề men rạn vẽ vàng',
 };
 const PERIODS = [['convo', 'Mỗi cuộc trò chuyện'], ['day', 'Mỗi ngày'], ['week', 'Mỗi tuần'], ['month', 'Mỗi tháng']];
 
