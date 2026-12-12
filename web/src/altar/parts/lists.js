@@ -169,16 +169,30 @@ async function saveImages(kind, key, list) {
     await DB.put("products", np); S.products.set(key, np);
   }
 }
-/* Hộp quản lý ảnh: xem, thêm (chọn nhiều ảnh một lần), đặt ảnh chính, xóa */
+/* Kéo thả: thả file ảnh vào một mã / một dòng để thêm ảnh; trong hộp ảnh kéo các ảnh để đổi thứ tự (ảnh đầu = ảnh chính) */
+const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes("Files");
+/* Thêm các file ảnh vào danh sách ảnh của một mã / dòng; true khi đã lưu */
+async function addImages(kind, key, files) {
+  const list = [...files].filter(f => /^image\//.test(f.type));
+  if (!list.length) { toast("Chỉ nhận file ảnh (JPG, PNG, WebP…)", "bad"); return false; }
+  if (!CAN.edit) return need("edit");
+  const own = ownImages(kind, key), ids = [];
+  try {
+    for (const [i, f] of list.entries()) { busy(`Đang lưu ảnh ${i + 1}/${list.length}…`); ids.push(await storeImageFile(f, 1200)); }
+    await saveImages(kind, key, [...own, ...ids]); busy(); toast(`Đã thêm ${ids.length} ảnh`); renderPriceList(); return true;
+  } catch (e) { busy(); toast("Không lưu được ảnh: " + errMsg(e), "bad"); return false; }
+}
+/* Hộp quản lý ảnh: xem, thêm (kéo thả hoặc chọn nhiều ảnh), kéo để đổi thứ tự, đặt ảnh chính, xóa */
 function openGallery(kind, key) {
   const p = kind === "sku" ? S.products.get(key) : null;
   const title = kind === "line" ? key.slice(5).replace("|", " · ") : plName(p || {}) || key;
-  const body = document.createElement("div");
+  const body = document.createElement("div"); body.className = "gal-wrap";
+  let dragIdx = null;
   const draw = () => {
     const own = ownImages(kind, key), shared = kind === "sku" && !own.length ? lineImagesOf(p) : [];
-    const tile = (id, i, ro) => `<div class="gal-t"><img loading="lazy" src="${mediaSrc(id)}" alt="" data-zoom="${esc(id)}">${i === 0 && !ro ? '<span class="gal-main">Ảnh chính</span>' : ""}${CAN.edit && !ro ? `<div class="gal-b">${i ? `<button type="button" class="btn sm" data-main="${i}">Làm ảnh chính</button>` : ""}<button type="button" class="btn sm danger" data-del="${i}">Xóa</button></div>` : ""}</div>`;
-    body.innerHTML = `${own.length || !shared.length ? "" : '<p class="muted" style="margin:0 0 8px">Mã này chưa có ảnh riêng, đang dùng ảnh chung của dòng:</p>'}
-      <div class="gal">${own.map((id, i) => tile(id, i)).join("")}${shared.map((id, i) => tile(id, i, true)).join("")}${CAN.edit ? `<button type="button" class="gal-add" data-add>${ICON.plus}<span>Thêm ảnh</span></button>` : ""}</div>
+    const tile = (id, i, ro) => `<div class="gal-t${ro ? " ro" : ""}" ${CAN.edit && !ro ? `draggable="true" data-i="${i}"` : ""}><img draggable="false" loading="lazy" src="${mediaSrc(id)}" alt="" data-zoom="${esc(id)}">${i === 0 && !ro ? '<span class="gal-main">Ảnh chính</span>' : ""}${CAN.edit && !ro ? `<div class="gal-a">${i ? `<button type="button" data-main="${i}" title="Đặt làm ảnh chính" aria-label="Đặt làm ảnh chính"><svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>` : ""}<button type="button" class="del" data-del="${i}" title="Xóa ảnh" aria-label="Xóa ảnh">${ICON.x}</button></div>` : ""}</div>`;
+    body.innerHTML = `${shared.length ? '<p class="gal-note">Mã này chưa có ảnh riêng, đang dùng ảnh chung của dòng. Thêm ảnh để dùng ảnh riêng.</p>' : own.length > 1 && CAN.edit ? '<p class="gal-note">Kéo ảnh để đổi thứ tự. Ảnh đầu tiên là ảnh chính, hiện ở bảng giá.</p>' : ""}
+      <div class="gal">${own.map((id, i) => tile(id, i)).join("")}${shared.map((id, i) => tile(id, i, true)).join("")}${CAN.edit ? `<button type="button" class="gal-add" data-add>${ICON.upload}<b>Kéo thả ảnh vào đây</b><span>hoặc bấm để chọn nhiều ảnh</span></button>` : ""}</div>
       ${!own.length && !shared.length && !CAN.edit ? '<p class="muted">Chưa có ảnh.</p>' : ""}`;
   };
   const change = async (list, old) => {
@@ -187,19 +201,36 @@ function openGallery(kind, key) {
     catch (e) { busy(); toast("Không lưu được ảnh: " + errMsg(e), "bad"); }
     draw(); renderPriceList();
   };
+  const clearMarks = () => $$(".over-l,.over-r,.dragging", body).forEach(t => t.classList.remove("over-l", "over-r", "dragging"));
   draw();
   modal({ title: "Ảnh: " + title, size: "mid", body, onMount: el => {
-    $(".modal-b", el).addEventListener("click", async e => {
+    body.addEventListener("click", async e => {
       const z = e.target.closest("[data-zoom]"), add = e.target.closest("[data-add]"), del = e.target.closest("[data-del]"), mn = e.target.closest("[data-main]");
       const own = ownImages(kind, key);
       if (z) { const lb = document.createElement("div"); lb.className = "lightbox"; lb.innerHTML = `<img src="${mediaSrc(z.dataset.zoom)}" alt="">`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); }
-      else if (add) pickFiles("image/*", async files => {
-        busy("Đang lưu ảnh…");
-        try { const ids = []; for (const f of files) ids.push(await storeImageFile(f, 1200)); busy(); await change([...own, ...ids]); }
-        catch (err) { busy(); toast("Không lưu được ảnh: " + errMsg(err), "bad"); }
-      });
+      else if (add) pickFiles("image/*", async files => { if (await addImages(kind, key, files)) draw(); });
       else if (del) { const i = +del.dataset.del; await change(own.filter((_, j) => j !== i), [own[i]]); }
       else if (mn) { const i = +mn.dataset.main; await change([own[i], ...own.filter((_, j) => j !== i)]); }
+    });
+    if (!CAN.edit) return;
+    body.addEventListener("dragstart", e => { const t = e.target.closest?.(".gal-t[data-i]"); if (!t) return; dragIdx = +t.dataset.i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "anh"); setTimeout(() => t.classList.add("dragging"), 0); });
+    body.addEventListener("dragend", () => { dragIdx = null; clearMarks(); });
+    body.addEventListener("dragover", e => {
+      if (isFileDrag(e)) { e.preventDefault(); body.classList.add("drop"); return; }
+      const t = e.target.closest(".gal-t[data-i]"); if (dragIdx == null || !t) return;
+      e.preventDefault(); const r = t.getBoundingClientRect(), left = e.clientX < r.left + r.width / 2;
+      clearMarks(); $$(".gal-t[data-i]", body)[dragIdx]?.classList.add("dragging"); t.classList.add(left ? "over-l" : "over-r");
+    });
+    body.addEventListener("dragleave", e => { if (!body.contains(e.relatedTarget)) body.classList.remove("drop"); });
+    body.addEventListener("drop", async e => {
+      e.preventDefault(); body.classList.remove("drop");
+      if (isFileDrag(e)) { if (await addImages(kind, key, e.dataTransfer.files)) draw(); return; }
+      const t = e.target.closest(".gal-t[data-i]"); if (dragIdx == null || !t) return clearMarks();
+      const own = ownImages(kind, key), from = dragIdx; let to = +t.dataset.i;
+      if (e.clientX >= t.getBoundingClientRect().left + t.offsetWidth / 2) to++;
+      dragIdx = null; clearMarks();
+      const list = own.filter((_, j) => j !== from); list.splice(to > from ? to - 1 : to, 0, own[from]);
+      if (list.some((id, j) => id !== own[j])) await change(list);
     });
   } });
 }
@@ -212,7 +243,7 @@ function priceLineTable(line, rows) {
   const groups = new Map(); rows.forEach(r => { const k = r.group || "Khác"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
   const pr = v => v == null ? '<span class="muted">—</span>' : money(v);
   return `<div class="tbl-wrap"><table class="list plist"><thead><tr><th style="width:60px"></th><th style="width:90px">Mã SP</th><th>Tên sản phẩm</th><th style="width:70px">ĐVT</th><th class="r" style="width:140px">Giá lẻ</th>${CAN.wholesale ? '<th class="r" style="width:140px">Giá sỉ</th>' : ""}</tr></thead><tbody>
-    ${[...groups].map(([g, rs]) => `<tr class="pl-group"><td colspan="${CAN.wholesale ? 6 : 5}"><div class="pl-gh">${plThumb("line", lineKey(rs[0].glaze, rs[0].group), S.lineImg.get(lineKey(rs[0].glaze, rs[0].group))?.[0], null, "Ảnh dòng " + g, true)}<div class="grow"><b>${esc(g)}</b><div class="pl-gsub">${rs.length} mã${(ps => ps.length ? " · từ " + money(Math.min(...ps)) : "")(rs.map(r => r.price).filter(v => v > 0))}</div></div>${CAN.edit ? `<button type="button" class="btn sm" data-plimg="line" data-k="${esc(lineKey(rs[0].glaze, rs[0].group))}">${ICON.img} Ảnh dòng</button>` : ""}</div></td></tr>${rs.map(r => `<tr><td class="pl-i">${plThumb("sku", r.code, ownImages("sku", r.code)[0], lineImagesOf(r)[0], "Ảnh " + plName(r))}</td><td class="muted num pl-c">${esc(r.code)}</td><td class="pl-n"><b>${esc(plName(r))}</b><div class="pl-meta muted">${esc(r.code)}${r.unit ? ` · ${esc(r.unit)}` : ""}</div></td><td class="pl-u">${esc(r.unit || "")}</td><td class="r pl-p" data-l="Lẻ"><b>${pr(r.price)}</b></td>${CAN.wholesale ? `<td class="r pl-p" data-l="Sỉ">${pr(S.wholesale.get(r.code) ?? null)}</td>` : ""}</tr>`).join("")}`).join("")}
+    ${[...groups].map(([g, rs]) => `<tr class="pl-group" data-dz="line" data-k="${esc(lineKey(rs[0].glaze, rs[0].group))}"><td colspan="${CAN.wholesale ? 6 : 5}"><div class="pl-gh">${plThumb("line", lineKey(rs[0].glaze, rs[0].group), S.lineImg.get(lineKey(rs[0].glaze, rs[0].group))?.[0], null, "Ảnh dòng " + g, true)}<div class="grow"><b>${esc(g)}</b><div class="pl-gsub">${rs.length} mã${(ps => ps.length ? " · từ " + money(Math.min(...ps)) : "")(rs.map(r => r.price).filter(v => v > 0))}</div></div>${CAN.edit ? `<button type="button" class="btn sm" data-plimg="line" data-k="${esc(lineKey(rs[0].glaze, rs[0].group))}">${ICON.img} Ảnh dòng</button>` : ""}</div></td></tr>${rs.map(r => `<tr data-dz="sku" data-k="${esc(r.code)}"><td class="pl-i">${plThumb("sku", r.code, ownImages("sku", r.code)[0], lineImagesOf(r)[0], "Ảnh " + plName(r))}</td><td class="muted num pl-c">${esc(r.code)}</td><td class="pl-n"><b>${esc(plName(r))}</b><div class="pl-meta muted">${esc(r.code)}${r.unit ? ` · ${esc(r.unit)}` : ""}</div></td><td class="pl-u">${esc(r.unit || "")}</td><td class="r pl-p" data-l="Lẻ"><b>${pr(r.price)}</b></td>${CAN.wholesale ? `<td class="r pl-p" data-l="Sỉ">${pr(S.wholesale.get(r.code) ?? null)}</td>` : ""}</tr>`).join("")}`).join("")}
   </tbody></table></div>`;
 }
 /* Mở PDF giá sỉ: mở thẻ mới ngay khi bấm (tránh bị chặn cửa sổ bật lên), tải file qua máy chủ rồi đưa vào thẻ đó */
@@ -231,10 +262,14 @@ function renderPriceList() {
   const parts = lines.map(l => ({ l, rows: priceLineRows(l, q) })).filter(x => !q || x.rows.length);
   el.innerHTML = `<div class="cat-tabs">${PRICE_LINES.map(l => `<button type="button" class="chip-btn${!q && S.plLine === l.k ? " on" : ""}" data-pl="${l.k}">${l.label}</button>`).join("")}</div>
     <div class="panel sel-bar"><input class="inp sel-q pl-q" type="search" id="pl-q" placeholder="Tìm tên sản phẩm, kích thước, mã…" value="${esc(S.plQ || "")}">
-      <span class="muted grow">${q ? `Tìm trong cả năm dòng men: ${parts.reduce((s, x) => s + x.rows.length, 0)} sản phẩm` : "Giá lấy từ Hàng hóa của sổ, sửa giá ở Hàng hóa."}</span>
+      <span class="muted grow">${q ? `Tìm trong cả năm dòng men: ${parts.reduce((s, x) => s + x.rows.length, 0)} sản phẩm` : "Giá lấy từ Hàng hóa của sổ, sửa giá ở Hàng hóa." + (CAN.edit ? " Kéo ảnh thả vào một mã hoặc một dòng để thêm ảnh." : "")}</span>
       ${q ? "" : (l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF giá lẻ</a>${CAN.wholesale ? `<button type="button" class="btn sm" data-pdfsi="${l.pdfSi}">PDF giá sỉ ${l.label}</button>` : ""}`)(PRICE_LINES.find(l => l.k === S.plLine))}</div>
     ${parts.length ? parts.map(x => `${q ? `<h3 class="pl-line">${x.l.label}</h3>` : ""}${x.rows.length ? priceLineTable(x.l, x.rows) : '<div class="panel empty">Chưa có sản phẩm của dòng men này trong Hàng hóa.</div>'}`).join("") : '<div class="panel empty">Không có sản phẩm khớp tìm kiếm.</div>'}`;
   $("#pl-q").oninput = debounce(e => { S.plQ = e.target.value; renderPriceList(); const i = $("#pl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200);
+  const dz = e => (CAN.edit && isFileDrag(e)) ? e.target.closest("tr[data-dz]") : null;
+  el.ondragover = e => { const r = dz(e); if (!r) return; e.preventDefault(); $("tr.dz", el).forEach(x => x !== r && x.classList.remove("dz")); r.classList.add("dz"); };
+  el.ondragleave = e => { if (!el.contains(e.relatedTarget)) $("tr.dz", el).forEach(x => x.classList.remove("dz")); };
+  el.ondrop = e => { const r = dz(e); if (!r) return; e.preventDefault(); $("tr.dz", el).forEach(x => x.classList.remove("dz")); addImages(r.dataset.dz, r.dataset.k, e.dataTransfer.files); };
   el.onclick = e => { const im = e.target.closest("[data-plimg]"); if (im) return plImgClick(im.dataset.plimg, im.dataset.k); const f = e.target.closest("[data-pdfsi]"); if (f) return openWholesalePDF(f.dataset.pdfsi); const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };
 }
 /* ===================== SAO LƯU & DỮ LIỆU (Quản lý sổ) ===================== */
