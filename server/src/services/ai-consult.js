@@ -24,7 +24,7 @@ async function priceOf(model) {
 // Một lần gọi chat completions. Trả {ok, data (JSON model trả về), tin, tout, cost, ms, note}
 export async function callModel(key, req) {
   const t0 = Date.now();
-  const body = { model: req.model, messages: req.messages, max_tokens: req.max_tokens, temperature: req.temperature, usage: { include: true },
+  const body = { model: req.model, messages: req.messages, temperature: req.temperature, usage: { include: true },
     ...(req.json ? { response_format: { type: 'json_object' } } : {}) };
   const post = (b) => fetch(`${API}/chat/completions`, {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'So ban hang' },

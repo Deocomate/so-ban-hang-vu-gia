@@ -338,7 +338,7 @@ function history(book, psid, n, uptoId) {
 const stateLine = (c) => `bước=${c.stage}; kích thước=${c.size_cm ? cmText(c.size_cm) : 'chưa biết'}; dòng men=${GLAZE_LABEL[c.glaze] || 'chưa biết'}; đã gửi mẫu=${json(c.shown, []).length ? 'có' : 'chưa'}`;
 function jevRequest(x, text) {
   const user = `Trạng thái: ${stateLine(x.c)}\nHội thoại gần đây:\n${history(x.book, x.lead.psid, 4, x.upto)}\nTin mới của khách:\n${clip(text, 1200)}`;
-  return { role: 'jev', model: x.s.models.jev, json: true, max_tokens: 400, temperature: 0, messages: [{ role: 'system', content: JEV_SYS }, { role: 'user', content: user }] };
+  return { role: 'jev', model: x.s.models.jev, json: true, temperature: 0, messages: [{ role: 'system', content: JEV_SYS }, { role: 'user', content: user }] };
 }
 function agentRequest(x, text) {
   const { first, chunks } = knowledgeChunks(x.book, x.s, x.tpls);
@@ -346,7 +346,7 @@ function agentRequest(x, text) {
   const sizes = [...new Set(x.tpls.flatMap((t) => t.sizes))].sort((a, b) => a - b).map(cmText).join(', ') || 'chưa có';
   const user = `KIẾN THỨC:\n${[first, ...found].filter(Boolean).map((k) => `- ${k}`).join('\n') || '(trống)'}\n\nTRẠNG THÁI: ${stateLine(x.c)}\nCác cỡ ban đang có mẫu: ${sizes}\n\n`
     + `HỘI THOẠI:\n${history(x.book, x.lead.psid, Math.max(2, Number(x.s.history) || 8), x.upto)}\n\nKHÁCH VỪA NHẮN:\n${clip(text, 1500)}`;
-  return { role: 'agent', model: x.s.models.agent, json: true, max_tokens: 600, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
+  return { role: 'agent', model: x.s.models.agent, json: true, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
 }
 // Kết quả model đã qua kiểm tra (model trả bậy thì coi như không có)
 const cleanSize = (v) => { const n = Math.round(Number(v)); return n >= 60 && n <= 400 ? n : null; };

@@ -186,7 +186,7 @@ await echoAll('530');
 reset();
 llmReplies.push(null, { reply: 'Dạ em ghi nhận bát hương 18 và 16, lọ hoa 32, chóe 16 ạ. Anh/chị cho em xin số Zalo để em gửi báo giá đúng các món này nhé.', send_templates: false, handoff: false, skip: false });
 await hook(msg('530', 'Bh 18 và 16 lo hoa 32 và choe 16 a'));
-C('Jev lỗi: Agent đọc tin khách kê món, không hỏi lại câu cũ', [llm.length, llm[1]?.max_tokens, texts('530').some((t) => t.includes('lọ hoa 32')), texts('530').some((t) => /đã ưng ý chưa/.test(t))], [2, 600, true, false]);
+C('Jev lỗi: Agent đọc tin khách kê món, không hỏi lại câu cũ; không giới hạn token mỗi lần gọi', [llm.length, 'max_tokens' in llm[0] || 'max_tokens' in llm[1], texts('530').some((t) => t.includes('lọ hoa 32')), texts('530').some((t) => /đã ưng ý chưa/.test(t))], [2, false, true, false]);
 await echoAll('530');
 reset();
 await hook(msg('530', 'Bh 20 và lo hoa 40 nhé'));
