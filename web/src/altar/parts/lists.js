@@ -182,6 +182,39 @@ async function addImages(kind, key, files) {
     await saveImages(kind, key, [...own, ...ids]); busy(); toast(`Đã thêm ${ids.length} ảnh`); renderPriceList(); return true;
   } catch (e) { busy(); toast("Không lưu được ảnh: " + errMsg(e), "bad"); return false; }
 }
+/* Kéo file ảnh vào bất kỳ đâu trong trình duyệt là nhận ngay:
+   hộp ảnh đang mở → thêm vào ảnh đang xem (cả màn hình là vùng thả); đang ở bảng giá → thêm vào mã / dòng gần con trỏ nhất (đang sáng viền). */
+let GAL = null, dropBox = null;
+function dropTarget(e) {
+  if (!CAN.edit || !isFileDrag(e)) return null;
+  if (GAL) return { kind: GAL.kind, key: GAL.key, title: GAL.title, full: true };
+  if (S.view !== "pricelist" || $("#modal-root")?.children.length) return null;
+  let best = null, bd = Infinity;
+  for (const r of $$("#view-pricelist tr[data-dz]")) {
+    const b = r.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) continue;
+    const d = e.clientY < b.top ? b.top - e.clientY : e.clientY > b.bottom ? e.clientY - b.bottom : 0;
+    if (d < bd) { bd = d; best = r; }
+  }
+  if (!best) return null;
+  const kind = best.dataset.dz, key = best.dataset.k, p = kind === "sku" ? S.products.get(key) : null;
+  return { kind, key, title: kind === "line" ? key.slice(5).replace("|", " · ") : plName(p || {}) || key, row: best };
+}
+function clearDrop() { $$("tr.dz").forEach(x => x.classList.remove("dz")); dropBox?.remove(); dropBox = null; }
+document.addEventListener("dragover", e => {
+  const t = dropTarget(e); if (!t) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+  $$("tr.dz").forEach(x => x !== t.row && x.classList.remove("dz")); t.row?.classList.add("dz");
+  if (!dropBox) { dropBox = document.createElement("div"); document.body.appendChild(dropBox); }
+  dropBox.className = t.full ? "dnd-full" : "dnd-pill";
+  const html = t.full ? `${ICON.upload}<b>Thả ảnh vào đây</b><span>để thêm vào «${esc(t.title)}»</span>` : `${ICON.upload}<span>Thả để thêm ảnh vào <b>${esc(t.title)}</b></span>`;
+  if (dropBox.dataset.h !== html) { dropBox.innerHTML = html; dropBox.dataset.h = html; }
+});
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) clearDrop(); });
+document.addEventListener("drop", async e => {
+  const t = dropTarget(e); clearDrop(); if (!t) return;
+  e.preventDefault();
+  if (await addImages(t.kind, t.key, e.dataTransfer.files) && GAL) GAL.redraw();
+});
 /* Hộp quản lý ảnh: xem, thêm (kéo thả hoặc chọn nhiều ảnh), kéo để đổi thứ tự, đặt ảnh chính, xóa */
 function openGallery(kind, key) {
   const p = kind === "sku" ? S.products.get(key) : null;
@@ -203,7 +236,8 @@ function openGallery(kind, key) {
   };
   const clearMarks = () => $$(".over-l,.over-r,.dragging", body).forEach(t => t.classList.remove("over-l", "over-r", "dragging"));
   draw();
-  modal({ title: "Ảnh: " + title, size: "mid", body, onMount: el => {
+  GAL = { kind, key, title, redraw: draw };
+  modal({ title: "Ảnh: " + title, size: "mid", body, onClose: () => { GAL = null; }, onMount: el => {
     body.addEventListener("click", async e => {
       const z = e.target.closest("[data-zoom]"), add = e.target.closest("[data-add]"), del = e.target.closest("[data-del]"), mn = e.target.closest("[data-main]");
       const own = ownImages(kind, key);
@@ -216,15 +250,12 @@ function openGallery(kind, key) {
     body.addEventListener("dragstart", e => { const t = e.target.closest?.(".gal-t[data-i]"); if (!t) return; dragIdx = +t.dataset.i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "anh"); setTimeout(() => t.classList.add("dragging"), 0); });
     body.addEventListener("dragend", () => { dragIdx = null; clearMarks(); });
     body.addEventListener("dragover", e => {
-      if (isFileDrag(e)) { e.preventDefault(); body.classList.add("drop"); return; }
       const t = e.target.closest(".gal-t[data-i]"); if (dragIdx == null || !t) return;
       e.preventDefault(); const r = t.getBoundingClientRect(), left = e.clientX < r.left + r.width / 2;
       clearMarks(); $$(".gal-t[data-i]", body)[dragIdx]?.classList.add("dragging"); t.classList.add(left ? "over-l" : "over-r");
     });
-    body.addEventListener("dragleave", e => { if (!body.contains(e.relatedTarget)) body.classList.remove("drop"); });
     body.addEventListener("drop", async e => {
-      e.preventDefault(); body.classList.remove("drop");
-      if (isFileDrag(e)) { if (await addImages(kind, key, e.dataTransfer.files)) draw(); return; }
+      e.preventDefault();
       const t = e.target.closest(".gal-t[data-i]"); if (dragIdx == null || !t) return clearMarks();
       const own = ownImages(kind, key), from = dragIdx; let to = +t.dataset.i;
       if (e.clientX >= t.getBoundingClientRect().left + t.offsetWidth / 2) to++;
@@ -266,11 +297,7 @@ function renderPriceList() {
       ${q ? "" : (l => `<a class="btn sm" href="./bang-gia-do-tho/${l.pdf}" target="_blank" rel="noopener">PDF giá lẻ</a>${CAN.wholesale ? `<button type="button" class="btn sm" data-pdfsi="${l.pdfSi}">PDF giá sỉ ${l.label}</button>` : ""}`)(PRICE_LINES.find(l => l.k === S.plLine))}</div>
     ${parts.length ? parts.map(x => `${q ? `<h3 class="pl-line">${x.l.label}</h3>` : ""}${x.rows.length ? priceLineTable(x.l, x.rows) : '<div class="panel empty">Chưa có sản phẩm của dòng men này trong Hàng hóa.</div>'}`).join("") : '<div class="panel empty">Không có sản phẩm khớp tìm kiếm.</div>'}`;
   $("#pl-q").oninput = debounce(e => { S.plQ = e.target.value; renderPriceList(); const i = $("#pl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200);
-  const dz = e => (CAN.edit && isFileDrag(e)) ? e.target.closest("tr[data-dz]") : null;
-  el.ondragover = e => { const r = dz(e); if (!r) return; e.preventDefault(); $("tr.dz", el).forEach(x => x !== r && x.classList.remove("dz")); r.classList.add("dz"); };
-  el.ondragleave = e => { if (!el.contains(e.relatedTarget)) $("tr.dz", el).forEach(x => x.classList.remove("dz")); };
-  el.ondrop = e => { const r = dz(e); if (!r) return; e.preventDefault(); $("tr.dz", el).forEach(x => x.classList.remove("dz")); addImages(r.dataset.dz, r.dataset.k, e.dataTransfer.files); };
-  el.onclick = e => { const im = e.target.closest("[data-plimg]"); if (im) return plImgClick(im.dataset.plimg, im.dataset.k); const f = e.target.closest("[data-pdfsi]"); if (f) return openWholesalePDF(f.dataset.pdfsi); const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };
+    el.onclick = e => { const im = e.target.closest("[data-plimg]"); if (im) return plImgClick(im.dataset.plimg, im.dataset.k); const f = e.target.closest("[data-pdfsi]"); if (f) return openWholesalePDF(f.dataset.pdfsi); const b = e.target.closest("[data-pl]"); if (!b) return; S.plLine = b.dataset.pl; S.plQ = ""; renderPriceList(); };
 }
 /* ===================== SAO LƯU & DỮ LIỆU (Quản lý sổ) ===================== */
 async function renderData() {
