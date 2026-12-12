@@ -176,6 +176,22 @@ C('Sau câu trả lời vẫn kéo khách về bước chọn mẫu', lastQr('50
 const calls = await api.sql(`select role, cost from ai_calls where book_id = ? order by id`, [VG]);
 C('Ghi chi phí từng lần gọi', calls.map((c) => [c.role, c.cost]), [['jev', 0.0002], ['jev', 0.0002], ['agent', 0.0002]]);
 
+G('Model phân loại lỗi');
+// Meta gửi lại (echo) các tin bot vừa gửi, như trên Page thật
+let echoN = 0;
+const echoAll = async (psid) => { for (const x of to(psid)) await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: psid }, timestamp: Date.now(), message: { mid: `echo${++echoN}`, is_echo: true, text: x.message.text, metadata: x.message.metadata } }] }] }); };
+reset();
+await hook(msg('530', 'ban 1m53 men lam vẽ vàng'));
+await echoAll('530');
+reset();
+llmReplies.push(null, { reply: 'Dạ em ghi nhận bát hương 18 và 16, lọ hoa 32, chóe 16 ạ. Anh/chị cho em xin số Zalo để em gửi báo giá đúng các món này nhé.', send_templates: false, handoff: false, skip: false });
+await hook(msg('530', 'Bh 18 và 16 lo hoa 32 và choe 16 a'));
+C('Jev lỗi: Agent đọc tin khách kê món, không hỏi lại câu cũ', [llm.length, llm[1]?.max_tokens, texts('530').some((t) => t.includes('lọ hoa 32')), texts('530').some((t) => /đã ưng ý chưa/.test(t))], [2, 600, true, false]);
+await echoAll('530');
+reset();
+await hook(msg('530', 'Bh 20 và lo hoa 40 nhé'));
+C('Jev và Agent đều lỗi: không gửi lặp đúng câu vừa hỏi, báo nhân viên', [to('530').length, (await api.sql(`select count(*) as n from notifications where book_id = ? and body like '%lo hoa 40%'`, [VG]))[0].n], [0, 1]);
+
 G('Câu khó: bot im lặng, để nhân viên trả lời');
 reset();
 llmReplies.push({ route: 'agent', why: 'hỏi bảo hành' }, { reply: '', skip: true, send_templates: false, handoff: false });
@@ -209,7 +225,7 @@ reset();
 await hook(msg('505', 'Cho mình hỏi bộ nào hợp với phòng thờ nhỏ ở chung cư'));
 C('Vượt ngân sách ngày: không gọi model, vẫn hỏi kích thước bằng nút', [llm.length, lastQr('505').at(-1)], [0, 'Cỡ khác']);
 s = await api.as(owner).call('ai_settings', { book_id: VG });
-C('Cài đặt hiện chi phí hôm nay (6 lần gọi)', Math.round(s.spend.day * 1e4), 12);
+C('Cài đặt hiện chi phí hôm nay (7 lần gọi thành công)', Math.round(s.spend.day * 1e4), 14);
 
 G('Chế độ thử');
 await api.as(owner).call('ai_save', { book_id: VG, settings: { mode: 'thu', budget: { convo: 1, day: 1, week: 5, month: 15 } } });

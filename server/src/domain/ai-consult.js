@@ -325,6 +325,7 @@ Quy tắc:
 - Khách hỏi giá, báo giá: KHÔNG im lặng. Nói giá tùy kích thước ban thờ và số món, rồi hỏi điều còn thiếu (kích thước, dòng men) hoặc xin số điện thoại (Zalo) để gửi báo giá chi tiết.
 - Câu hỏi KIẾN THỨC không trả lời được, hoặc khó (giao hàng, bảo hành, đổi trả, kỹ thuật, phong thủy, khiếu nại, mặc cả) thì KHÔNG trả lời: đặt "skip": true, "reply": "" để nhân viên của cửa hàng tự nhắn khách. Thà im lặng còn hơn trả lời gượng.
 - Không báo giá cụ thể trên Messenger: mời khách để lại số điện thoại (Zalo) để nhận báo giá chi tiết.
+- Khách tự kê món hoặc cỡ từng món (ví dụ "bát hương 18, lọ hoa 32, chóe 16"): nhắc lại đúng các món khách chọn để khách yên tâm em đã ghi nhận, rồi xin số điện thoại (Zalo) để gửi báo giá bộ theo đúng các món đó.
 - Mục tiêu: biết kích thước ban thờ và dòng men để gửi ảnh mẫu, sau đó xin số điện thoại. Hỏi tối đa một điều mỗi lần.
 Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false, "skip": true | false}
 - size_cm, glaze: kích thước (cm) và dòng men khách vừa cho biết, không có thì null. Mã dòng men: ${GLAZE_CODES}.
@@ -337,7 +338,7 @@ function history(book, psid, n, uptoId) {
 const stateLine = (c) => `bước=${c.stage}; kích thước=${c.size_cm ? cmText(c.size_cm) : 'chưa biết'}; dòng men=${GLAZE_LABEL[c.glaze] || 'chưa biết'}; đã gửi mẫu=${json(c.shown, []).length ? 'có' : 'chưa'}`;
 function jevRequest(x, text) {
   const user = `Trạng thái: ${stateLine(x.c)}\nHội thoại gần đây:\n${history(x.book, x.lead.psid, 4, x.upto)}\nTin mới của khách:\n${clip(text, 1200)}`;
-  return { role: 'jev', model: x.s.models.jev, json: true, max_tokens: 150, temperature: 0, messages: [{ role: 'system', content: JEV_SYS }, { role: 'user', content: user }] };
+  return { role: 'jev', model: x.s.models.jev, json: true, max_tokens: 400, temperature: 0, messages: [{ role: 'system', content: JEV_SYS }, { role: 'user', content: user }] };
 }
 function agentRequest(x, text) {
   const { first, chunks } = knowledgeChunks(x.book, x.s, x.tpls);
@@ -345,7 +346,7 @@ function agentRequest(x, text) {
   const sizes = [...new Set(x.tpls.flatMap((t) => t.sizes))].sort((a, b) => a - b).map(cmText).join(', ') || 'chưa có';
   const user = `KIẾN THỨC:\n${[first, ...found].filter(Boolean).map((k) => `- ${k}`).join('\n') || '(trống)'}\n\nTRẠNG THÁI: ${stateLine(x.c)}\nCác cỡ ban đang có mẫu: ${sizes}\n\n`
     + `HỘI THOẠI:\n${history(x.book, x.lead.psid, Math.max(2, Number(x.s.history) || 8), x.upto)}\n\nKHÁCH VỪA NHẮN:\n${clip(text, 1500)}`;
-  return { role: 'agent', model: x.s.models.agent, json: true, max_tokens: 350, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
+  return { role: 'agent', model: x.s.models.agent, json: true, max_tokens: 600, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
 }
 // Kết quả model đã qua kiểm tra (model trả bậy thì coi như không có)
 const cleanSize = (v) => { const n = Math.round(Number(v)); return n >= 60 && n <= 400 ? n : null; };
@@ -546,6 +547,8 @@ export function aiStep({ id, results = {} }) {
     }
     const jv = cleanJev(results.jev);
     if (jv) { route = jv.route; slots = { phone: rule.phone || jv.phone, size: rule.size || jv.size, glaze: rule.glaze || jv.glaze }; }
+    // Jev lỗi (model trả rỗng / không phải JSON): tin không đơn giản nên để Agent đọc, không quay về hỏi lại câu cũ
+    else if (!x.blocked) route = 'agent';
   }
   setSlots(x, slots);
   if (slots.phone) return done(gotPhone(x, slots.phone));
@@ -572,6 +575,12 @@ export function aiStep({ id, results = {} }) {
     }
   }
   const steps = flowReply(x);
+  // Không hiểu tin mà luồng chỉ hỏi lại câu đã hỏi trong mấy tin gần đây: không gửi lặp, báo nhân viên trả lời
+  const recent = new Set(all(`select text from fb_messages where book_id = ? and psid = ? and dir = 'out' order by id desc limit 6`, x.book, lead.psid).map((m) => m.text));
+  if (!found && steps.length && steps.every((st) => st.text && recent.has(st.text))) {
+    notifyStaff(x, 'Bot cần nhân viên', `Bot chưa hiểu tin của khách · "${clip(text, 120)}"`, 'blocked');
+    return done([], 'Không gửi lặp câu vừa hỏi, đã báo nhân viên');
+  }
   // Hết ngân sách / model lỗi mà luồng không còn gì để hỏi (đã có SĐT): không tự trả lời được → báo nhân viên
   if (x.blocked && !steps.length) notifyStaff(x, 'Bot cần nhân viên', `${x.blocked} · "${clip(text, 120)}"`, 'blocked');
   return done(steps, x.blocked || null);
