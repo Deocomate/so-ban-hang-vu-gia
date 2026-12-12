@@ -297,7 +297,7 @@ async function setProductImage(code, file) {
   busy("Đang lưu ảnh sản phẩm…");
   try {
     const id = await storeImageFile(file, 1200);
-    const np = { ...p, image: id, updatedAt: new Date().toISOString() };
+    const np = { ...p, image: id, images: [id, ...(p.images || []).filter(x => x !== id)], updatedAt: new Date().toISOString() };
     await DB.put("products", np);
     S.products.set(code, np);
     if (S.pe && S.pe.rows.has(code)) S.pe.rows.get(code).image = id;

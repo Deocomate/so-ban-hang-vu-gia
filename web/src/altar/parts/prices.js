@@ -193,7 +193,7 @@ async function onPricesClick(e) {
   else if (a === "toggle") { const r = S.pe.rows.get(k); r.active = r.active === false; S.pe.dirty.add(k); const tr = b.closest("tr"); tr.outerHTML = peRowHTML(r); renderSavebar(); }
   else if (a === "img") {
     pickFile("image/*", async file => {
-      try { const id = await storeImageFile(file, 900); const r = S.pe.rows.get(k); r.image = id; S.pe.dirty.add(k); const tr = $(`tr[data-k="${CSS.escape(k)}"]`); if (tr) tr.outerHTML = peRowHTML(r); renderSavebar(); }
+      try { const id = await storeImageFile(file, 900); const r = S.pe.rows.get(k); r.image = id; r.images = [id, ...(r.images || []).filter(x => x !== id)]; S.pe.dirty.add(k); const tr = $(`tr[data-k="${CSS.escape(k)}"]`); if (tr) tr.outerHTML = peRowHTML(r); renderSavebar(); }
       catch (err) { toast("Không lưu được ảnh: " + errMsg(err), "bad"); }
     });
   }
@@ -206,8 +206,15 @@ function startImport() {
 }
 function pickFile(accept, cb) {
   const inp = $("#file-any");
-  inp.value = ""; inp.accept = accept;
+  inp.value = ""; inp.accept = accept; inp.multiple = false;
   inp.onchange = () => { const f = inp.files && inp.files[0]; if (f) cb(f); };
+  inp.click();
+}
+/* Chọn nhiều file một lần: cb nhận danh sách file */
+function pickFiles(accept, cb) {
+  const inp = $("#file-any");
+  inp.value = ""; inp.accept = accept; inp.multiple = true;
+  inp.onchange = () => { const fs = [...(inp.files || [])]; if (fs.length) cb(fs); };
   inp.click();
 }
 /* Ghi các sản phẩm vào kho (một giao dịch), cập nhật bộ nhớ và bảng đang sửa */

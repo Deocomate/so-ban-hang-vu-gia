@@ -38,7 +38,7 @@ function docPut(book, store, k, obj, now = nowIso()) {
 }
 
 // ---------- Bảng giá = Hàng hóa ----------
-const VIEW_KEYS = ['group', 'name', 'pattern', 'size', 'note', 'ord', 'image'];
+const VIEW_KEYS = ['group', 'name', 'pattern', 'size', 'note', 'ord', 'image', 'images'];
 const pickView = (o) => Object.fromEntries(VIEW_KEYS.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 // Tên hàng hóa kết thúc bằng cỡ (Ø30, H57, S1 (H35)…): tách ra để báo giá gom các cỡ của cùng một sản phẩm vào một thẻ
 const SIZE_TAIL = /^(.+?)\s+((?:Ø|D|H|S)\s?\d+(?:[.,]\d+)?(?:\s*\([^)]*\))?)$/i;
@@ -46,9 +46,11 @@ function defaultView(p) {
   const m = SIZE_TAIL.exec(p.name.trim());
   return { group: p.category || '', name: m ? m[1] : p.name, pattern: p.pattern || '', size: m ? m[2] : p.size || '', note: p.note || '' };
 }
+// Danh sách ảnh theo thứ tự (ảnh đầu là ảnh chính); dữ liệu cũ chỉ có một ảnh (trường image)
+const viewImages = (v) => (v?.images?.length ? v.images : v?.image ? [v.image] : []);
 const asAltar = (p, view) => ({
   code: p.sku, ...defaultView(p), ...view, glaze: p.color || '', unit: p.unit, price: p.price1 > 0 ? p.price1 : null,
-  active: !!p.active, ord: view?.ord ?? null, image: view?.image ?? null, createdAt: p.created_at, updatedAt: p.updated_at,
+  active: !!p.active, ord: view?.ord ?? null, image: view?.image ?? null, images: viewImages(view), createdAt: p.created_at, updatedAt: p.updated_at,
 });
 const PRODUCT_COLS = `id, sku, name, category, pattern, size, color, unit, price1, active, note, created_at, updated_at`;
 function altarProducts(book) {
@@ -114,8 +116,8 @@ export function altar_image(p) {
 }
 
 // ---------- Kho ảnh sản phẩm (cho giao diện và bot chăm sóc khách) ----------
-// Ảnh gắn ở hai cấp: ảnh của TỪNG MÃ (trường image trong phần hiển thị của sản phẩm) và ảnh ĐẠI DIỆN của DÒNG SẢN PHẨM (nhóm hàng theo từng dòng men,
-// lưu ở kv với khóa "line:<dòng men>|<nhóm>", giá trị {image}). Ảnh của một mã thiếu thì lấy ảnh dòng. Mỗi ảnh có đường dẫn công khai cố định
+// Ảnh gắn ở hai cấp, mỗi nơi nhiều ảnh (ảnh đầu là ảnh chính): ảnh của TỪNG MÃ (images / image trong phần hiển thị của sản phẩm) và ảnh của DÒNG SẢN PHẨM (nhóm hàng
+// theo từng dòng men, lưu ở kv với khóa "line:<dòng men>|<nhóm>", giá trị {image, images}). Mã chưa có ảnh riêng thì lấy ảnh dòng. Mỗi ảnh có đường dẫn công khai cố định
 // /api/media/<mã sổ>/<mã ảnh> (chỉ phục vụ ảnh đang gắn vào sản phẩm hoặc dòng sản phẩm), để bot đưa thẳng cho khách.
 const LINE_PREFIX = 'line:';
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
@@ -125,7 +127,8 @@ const imageRef = (book, id) => (id ? { id, url: mediaPath(book, id) } : null);
 export function altar_media(p) {
   const b = p.book_id;
   requirePerm(b, 'xem_do_tho');
-  const covers = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'kv' and k like 'line:%'`, b).map((r) => [r.k, JSON.parse(r.v).v?.image || null]));
+  const covers = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'kv' and k like 'line:%'`, b).map((r) => [r.k, viewImages(JSON.parse(r.v).v)]));
+  const refs = (ids) => (ids || []).map((id) => imageRef(b, id));
   const fg = plain(p.glaze); const fp = plain(p.group); const fq = plain(p.q);
   const lines = new Map();
   for (const x of altarProducts(b)) {
@@ -134,16 +137,22 @@ export function altar_media(p) {
     if ((fg && plain(glaze) !== fg) || (fp && plain(group) !== fp)) continue;
     if (fq && !plain([glaze, group, x.name, x.size, x.code].join(' ')).includes(fq)) continue;
     const key = `${LINE_PREFIX}${glaze}|${x.group || ''}`;
-    if (!lines.has(key)) lines.set(key, { key, glaze, group, image: imageRef(b, covers.get(key)), products: [] });
+    if (!lines.has(key)) {
+      const own = covers.get(key) || [];
+      lines.set(key, { key, glaze, group, image: refs(own)[0] ?? null, images: refs(own), products: [] });
+    }
     const line = lines.get(key);
-    line.products.push({ code: x.code, name: x.name, size: x.size, unit: x.unit, price: x.price, image: imageRef(b, x.image), photo: imageRef(b, x.image || covers.get(key)) });
+    const shown = x.images.length ? x.images : covers.get(key) || [];
+    line.products.push({ code: x.code, name: x.name, size: x.size, unit: x.unit, price: x.price, image: refs(x.images)[0] ?? null, images: refs(x.images), photo: refs(shown)[0] ?? null, photos: refs(shown) });
   }
   return { lines: [...lines.values()].sort((a, c) => a.glaze.localeCompare(c.glaze, 'vi') || a.group.localeCompare(c.group, 'vi')) };
 }
 // Ảnh cho đường dẫn công khai: chỉ ảnh đang gắn vào sản phẩm hoặc dòng sản phẩm (ảnh ban thờ của báo giá khách không lộ ra ngoài)
 export function mediaFile(book, id) {
-  const used = one(`select 1 from altar_docs where book_id = ? and ((store = 'products' and json_extract(v, '$.image') = ?)
-    or (store = 'kv' and k like 'line:%' and json_extract(v, '$.v.image') = ?))`, book, id, id);
+  const used = one(`select 1 from altar_docs where book_id = ? and ((store = 'products' and json_extract(v, '$.image') = ?
+      or exists (select 1 from json_each(v, '$.images') where value = ?))
+    or (store = 'kv' and k like 'line:%' and (json_extract(v, '$.v.image') = ?
+      or exists (select 1 from json_each(v, '$.v.images') where value = ?))))`, book, id, id, id, id);
   const r = used && one(`select meta, data from altar_images where book_id = ? and id = ?`, book, id);
   const type = r && JSON.parse(r.meta).type;
   return type && /^image\/(jpeg|png|webp|gif)$/.test(type) ? { type, data: r.data } : null;
@@ -170,7 +179,7 @@ export function altar_export(p) {
 // ---------- Ghi ----------
 // Quyền cần cho một thao tác. Người chỉ có quyền lập báo giá vẫn được thay ảnh sản phẩm (khi tự sắp ảnh ban thờ), không đổi gì khác của sản phẩm.
 const sameExceptImage = (a, b) => {
-  const keys = (o) => Object.keys(o).filter((k) => k !== 'image' && k !== 'updatedAt').sort();
+  const keys = (o) => Object.keys(o).filter((k) => k !== 'image' && k !== 'images' && k !== 'updatedAt').sort();
   const ka = keys(a); const kb = keys(b);
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && JSON.stringify(a[k]) === JSON.stringify(b[k]));
 };
