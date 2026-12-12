@@ -1,0 +1,621 @@
+// Bot tư vấn ban thờ qua Messenger. Luồng: chào → hỏi kích thước ban thờ → dòng men (suy từ quảng cáo khách bấm, hoặc hỏi) → chọn mẫu trong
+// "Mẫu ban thờ" (báo giá đồ thờ) → gửi ảnh toàn ban + ảnh từng vật phẩm → xin SĐT để gửi giá qua Zalo → báo nhân viên.
+// Tiết kiệm token theo ba tầng:
+//   1. Luật (không gọi model): khách bấm nút, hoặc gõ câu ngắn có kích thước / dòng men / SĐT ("1m53 lam vẽ vàng", "0987…").
+//   2. Jev (model rẻ, chỉ trả JSON): khách gõ tự do mà luật không hiểu hết → rút kích thước / men / SĐT và chọn đường:
+//      flow (để luồng hỏi tiếp) · agent (cần trả lời tự nhiên) · human (chuyển nhân viên) · none (không cần trả lời).
+//   3. Agent (model viết hay, giọng người thật): trả lời câu hỏi dựa trên KIẾN THỨC lấy bằng RAG (tìm theo từ khóa đã bỏ dấu, xếp hạng BM25
+//      trên thông tin cửa hàng + mẫu ban thờ + dòng sản phẩm, chỉ gửi vài đoạn liên quan), rồi kéo khách về bước còn thiếu bằng nút.
+// Ngân sách (USD, theo chi phí OpenRouter báo về) cho mỗi cuộc trò chuyện / ngày / tuần / tháng; vượt thì chỉ dùng luật + nút.
+// Việc gọi model và gửi tin chạy ngoài giao dịch ở services/ai-consult.js; các hàm ở đây đồng bộ, đọc / ghi CSDL.
+import { fail, one, all, run, insert, update, nowIso, json, today, monthStart } from '../lib/context.js';
+import { requirePerm, can } from './access.js';
+import { notify } from './notify.js';
+import { findPhone, niceText } from './messenger.js';
+
+export const GLAZES = [['lam-vang', 'Lam vẽ vàng'], ['lam', 'Lam'], ['hoang-tho', 'Hoàng thổ'], ['hoang-tho-vang', 'Hoàng thổ vẽ vàng'], ['ran', 'Rạn'], ['ran-vang', 'Rạn vẽ vàng']];
+const GLAZE_LABEL = Object.fromEntries(GLAZES);
+const MODES = ['tat', 'thu', 'bat'];
+const STAGES = ['size', 'glaze', 'phone', 'done'];
+const ROUTES = ['flow', 'agent', 'human', 'none'];
+const TEXT_MAX = 1900; const QR_TITLE = 20;
+
+const TEXTS = {
+  greet: 'Dạ Gốm Vũ Gia chào anh/chị ạ. Cảm ơn anh/chị đã quan tâm tới đồ thờ của Vũ Gia 🙏',
+  ask_size: 'Anh/chị đang cần bộ đồ thờ cho ban thờ kích thước bao nhiêu ạ? Anh/chị chọn nhanh bên dưới hoặc nhắn kích thước (ví dụ 1m53) giúp em nhé.',
+  other_size: 'Dạ anh/chị nhắn giúp em chiều dài mặt ban thờ (ví dụ 1m27, 1m53, 1m75, 2m16) ạ.',
+  ask_glaze: 'Dạ anh/chị thích dòng men nào ạ?',
+  intro: 'Dạ em gửi anh/chị mẫu {ten_mau} cho ban {kich_thuoc}, dòng {dong_men} ạ.',
+  near: 'Dạ hiện em chưa có mẫu đúng ban {kich_thuoc_khach}, em gửi anh/chị mẫu gần nhất để mình tham khảo ạ.',
+  ask_phone: 'Anh/chị để lại số điện thoại (Zalo) giúp em, em gửi báo giá chi tiết và tư vấn thêm qua Zalo cho tiện ạ.',
+  thanks: 'Dạ em cảm ơn anh/chị. Nhân viên Vũ Gia sẽ liên hệ qua Zalo số {sdt} trong ít phút nữa ạ.',
+  no_match: 'Dạ mẫu cho ban {kich_thuoc} dòng {dong_men} em cần kiểm tra lại. Anh/chị để lại số điện thoại, nhân viên Vũ Gia gửi ảnh và báo giá qua Zalo ngay ạ.',
+  no_more: 'Dạ đây là các mẫu hiện có cho ban này rồi ạ. Anh/chị để lại số điện thoại, nhân viên gửi thêm mẫu và báo giá qua Zalo cho mình nhé.',
+  handoff: 'Dạ em chuyển anh/chị sang nhân viên tư vấn, anh/chị đợi em một chút ạ.',
+};
+const PERSONA = 'Bạn là nhân viên tư vấn đồ thờ gốm sứ của Gốm Vũ Gia, nhắn tin với khách qua Messenger. Giọng nhẹ nhàng, lễ phép, chân thành, '
+  + 'hiểu văn hóa thờ cúng của người Việt. Xưng "em", gọi khách là "anh/chị" (hoặc theo cách khách tự xưng).';
+
+export const AI_DEFAULTS = {
+  mode: 'tat',              // tat · thu (chỉ khách gõ "<từ khóa thử> ai") · bat
+  priority: 'script',       // script: quảng cáo / tin đầu có kịch bản đang bật thì chạy kịch bản trước · bot: bot tư vấn ngay
+  models: { jev: 'qwen/qwen4-35b-a3b', agent: 'anthropic/claude-haiku-5.5' },
+  budget: { convo: 0.05, day: 1, week: 5, month: 15 },   // USD; 0 = không giới hạn
+  max_templates: 2, max_photos: 10, pause_hours: 12, gather_sec: 4, history: 8, size_tolerance: 15,
+  knowledge: '', persona: '', texts: TEXTS, ad_glaze: {},
+};
+
+const clip = (s, n) => String(s ?? '').slice(0, n);
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const fill = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? ''));
+
+// ---------- Cài đặt ----------
+function settingsOf(book) {
+  const r = one(`select data, api_key from ai_settings where book_id = ?`, book);
+  const d = json(r?.data, {});
+  return { ...AI_DEFAULTS, ...d, models: { ...AI_DEFAULTS.models, ...d.models }, budget: { ...AI_DEFAULTS.budget, ...d.budget },
+    texts: { ...TEXTS, ...Object.fromEntries(Object.entries(d.texts || {}).filter(([, v]) => String(v || '').trim())) }, ad_glaze: d.ad_glaze || {}, api_key: r?.api_key || null };
+}
+
+// ---------- Kích thước, dòng men ----------
+// "1m53" → 153, "1m5" → 150, "1.53m" / "1,53 m" → 153, "2m" → 200, "153cm" → 153, "ban 153" → 153
+export function sizeCm(text) {
+  const t = fold(text).replace(/(?:\+?84|0)(?:[\s.-]?\d){9}(?!\d)/g, ' ');
+  const ok = (n) => (n >= 60 && n <= 400 ? n : null);
+  let m = /(?<![\d.,])([1-3])\s*m\s*(\d{1,2})(?!\d)/.exec(t);
+  if (m) return ok(Number(m[1]) * 100 + (m[2].length === 1 ? Number(m[2]) * 10 : Number(m[2])));
+  m = /(?<![\d.,])([1-3])[.,](\d{1,2})\s*m(?![a-z])/.exec(t);
+  if (m) return ok(Number(m[1]) * 100 + (m[2].length === 1 ? Number(m[2]) * 10 : Number(m[2])));
+  m = /(?<!\d)(\d{2,3})\s*cm\b/.exec(t);
+  if (m) return ok(Number(m[1]));
+  m = /(?<![\d.,])([1-3])\s*m(?![a-z\d])/.exec(t);
+  if (m) return ok(Number(m[1]) * 100);
+  m = /\b(?:ban|kich thuoc|kt|dai|size|co)\D{0,12}?(?<!\d)(\d{3})(?!\d)/.exec(t);
+  return m ? ok(Number(m[1])) : null;
+}
+export const cmText = (cm) => (cm ? `${Math.floor(cm / 100)}m${cm % 100 ? String(cm % 100).padStart(2, '0') : ''}` : '');
+
+// Dòng men trong câu khách gõ / nội dung quảng cáo. "làm" bỏ dấu cũng là "lam" nên chữ lam phải đi với men / màu / xanh / vẽ / vàng.
+export function glazeOf(text) {
+  const t = fold(text);
+  const gold = /\b(ve|vien|kim|dat|ma) vang\b|\bvang (24k|kim)\b|\b(lam|ran|tho) vang\b/.test(t);
+  if (/\bran\b/.test(t)) return gold ? 'ran-vang' : 'ran';
+  if (/\bhoang tho\b/.test(t)) return gold ? 'hoang-tho-vang' : 'hoang-tho';
+  if (/\b(men|mau|dong|xanh) lam\b|\blam (ve|vien|kim|vang)\b/.test(t)) return gold ? 'lam-vang' : 'lam';
+  return null;
+}
+function glazeFromItems(items, colors) {
+  const n = new Map();
+  for (const l of items || []) { const g = l.glaze || colors.get(String(l.code || '').toLowerCase()) || ''; if (g) n.set(g, (n.get(g) || 0) + (Number(l.qty) || 0)); }
+  const g = fold([...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ''); const gold = /vang/.test(g);
+  return /ran/.test(g) ? (gold ? 'ran-vang' : 'ran') : /hoang tho/.test(g) ? (gold ? 'hoang-tho-vang' : 'hoang-tho') : /lam/.test(g) ? (gold ? 'lam-vang' : 'lam') : null;
+}
+
+// ---------- Mẫu ban thờ (báo giá đồ thờ → Mẫu) ----------
+export function templates(book) {
+  const colors = new Map(all(`select sku, color from products where book_id = ?`, book).map((r) => [r.sku.toLowerCase(), r.color || '']));
+  return all(`select v from altar_docs where book_id = ? and store = 'records'`, book).map((r) => json(r.v, null))
+    .filter((r) => r?.kind === 'template' && r.id)
+    .map((r) => ({ id: r.id, name: r.name || 'Mẫu ban thờ', desc: r.desc || '', size_text: r.altarSize || '', size: sizeCm(r.altarSize) ?? sizeCm(r.name),
+      glaze: GLAZE_LABEL[r.category] ? r.category : glazeFromItems(r.items, colors), image: r.imageId || null, updated: r.updatedAt || '',
+      items: (r.items || []).map((l) => ({ code: l.code, name: l.name || l.code, size: l.size || '', qty: Number(l.qty) || 1 })) }));
+}
+// Mẫu hợp nhất: đúng dòng men, kích thước gần nhất (trong khoảng sai lệch cho phép), chưa gửi; ưu tiên mẫu có ảnh toàn ban
+function pickTemplates(tpls, { size, glaze, shown, limit, tol }) {
+  const pool = tpls.filter((t) => t.glaze === glaze && !shown.includes(t.id));
+  const dist = (t) => (t.size && size ? Math.abs(t.size - size) : 999);
+  const ranked = pool.sort((a, b) => dist(a) - dist(b) || (b.image ? 1 : 0) - (a.image ? 1 : 0) || b.updated.localeCompare(a.updated));
+  const close = ranked.filter((t) => dist(t) <= tol);
+  return close.length ? { list: close.slice(0, limit), near: false } : { list: ranked.slice(0, Math.min(1, limit)), near: ranked.length > 0 };
+}
+
+// ---------- Ảnh gửi khách (tải lên Meta một lần, lưu mã ảnh để dùng lại) ----------
+const imgList = (v) => (v?.images?.length ? v.images : v?.image ? [v.image] : []);
+function altarImage(book, id) {
+  const k = `altar:${id}`;
+  const cached = one(`select attachment_id from fb_attachments where book_id = ? and k = ?`, book, k);
+  if (cached) return { k, attachment_id: cached.attachment_id };
+  const r = one(`select meta, data from altar_images where book_id = ? and id = ?`, book, id);
+  const type = r && json(r.meta, {}).type;
+  return type && /^image\/(jpeg|png|webp|gif)$/.test(type) ? { k, mime: type, data: Buffer.from(r.data).toString('base64') } : null;
+}
+// Ảnh chính của từng mã: ảnh riêng của mã, thiếu thì ảnh của dòng sản phẩm (nhóm hàng theo dòng men)
+function itemPhotos(book, codes) {
+  const views = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'products'`, book).map((r) => [r.k.toLowerCase(), json(r.v, {})]));
+  const covers = new Map(all(`select k, v from altar_docs where book_id = ? and store = 'kv' and k like 'line:%'`, book).map((r) => [r.k, imgList(json(r.v, {}).v)]));
+  const prods = new Map(all(`select sku, category, color from products where book_id = ?`, book).map((p) => [p.sku.toLowerCase(), p]));
+  return codes.map((code) => {
+    const key = String(code || '').toLowerCase(); const v = views.get(key); const own = imgList(v);
+    if (own.length) return own[0];
+    const p = prods.get(key);
+    return covers.get(`line:${p?.color || ''}|${v?.group ?? p?.category ?? ''}`)?.[0] || null;
+  });
+}
+
+// ---------- Nút bấm ----------
+const btn = (title, payload) => ({ content_type: 'text', title: clip(title, QR_TITLE), payload });
+function sizeButtons(tpls, glaze) {
+  const sized = tpls.filter((t) => t.size); const mine = sized.filter((t) => !glaze || t.glaze === glaze);
+  const sizes = [...new Set((mine.length ? mine : sized).map((t) => t.size))].sort((a, b) => a - b).slice(0, 9);
+  return [...sizes.map((s) => btn(`Ban ${cmText(s)}`, `ai:size:${s}`)), btn('Cỡ khác', 'ai:size:other')];
+}
+function glazeButtons(tpls, size, tol) {
+  const has = new Set(tpls.filter((t) => !size || !t.size || Math.abs(t.size - size) <= tol).map((t) => t.glaze).filter(Boolean));
+  const list = GLAZES.filter(([k]) => has.has(k));
+  return (list.length ? list : GLAZES).map(([k, l]) => btn(l, `ai:glaze:${k}`));
+}
+const phoneButtons = () => [{ content_type: 'user_phone_number' }, btn('Xem mẫu khác', 'ai:more'), btn('Gặp nhân viên', 'ai:human')];
+function stageButtons(x) {
+  const { c, tpls, s } = x;
+  if (c.stage === 'size') return sizeButtons(tpls, c.glaze);
+  if (c.stage === 'glaze') return glazeButtons(tpls, c.size_cm, s.size_tolerance);
+  if (c.stage === 'phone') return phoneButtons();
+  return [];
+}
+
+// ---------- Cuộc tư vấn ----------
+const convoOf = (leadId) => one(`select * from ai_convos where lead_id = ?`, leadId);
+const pausedNow = (c) => !!c?.paused_until && c.paused_until > nowIso();
+function adGlaze(book, adId, s) {
+  if (!adId) return null;
+  if (GLAZE_LABEL[s.ad_glaze[adId]]) return s.ad_glaze[adId];
+  const a = one(`select name, title, body, campaign_name, adset_name from fb_ads where book_id = ? and ad_id = ?`, book, String(adId));
+  return a ? glazeOf([a.name, a.title, a.body, a.campaign_name, a.adset_name].filter(Boolean).join(' · ')) : null;
+}
+// Bắt đầu (lại) cuộc tư vấn: dòng men lấy từ quảng cáo khách bấm nếu đoán được
+// skip: tin vừa nhận (lệnh thử, bấm quảng cáo) không cần trả lời riêng; không thì tin vừa nhận là câu đầu bot xử lý
+function startConvo(book, lead, s, { tester = 0, adId = lead.ad_id, skip = false } = {}) {
+  const now = nowIso();
+  const q = `select max(id) as id from fb_messages where book_id = ? and psid = ? and dir = 'in'`;
+  const lastIn = one(q, book, lead.psid)?.id || 0;
+  const from = skip ? lastIn : one(`${q} and id < ?`, book, lead.psid, lastIn)?.id || 0;
+  const glaze = adGlaze(book, adId, s);
+  run(`insert into ai_convos (lead_id, book_id, stage, glaze, shown, last_msg_id, tester, started_at, updated_at) values (?, ?, 'size', ?, '[]', ?, ?, ?, ?)
+    on conflict (lead_id) do update set stage = 'size', size_cm = null, glaze = excluded.glaze, shown = '[]', last_msg_id = excluded.last_msg_id,
+      paused_until = null, handoff_at = null, handoff_note = null, tester = max(ai_convos.tester, excluded.tester), turns = 0, started_at = excluded.started_at, updated_at = excluded.updated_at`,
+  lead.id, book, glaze, from, tester ? 1 : 0, now, now);
+  return convoOf(lead.id);
+}
+const botOn = (page, s, c) => page.mode !== 'tat' && s.mode !== 'tat' && (!!c?.tester || (s.mode === 'bat' && page.mode === 'bat'));
+export const aiFirst = (page) => { const s = settingsOf(page.book_id); return s.mode === 'bat' && page.mode === 'bat' && s.priority === 'bot'; };
+
+function queueJob(page, lead, kind, ref, eventId) {
+  if (kind === 'msg' && one(`select 1 from ai_jobs where lead_id = ? and kind = 'msg' and status = 'cho'`, lead.id)) return true;
+  insert('ai_jobs', { book_id: page.book_id, lead_id: lead.id, psid: lead.psid, kind, ref: ref ?? null, created_at: nowIso() });
+  if (eventId) run(`update messenger_events set result = 'dang_tra_loi', note = coalesce(note, 'Bot tư vấn') where id = ?`, eventId);
+  return true;
+}
+
+// ---------- Gọi từ webhook Messenger (trong giao dịch) ----------
+// Khách bấm nút của bot ("ai:...")
+export function aiButton(page, lead, payload, eventId) {
+  if (typeof payload !== 'string' || !payload.startsWith('ai:')) return false;
+  const s = settingsOf(page.book_id); const c = convoOf(lead.id);
+  if (!c || !botOn(page, s, c) || pausedNow(c)) return false;
+  return queueJob(page, lead, 'btn', payload, eventId);
+}
+// Bắt đầu tư vấn: khách bấm quảng cáo (khi bot được ưu tiên) hoặc gõ "<từ khóa thử> ai"
+export function aiStart(page, lead, eventId, { tester = false, adId } = {}) {
+  const s = settingsOf(page.book_id);
+  if (page.mode === 'tat' || s.mode === 'tat' || (!tester && !(s.mode === 'bat' && page.mode === 'bat'))) return false;
+  startConvo(page.book_id, lead, s, { tester, adId: adId ?? lead.ad_id, skip: true });
+  return queueJob(page, lead, 'start', null, eventId);
+}
+// Khách gõ tin (không phải nút, không có kịch bản nào trả lời): tiếp / bắt đầu tư vấn
+export function aiMessage(page, lead, eventId) {
+  const s = settingsOf(page.book_id); let c = convoOf(lead.id);
+  if (!botOn(page, s, c) || pausedNow(c)) return false;
+  if (!c) c = startConvo(page.book_id, lead, s);
+  return queueJob(page, lead, 'msg', null, eventId);
+}
+// Nhân viên trả lời tay trong hộp thư Meta: bot thôi nhắn khách này trong N giờ
+export function aiStaffReplied(book, leadId) {
+  const c = convoOf(leadId);
+  if (!c) return;
+  const h = Number(settingsOf(book).pause_hours) || 0;
+  if (h > 0) update('ai_convos', { lead_id: leadId }, { paused_until: new Date(Date.now() + h * 3600e3).toISOString(), updated_at: nowIso() });
+}
+
+// ---------- Ngân sách ----------
+const vnStartIso = (d) => new Date(`${d}T00:00:00+07:00`).toISOString();
+function weekStart(d) { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); }
+function spending(book, leadId) {
+  const d = today();
+  const sum = (from) => one(`select coalesce(sum(cost), 0) as c from ai_calls where book_id = ? and created_at >= ?`, book, from).c;
+  return { day: sum(vnStartIso(d)), week: sum(vnStartIso(weekStart(d))), month: sum(vnStartIso(monthStart(d))),
+    convo: leadId ? one(`select coalesce(sum(cost), 0) as c from ai_calls where lead_id = ?`, leadId).c : 0 };
+}
+const PERIOD = { convo: 'cuộc trò chuyện', day: 'ngày', week: 'tuần', month: 'tháng' };
+function overBudget(book, leadId, s) {
+  const sp = spending(book, leadId);
+  const k = Object.keys(PERIOD).find((x) => Number(s.budget[x]) > 0 && sp[x] >= Number(s.budget[x]));
+  return k ? `Hết ngân sách AI của ${PERIOD[k]}` : null;
+}
+// Model của vai trò này có dùng được không (có khóa, có tên model, còn ngân sách); không thì trả lý do
+function modelBlock(x, role) {
+  if (!x.s.api_key) return 'Chưa có khóa OpenRouter';
+  if (!x.s.models[role]) return `Chưa chọn model ${role === 'jev' ? 'Jev' : 'Agent'}`;
+  return overBudget(x.book, x.lead.id, x.s);
+}
+
+// ---------- RAG: kiến thức gửi kèm cho Agent ----------
+const STOP = new Set('a ah a/c anh chi em minh shop ad oi a. ạ va voi cua cho la co khong ko k nhe nha nhi vay the thi ma de duoc dc roi da u uh ok vang dang can muon hoi xem gi nao bao lau nhieu ra vao di toi sao the nao'.split(' '));
+const tokens = (s) => fold(s).split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w));
+const grams = (s) => { const w = tokens(s); return [...w, ...w.slice(1).map((x, i) => `${w[i]}_${x}`)]; };
+export function retrieve(chunks, query, k = 6, maxChars = 1800) {
+  const docs = chunks.map((text) => ({ text, g: grams(text) }));
+  if (!docs.length) return [];
+  const avg = docs.reduce((n, d) => n + d.g.length, 0) / docs.length || 1;
+  const df = new Map();
+  for (const d of docs) for (const g of new Set(d.g)) df.set(g, (df.get(g) || 0) + 1);
+  const q = [...new Set(grams(query))];
+  const scored = docs.map((d) => {
+    const tf = new Map(); for (const g of d.g) tf.set(g, (tf.get(g) || 0) + 1);
+    let sc = 0;
+    for (const g of q) {
+      const f = tf.get(g); if (!f) continue;
+      const idf = Math.log(1 + (docs.length - df.get(g) + 0.5) / (df.get(g) + 0.5));
+      sc += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * d.g.length / avg)) * (g.includes('_') ? 1.5 : 1);
+    }
+    return { text: d.text, sc };
+  }).filter((d) => d.sc > 0).sort((a, b) => b.sc - a.sc);
+  // Chỉ giữ đoạn có điểm gần đoạn tốt nhất: bỏ dấu làm nhiều từ trùng nhau (bảo / bao, hàng / hàng), đoạn chỉ trùng lẻ một từ là nhiễu
+  const top = scored[0]?.sc || 0;
+  const out = []; let n = 0;
+  for (const d of scored.slice(0, k)) { if (d.sc < top * 0.35 || (n + d.text.length > maxChars && out.length)) break; out.push(d.text); n += d.text.length; }
+  return out;
+}
+function knowledgeChunks(book, s, tpls) {
+  const own = String(s.knowledge || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 800));
+  const tpl = tpls.map((t) => `Mẫu "${t.name}" · ban ${t.size_text || cmText(t.size) || 'chưa ghi cỡ'} · ${GLAZE_LABEL[t.glaze] || 'chưa rõ dòng men'}${t.desc ? ` · ${t.desc}` : ''}`
+    + ` · gồm: ${t.items.map((i) => [i.name, i.size].filter(Boolean).join(' ') + (i.qty > 1 ? ` x${i.qty}` : '')).join(', ')}`);
+  const lines = new Map();
+  for (const p of all(`select name, category, color, size from products where book_id = ? and active = 1 and product_type <> 'dich_vu'`, book)) {
+    const key = `${p.category || 'Khác'} · ${p.color || 'chưa rõ men'}`;
+    if (!lines.has(key)) lines.set(key, new Set());
+    lines.get(key).add(p.size || p.name);
+  }
+  const prod = [...lines].map(([k, v]) => `Dòng sản phẩm ${k}: ${[...v].slice(0, 30).join(', ')}`);
+  return { first: own[0] || '', chunks: [...own.slice(1), ...tpl, ...prod] };
+}
+
+// ---------- Lời nhắc cho model ----------
+const GLAZE_CODES = GLAZES.map(([k, l]) => `${k} (${l})`).join(', ');
+const JEV_SYS = `Bạn là Jev, bộ phân loại tin nhắn Messenger của cửa hàng đồ thờ gốm Gốm Vũ Gia. Bot đang tư vấn theo luồng: hỏi kích thước ban thờ → hỏi dòng men → gửi ảnh mẫu → xin số điện thoại để gửi giá qua Zalo.
+Chỉ trả về MỘT đối tượng JSON, không giải thích: {"size_cm": số hoặc null, "glaze": mã hoặc null, "phone": chuỗi hoặc null, "route": "flow" | "agent" | "human" | "none", "why": "tối đa 10 chữ"}
+- size_cm: chiều dài ban thờ khách nói, đổi ra cm (1m53 → 153, 1m5 → 150, 2m → 200). Khách không nói thì null.
+- glaze: một mã trong ${GLAZE_CODES}. "lam vàng" là lam-vang. Khách không nói thì null.
+- phone: số điện thoại khách gửi, không có thì null.
+- route: flow = khách chào, đồng ý, trả lời câu hỏi của bot hoặc cho thông tin (để luồng hỏi tiếp); agent = khách hỏi điều cần trả lời bằng lời (giá, chất liệu, kích thước từng món, giao hàng, địa chỉ, so sánh, phong thủy, cách bày…) hoặc cần trò chuyện tự nhiên; human = khách muốn đặt mua / đặt cọc ngay, khiếu nại, bực bội, đòi gọi điện hoặc gặp người, hay việc bot không làm được; none = khách chỉ cảm ơn / chào kết thúc, không cần trả lời.`;
+function agentSys(s) {
+  return `${String(s.persona || '').trim() || PERSONA}
+Quy tắc:
+- Viết tiếng Việt tự nhiên như người thật nhắn tin, 1–3 câu ngắn, không gạch đầu dòng, không markdown, tối đa một biểu tượng cảm xúc.
+- Chỉ dùng thông tin trong phần KIẾN THỨC và TRẠNG THÁI. Điều không có thì nói em sẽ nhờ nhân viên kiểm tra, không bịa giá, chính sách, thời gian.
+- Không báo giá cụ thể trên Messenger: mời khách để lại số điện thoại (Zalo) để nhận báo giá chi tiết.
+- Mục tiêu: biết kích thước ban thờ và dòng men để gửi ảnh mẫu, sau đó xin số điện thoại. Hỏi tối đa một điều mỗi lần.
+Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false}
+- size_cm, glaze: kích thước (cm) và dòng men khách vừa cho biết, không có thì null. Mã dòng men: ${GLAZE_CODES}.
+- send_templates: true khi khách muốn xem mẫu. handoff: true khi cần nhân viên thật xử lý.`;
+}
+function history(book, psid, n, uptoId) {
+  const rows = all(`select dir, text from fb_messages where book_id = ? and psid = ? and id <= ? order by created_at desc, id desc limit ?`, book, psid, uptoId, n).reverse();
+  return rows.map((m) => `${m.dir === 'in' ? 'Khách' : 'Shop'}: ${clip(niceText(m.text) || '', 220)}`).join('\n') || '(chưa có)';
+}
+const stateLine = (c) => `bước=${c.stage}; kích thước=${c.size_cm ? cmText(c.size_cm) : 'chưa biết'}; dòng men=${GLAZE_LABEL[c.glaze] || 'chưa biết'}; đã gửi mẫu=${json(c.shown, []).length ? 'có' : 'chưa'}`;
+function jevRequest(x, text) {
+  const user = `Trạng thái: ${stateLine(x.c)}\nHội thoại gần đây:\n${history(x.book, x.lead.psid, 4, x.upto)}\nTin mới của khách:\n${clip(text, 1200)}`;
+  return { role: 'jev', model: x.s.models.jev, json: true, max_tokens: 150, temperature: 0, messages: [{ role: 'system', content: JEV_SYS }, { role: 'user', content: user }] };
+}
+function agentRequest(x, text) {
+  const { first, chunks } = knowledgeChunks(x.book, x.s, x.tpls);
+  const found = retrieve(chunks, [text, GLAZE_LABEL[x.c.glaze] || '', x.c.size_cm ? cmText(x.c.size_cm) : ''].join(' '));
+  const sizes = [...new Set(x.tpls.filter((t) => t.size).map((t) => t.size))].sort((a, b) => a - b).map(cmText).join(', ') || 'chưa có';
+  const user = `KIẾN THỨC:\n${[first, ...found].filter(Boolean).map((k) => `- ${k}`).join('\n') || '(trống)'}\n\nTRẠNG THÁI: ${stateLine(x.c)}\nCác cỡ ban đang có mẫu: ${sizes}\n\n`
+    + `HỘI THOẠI:\n${history(x.book, x.lead.psid, Math.max(2, Number(x.s.history) || 8), x.upto)}\n\nKHÁCH VỪA NHẮN:\n${clip(text, 1500)}`;
+  return { role: 'agent', model: x.s.models.agent, json: true, max_tokens: 350, temperature: 0.6, messages: [{ role: 'system', content: agentSys(x.s) }, { role: 'user', content: user }] };
+}
+// Kết quả model đã qua kiểm tra (model trả bậy thì coi như không có)
+const cleanSize = (v) => { const n = Math.round(Number(v)); return n >= 60 && n <= 400 ? n : null; };
+const cleanGlaze = (v) => (GLAZE_LABEL[v] ? v : null);
+function cleanJev(o) {
+  if (!o || typeof o !== 'object') return null;
+  return { size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), phone: findPhone(String(o.phone ?? '')), route: ROUTES.includes(o.route) ? o.route : 'flow', why: clip(o.why, 80) };
+}
+function cleanAgent(o) {
+  if (!o || typeof o !== 'object' || !String(o.reply || '').trim()) return null;
+  return { reply: clip(String(o.reply).trim(), TEXT_MAX), size: cleanSize(o.size_cm), glaze: cleanGlaze(o.glaze), send: o.send_templates !== false, handoff: o.handoff === true };
+}
+
+// ---------- Trả lời ----------
+const say = (text, delay = 1) => ({ text: clip(text, TEXT_MAX), delay });
+function withButtons(steps, qr) {
+  if (qr.length && steps.length) { const last = [...steps].reverse().find((x) => x.text); if (last) last.quick_replies = qr; else steps.push({ ...say('Anh/chị chọn giúp em ạ'), quick_replies: qr }); }
+  return steps;
+}
+function addChoice(lead, q) {
+  const list = json(one(`select choices from fb_leads where id = ?`, lead.id)?.choices, null) || [];
+  list.push({ q: clip(q, 60), at: nowIso() });
+  update('fb_leads', { id: lead.id }, { choices: JSON.stringify(list.slice(-30)) });
+}
+const leadName = (lead) => one(`select name from fb_leads where id = ?`, lead.id)?.name || 'Khách Messenger';
+function nextStage(c) { return !c.size_cm ? 'size' : !c.glaze ? 'glaze' : json(c.shown, []).length ? (c.stage === 'done' ? 'done' : 'phone') : 'show'; }
+
+// Gửi mẫu: giới thiệu + danh sách vật phẩm, ảnh toàn ban, ảnh từng vật phẩm; cuối cùng xin SĐT
+function showTemplates(x, steps) {
+  const { c, s, tpls, book } = x;
+  const shown = json(c.shown, []);
+  const { list, near } = pickTemplates(tpls, { size: c.size_cm, glaze: c.glaze, shown, limit: Math.max(1, Number(s.max_templates) || 2), tol: Number(s.size_tolerance) || 15 });
+  const vars = { kich_thuoc: cmText(c.size_cm), kich_thuoc_khach: cmText(c.size_cm), dong_men: (GLAZE_LABEL[c.glaze] || '').toLowerCase() };
+  if (!list.length) {
+    steps.push(say(fill(shown.length ? s.texts.no_more : s.texts.no_match, vars)));
+    c.stage = 'phone';
+    if (!shown.length) notifyStaff(x, 'Bot chưa có mẫu phù hợp', `Ban ${vars.kich_thuoc} · ${GLAZE_LABEL[c.glaze] || ''}: chưa có mẫu trong Mẫu ban thờ.`, 'nomatch');
+    return withButtons(steps, [{ content_type: 'user_phone_number' }, btn('Gặp nhân viên', 'ai:human')]);
+  }
+  if (near) steps.push(say(fill(s.texts.near, vars)));
+  const maxPhotos = Math.max(0, Number(s.max_photos) || 0);
+  for (const t of list) {
+    const items = t.items.map((i, n) => `${n + 1}. ${[i.name, i.size].filter(Boolean).join(' ')}${i.qty > 1 ? ` x${i.qty}` : ''}`);
+    steps.push(say(`${fill(s.texts.intro, { ...vars, ten_mau: t.name, kich_thuoc: t.size_text || cmText(t.size) || vars.kich_thuoc })}${items.length ? `\nBộ gồm:\n${items.join('\n')}` : ''}`, 2));
+    const whole = t.image && altarImage(book, t.image);
+    if (whole) steps.push({ image: whole, delay: 1 });
+    const seen = new Set(); let n = 0;
+    for (const id of itemPhotos(book, t.items.map((i) => i.code))) {
+      if (!id || seen.has(id) || n >= maxPhotos) continue;
+      seen.add(id);
+      const im = altarImage(book, id);
+      if (im) { steps.push({ image: im, delay: 0 }); n++; }
+    }
+    shown.push(t.id);
+  }
+  c.shown = JSON.stringify(shown);
+  c.stage = 'phone';
+  steps.push(say(s.texts.ask_phone, 2));
+  return withButtons(steps, phoneButtons());
+}
+
+// Tiếp luồng: hỏi điều còn thiếu, hoặc gửi mẫu khi đã đủ kích thước + dòng men
+function flowReply(x, steps = [], { greet = x.c.turns === 0 } = {}) {
+  const { c, s, tpls } = x;
+  if (greet && !steps.length) steps.push(say(s.texts.greet, 1));
+  const st = nextStage(c);
+  if (st === 'show') return showTemplates(x, steps);
+  c.stage = st;
+  if (st === 'size') steps.push(say(s.texts.ask_size));
+  else if (st === 'glaze') steps.push(say(s.texts.ask_glaze));
+  else if (st === 'phone') steps.push(say(s.texts.ask_phone));
+  return withButtons(steps, st === 'done' ? [] : stageButtons({ c, tpls, s }));
+}
+
+function notifyStaff(x, title, body, tag) {
+  notify(x.book, 'don_hang', tag === 'phone' ? 'good' : 'warn', `💬 ${title}: ${leadName(x.lead)}`, body, 'page:khach-fb', `ai:${tag}:${x.lead.id}:${today()}`);
+}
+function handoff(x, note, steps = []) {
+  const h = Math.max(1, Number(x.s.pause_hours) || 12);
+  Object.assign(x.c, { paused_until: new Date(Date.now() + h * 3600e3).toISOString(), handoff_at: nowIso(), handoff_note: clip(note, 200) });
+  notifyStaff(x, 'Khách cần nhân viên', note, 'handoff');
+  addChoice(x.lead, 'Bot chuyển nhân viên');
+  steps.push(say(x.s.texts.handoff));
+  return steps;
+}
+function gotPhone(x, phone, steps = []) {
+  const l = one(`select status, phone from fb_leads where id = ?`, x.lead.id);
+  update('fb_leads', { id: x.lead.id }, { phone, status: ['moi', 'da_tu_van'].includes(l.status) ? 'tiem_nang' : l.status, updated_at: nowIso() });
+  addChoice(x.lead, `Để lại SĐT ${phone}`);
+  x.c.stage = 'done';
+  const what = [x.c.size_cm && `ban ${cmText(x.c.size_cm)}`, GLAZE_LABEL[x.c.glaze]].filter(Boolean).join(' · ');
+  notifyStaff(x, 'Khách để lại SĐT', `${phone}${what ? ` · ${what}` : ''} · gửi báo giá qua Zalo`, 'phone');
+  steps.push(say(fill(x.s.texts.thanks, { sdt: phone })));
+  return steps;
+}
+function setSlots(x, { size, glaze }) {
+  if (size && size !== x.c.size_cm) { x.c.size_cm = size; x.c.shown = '[]'; addChoice(x.lead, `Ban ${cmText(size)}`); }
+  if (glaze && glaze !== x.c.glaze) { x.c.glaze = glaze; x.c.shown = '[]'; addChoice(x.lead, GLAZE_LABEL[glaze]); }
+  if ((size || glaze) && x.c.stage === 'done') x.c.stage = 'show';
+}
+
+// Khách bấm nút
+function buttonReply(x, payload) {
+  const [, kind, val] = String(payload).split(':');
+  if (kind === 'size' && val === 'other') { x.c.stage = 'size'; return [say(x.s.texts.other_size)]; }
+  if (kind === 'size') setSlots(x, { size: cleanSize(val) });
+  else if (kind === 'glaze') setSlots(x, { glaze: cleanGlaze(val) });
+  else if (kind === 'more') return showTemplates(x, []);
+  else if (kind === 'human') return handoff(x, 'Khách bấm "Gặp nhân viên"');
+  return flowReply(x, [], { greet: false });
+}
+
+// Câu ngắn luật hiểu hết (chỉ có kích thước / men / SĐT / lời chào, đồng ý) thì không cần hỏi Jev
+const FILLER = new Set('chao xin hello hi alo shop ad admin oi a ah em anh chi minh toi cho hoi tu van giup voi nhe nha nhe a vang da u uh ok oke okay duoc dc co roi ban ban tho bo do tho men mau dong loai kich thuoc kt co size khoang tam la can muon lay xem cai nay thoi'.split(' '));
+function plainEnough(text, found) {
+  let t = fold(text).replace(/(?:\+?84|0)(?:[\s.-]?\d){9}(?!\d)/g, ' ');
+  t = t.replace(/\d+\s*(m|cm)?\s*\d*/g, ' ').replace(/\b(lam|ran|hoang tho|ve vang|vien vang|vang)\b/g, ' ');
+  const rest = t.split(/[^a-z]+/).filter((w) => w && !FILLER.has(w));
+  return found ? rest.length <= 2 : rest.length === 0;
+}
+
+// ---------- Xử lý một việc (service gọi lặp lại: lần đầu có thể xin gọi Jev / Agent, lần sau truyền kết quả vào) ----------
+// results: {upto, jev, agent} — jev / agent: undefined = chưa gọi, null = gọi không được (hết ngân sách, lỗi), object = kết quả.
+// Trả {need: 'jev' | 'agent', request, upto} hoặc {steps, note} (đã ghi trạng thái cuộc tư vấn).
+export function aiStep({ id, results = {} }) {
+  const j = one(`select * from ai_jobs where id = ?`, id);
+  if (!j) return { steps: [], note: 'Việc đã bị xóa' };
+  const lead = one(`select * from fb_leads where id = ?`, j.lead_id);
+  const c = convoOf(j.lead_id);
+  if (!lead || !c) return { steps: [], note: 'Không còn cuộc tư vấn' };
+  if (pausedNow(c)) return { steps: [], note: 'Bot đang tạm dừng với khách này' };
+  const x = { s: settingsOf(j.book_id), lead, c: { ...c }, tpls: templates(j.book_id), book: j.book_id };
+  const lastIn = one(`select max(id) as id from fb_messages where book_id = ? and psid = ? and dir = 'in'`, j.book_id, lead.psid)?.id || 0;
+  x.upto = results.upto ?? lastIn;
+  const done = (steps, note = null) => {
+    const turns = c.turns + (steps.length ? 1 : 0);
+    update('ai_convos', { lead_id: c.lead_id }, { stage: STAGES.includes(x.c.stage) ? x.c.stage : 'size', size_cm: x.c.size_cm ?? null, glaze: x.c.glaze ?? null, shown: x.c.shown,
+      last_msg_id: Math.max(c.last_msg_id, x.upto), paused_until: x.c.paused_until ?? null, handoff_at: x.c.handoff_at ?? null, handoff_note: x.c.handoff_note ?? null, turns, updated_at: nowIso() });
+    return { steps, note };
+  };
+  if (j.kind === 'start') return done(flowReply(x, [], { greet: true }));
+  if (j.kind === 'btn') return done(buttonReply(x, j.ref));
+
+  const msgs = all(`select id, text from fb_messages where book_id = ? and psid = ? and dir = 'in' and id > ? and id <= ? order by id`, j.book_id, lead.psid, c.last_msg_id, x.upto);
+  if (!msgs.length) return { steps: [], note: 'Không có tin mới' };
+  const text = msgs.map((m) => niceText(m.text) || '').filter(Boolean).join('\n');
+  const onlyMedia = /^(\s*\[[^\]]*\]\s*)+$/.test(text);
+  const rule = { phone: findPhone(text), size: sizeCm(text), glaze: glazeOf(text) };
+  const found = !!(rule.phone || rule.size || rule.glaze);
+
+  // Tầng 1: luật
+  if (onlyMedia) {
+    if (c.turns === 0) return done(flowReply(x));
+    notifyStaff(x, 'Khách gửi ảnh / tệp', 'Bot không đọc ảnh, nhân viên xem giúp.', 'media');
+    return done([], 'Khách gửi ảnh, đã báo nhân viên');
+  }
+  let route = 'flow'; let slots = rule;
+  if (!plainEnough(text, found)) {
+    // Tầng 2: Jev
+    if (results.jev === undefined) {
+      const why = modelBlock(x, 'jev');
+      if (!why) return { need: 'jev', request: jevRequest(x, text), upto: x.upto };
+      results.jev = null; x.blocked = why;
+    }
+    const jv = cleanJev(results.jev);
+    if (jv) { route = jv.route; slots = { phone: rule.phone || jv.phone, size: rule.size || jv.size, glaze: rule.glaze || jv.glaze }; }
+  }
+  setSlots(x, slots);
+  if (slots.phone) return done(gotPhone(x, slots.phone));
+  if (route === 'human') return done(handoff(x, `Jev: ${cleanJev(results.jev)?.why || 'cần nhân viên'} · "${clip(text, 120)}"`));
+  if (route === 'none') return done([], 'Không cần trả lời');
+  if (route === 'agent') {
+    // Tầng 3: Agent
+    if (results.agent === undefined) {
+      const why = modelBlock(x, 'agent');
+      if (!why) return { need: 'agent', request: agentRequest(x, text), upto: x.upto };
+      results.agent = null; x.blocked = why;
+    }
+    const ag = cleanAgent(results.agent);
+    if (ag) {
+      setSlots(x, ag);
+      if (ag.handoff) { handoff(x, `Agent chuyển nhân viên · "${clip(text, 120)}"`); return done([say(ag.reply)]); }
+      const steps = [say(ag.reply)];
+      if (nextStage(x.c) === 'show' && ag.send) return done(showTemplates(x, steps));
+      if (nextStage(x.c) !== 'show') x.c.stage = nextStage(x.c);
+      return done(withButtons(steps, x.c.stage === 'done' ? [] : stageButtons(x)));
+    }
+  }
+  const steps = flowReply(x);
+  // Hết ngân sách / model lỗi mà luồng không còn gì để hỏi (đã có SĐT): không tự trả lời được → báo nhân viên
+  if (x.blocked && !steps.length) notifyStaff(x, 'Bot cần nhân viên', `${x.blocked} · "${clip(text, 120)}"`, 'blocked');
+  return done(steps, x.blocked || null);
+}
+
+// Ghi một lần gọi model
+export function aiCall({ book_id, lead_id, role, model, tokens_in = 0, tokens_out = 0, cost = 0, ok = true, note = null, ms = null }) {
+  insert('ai_calls', { book_id, lead_id, role, model: clip(model, 120), tokens_in: Math.round(tokens_in) || 0, tokens_out: Math.round(tokens_out) || 0,
+    cost: Number(cost) || 0, ok: ok ? 1 : 0, note: note ? clip(note, 300) : null, ms, created_at: nowIso() });
+}
+
+// Lấy việc đang chờ kèm mã truy cập Page, khóa OpenRouter và thời gian gom tin
+export function aiTake({ limit = 10 } = {}) {
+  const rows = all(`select j.*, m.page_token, m.page_id, m.app_secret from ai_jobs j left join messenger_pages m on m.book_id = j.book_id where j.status = 'cho' order by j.id limit ?`, limit);
+  return rows.map((r) => {
+    run(`update ai_jobs set status = 'dang_gui' where id = ?`, r.id);
+    const s = settingsOf(r.book_id);
+    return { id: r.id, kind: r.kind, psid: r.psid, book_id: r.book_id, lead_id: r.lead_id, page_id: r.page_id, token: r.page_token, secret: r.app_secret,
+      api_key: s.api_key, gather: r.kind === 'msg' ? Math.min(20, Math.max(0, Number(s.gather_sec) || 0)) : 0 };
+  });
+}
+export function aiDone({ id, ok, note, attachments = [] }) {
+  const j = one(`select * from ai_jobs where id = ?`, id);
+  if (!j) return;
+  const now = nowIso();
+  run(`update ai_jobs set status = ?, note = ?, done_at = ? where id = ?`, ok ? 'da_gui' : 'loi', note ? clip(note, 500) : null, now, id);
+  for (const a of attachments) {
+    run(`insert into fb_attachments (book_id, k, attachment_id, created_at) values (?, ?, ?, ?) on conflict (book_id, k) do update set attachment_id = excluded.attachment_id`, j.book_id, a.k, a.attachment_id, now);
+  }
+  const ev = one(`select id from messenger_events where book_id = ? and sender_id = ? and result = 'dang_tra_loi' order by id desc limit 1`, j.book_id, j.psid);
+  if (ev) run(`update messenger_events set result = ?, note = ? where id = ?`, ok ? 'da_tra_loi' : 'loi', clip(ok ? `Bot tư vấn${note ? `: ${note}` : ''}` : `Bot tư vấn không gửi được: ${note}`, 500), ev.id);
+  else if (!ok) run(`insert into messenger_events (book_id, received_at, kind, sender_id, text, result, note) values (?, ?, 'khac', ?, 'Bot tư vấn không gửi được', 'loi', ?)`, j.book_id, now, j.psid, clip(note, 500));
+}
+
+// ---------- Chủ sổ: cài đặt, chi phí ----------
+const settingsOut = (s) => { const { api_key, ...rest } = s; return { ...rest, has_key: !!api_key, key_tail: api_key ? api_key.slice(-4) : null }; };
+export function ai_settings(p) {
+  const b = p.book_id;
+  requirePerm(b, 'owner');
+  const s = settingsOf(b);
+  const tpls = templates(b);
+  const spend = spending(b, null);
+  const total = one(`select coalesce(sum(cost), 0) as c, count(*) as n from ai_calls where book_id = ?`, b);
+  const byRole = all(`select role, model, count(*) as n, sum(tokens_in) as tin, sum(tokens_out) as tout, sum(cost) as cost from ai_calls where book_id = ? and created_at >= ? group by role, model order by cost desc`,
+    b, vnStartIso(monthStart(today())));
+  const calls = all(`select a.id, a.role, a.model, a.tokens_in, a.tokens_out, a.cost, a.ok, a.note, a.ms, a.created_at, l.name as lead_name, l.psid
+    from ai_calls a left join fb_leads l on l.id = a.lead_id where a.book_id = ? order by a.id desc limit 40`, b);
+  const convos = all(`select c.lead_id, c.stage, c.size_cm, c.glaze, c.turns, c.paused_until, c.handoff_at, c.handoff_note, c.tester, c.updated_at, l.name, l.phone,
+      (select coalesce(sum(cost), 0) from ai_calls a where a.lead_id = c.lead_id) as cost
+    from ai_convos c join fb_leads l on l.id = c.lead_id where c.book_id = ? order by c.updated_at desc limit 30`, b);
+  const ads = all(`select ad_id, coalesce(name, title) as name, status, title, body, campaign_name from fb_ads where book_id = ? order by coalesce(updated_time, seen_at, '') desc limit 60`, b)
+    .map((a) => ({ ad_id: a.ad_id, name: a.name || a.title || a.ad_id, status: a.status, auto: glazeOf([a.name, a.title, a.body, a.campaign_name].filter(Boolean).join(' · ')), set: s.ad_glaze[a.ad_id] || '' }));
+  const page = one(`select mode, test_keyword from messenger_pages where book_id = ?`, b);
+  return { settings: settingsOut(s), defaults: { texts: TEXTS, persona: PERSONA, models: AI_DEFAULTS.models }, glazes: GLAZES, page: page || { mode: 'tat', test_keyword: '#thu' },
+    spend: { ...spend, total: total.c, calls: total.n }, by_model: byRole, calls, convos, ads,
+    templates: tpls.map((t) => ({ id: t.id, name: t.name, size: t.size, size_text: t.size_text, glaze: t.glaze, image: !!t.image, items: t.items.length })) };
+}
+
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+export function ai_save(p) {
+  const b = p.book_id;
+  requirePerm(b, 'owner');
+  const cur = settingsOf(b);
+  const i = p.settings || {};
+  if (i.mode !== undefined && !MODES.includes(i.mode)) fail('Chế độ bot không hợp lệ');
+  if (i.priority !== undefined && !['script', 'bot'].includes(i.priority)) fail('Thứ tự ưu tiên không hợp lệ');
+  const model = (v, d) => { const m = String(v ?? d).trim(); if (m && !/^[\w.\-/:]{3,120}$/.test(m)) fail(`Tên model không hợp lệ: ${m}`); return m; };
+  const texts = {};
+  for (const k of Object.keys(TEXTS)) { const v = String(i.texts?.[k] ?? cur.texts[k] ?? '').trim(); if (v.length > 1000) fail('Mỗi câu soạn sẵn tối đa 1.000 ký tự'); if (v && v !== TEXTS[k]) texts[k] = v; }
+  const knowledge = String(i.knowledge ?? cur.knowledge ?? '');
+  if (knowledge.length > 30000) fail('Kiến thức cửa hàng tối đa 30.000 ký tự');
+  const persona = String(i.persona ?? cur.persona ?? '').trim();
+  if (persona.length > 3000) fail('Giọng tư vấn tối đa 3.000 ký tự');
+  const adGlaze = Object.fromEntries(Object.entries(i.ad_glaze ?? cur.ad_glaze ?? {}).filter(([k, v]) => /^\d{5,25}$/.test(k) && GLAZE_LABEL[v]));
+  const bud = i.budget || cur.budget;
+  const data = {
+    mode: i.mode ?? cur.mode, priority: i.priority ?? cur.priority,
+    models: { jev: model(i.models?.jev, cur.models.jev), agent: model(i.models?.agent, cur.models.agent) },
+    budget: Object.fromEntries(Object.keys(PERIOD).map((k) => [k, num(bud[k], 0, 10000, AI_DEFAULTS.budget[k])])),
+    max_templates: num(i.max_templates ?? cur.max_templates, 1, 5, 2), max_photos: num(i.max_photos ?? cur.max_photos, 0, 20, 10),
+    pause_hours: num(i.pause_hours ?? cur.pause_hours, 0, 168, 12), gather_sec: num(i.gather_sec ?? cur.gather_sec, 0, 20, 4),
+    history: num(i.history ?? cur.history, 2, 30, 8), size_tolerance: num(i.size_tolerance ?? cur.size_tolerance, 0, 100, 15),
+    knowledge, persona, texts, ad_glaze: adGlaze,
+  };
+  const key = String(p.api_key ?? '').trim();
+  if (key && !/^sk-or-[\w-]{10,}$/.test(key)) fail('Khóa OpenRouter bắt đầu bằng "sk-or-"');
+  const apiKey = p.clear_key ? null : key || cur.api_key;
+  if (data.mode !== 'tat' && !apiKey) fail('Cần khóa OpenRouter trước khi bật bot');
+  run(`insert into ai_settings (book_id, data, api_key, updated_at) values (?, ?, ?, ?)
+    on conflict (book_id) do update set data = excluded.data, api_key = excluded.api_key, updated_at = excluded.updated_at`, b, JSON.stringify(data), apiKey, nowIso());
+  return ai_settings(p);
+}
+
+// ---------- Nhân viên: trạng thái bot của một khách trong hộp thư ----------
+export function aiLeadInfo(book, leadId) {
+  const c = convoOf(leadId);
+  if (!c) return null;
+  const cost = one(`select coalesce(sum(cost), 0) as c, count(*) as n from ai_calls where lead_id = ?`, leadId);
+  return { stage: c.stage, size: c.size_cm ? cmText(c.size_cm) : null, glaze: GLAZE_LABEL[c.glaze] || null, shown: json(c.shown, []).length, paused_until: pausedNow(c) ? c.paused_until : null,
+    handoff_at: c.handoff_at, handoff_note: c.handoff_note, tester: !!c.tester, turns: c.turns, cost: cost.c, calls: cost.n, updated_at: c.updated_at };
+}
+export function ai_lead_set(p) {
+  const b = p.book_id;
+  requirePerm(b, 'messenger');
+  const l = one(`select * from fb_leads where book_id = ? and id = ?`, b, String(p.id ?? ''));
+  if (!l) fail('Không tìm thấy khách Messenger');
+  const now = nowIso();
+  if (p.action === 'pause') {
+    if (!convoOf(l.id)) startConvo(b, l, settingsOf(b));
+    update('ai_convos', { lead_id: l.id }, { paused_until: '9999-12-31T00:00:00.000Z', updated_at: now });
+  } else if (p.action === 'resume') {
+    if (!convoOf(l.id)) fail('Khách này chưa có cuộc tư vấn của bot');
+    update('ai_convos', { lead_id: l.id }, { paused_until: null, handoff_at: null, handoff_note: null, updated_at: now });
+  } else fail('Thao tác không hợp lệ');
+  return { ai: aiLeadInfo(b, l.id), can: can(b, 'messenger') };
+}

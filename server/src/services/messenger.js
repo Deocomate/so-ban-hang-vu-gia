@@ -6,6 +6,7 @@
 import { callService } from '../domain/rpc.js';
 import { messengerIngest, messengerVerify, outboxTake, outboxDone, BOT_META, syncTake, syncApply, syncFail, syncNextAt, savePageToken,
   attText, mediaTake, mediaDone, adsTake, adsApply, adsFail, saveAdsToken } from '../domain/messenger.js';
+import { flushAiSoon } from './ai-consult.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
 
@@ -49,14 +50,17 @@ export function flushMessengerSoon() {
   })();
   syncMessengerSoon();
   adsMessengerSoon();
+  flushAiSoon();
   return flushing;
 }
 // Mỗi khách một chuỗi việc: việc sau chờ việc trước gửi xong
 const chains = new Map();
-function startJob(j) {
-  const p = (chains.get(j.psid) || Promise.resolve()).then(() => runJob(j)).finally(() => { if (chains.get(j.psid) === p) chains.delete(j.psid); });
-  chains.set(j.psid, p);
+export function chainFor(psid, fn) {
+  const p = (chains.get(psid) || Promise.resolve()).then(fn).finally(() => { if (chains.get(psid) === p) chains.delete(psid); });
+  chains.set(psid, p);
+  return p;
 }
+const startJob = (j) => chainFor(j.psid, () => runJob(j));
 // Kiểm thử chờ hàng đợi gửi xong
 export async function repliesSettled() { while (flushing || chains.size) await Promise.all([flushing, ...chains.values()]); }
 
@@ -86,11 +90,13 @@ async function pageToken(bookId, pageId, token, secret) {
   return t;
 }
 
-async function runJob(j) {
+// Gửi lần lượt các tin cho một khách (chữ / ảnh, kèm nút ở tin cuối). Ảnh chưa có trên Meta thì tải lên; lỗi giữa chừng vẫn trả mã ảnh đã tải (e.attachments).
+// Dùng chung cho hàng đợi kịch bản và bot tư vấn AI (services/ai-consult.js).
+export async function deliverSteps(j, steps) {
   const attachments = []; let name = null;
   try {
     if (j.page_id) j.token = await pageToken(j.book_id, j.page_id, j.token, j.secret);
-    for (const s of j.steps) {
+    for (const s of steps) {
       if (s.profile) { name = await fetchName(j.token, j.psid, j.page_id); continue; }
       const qr = s.quick_replies?.length ? { quick_replies: s.quick_replies } : {};
       if (s.image) {
@@ -103,9 +109,15 @@ async function runJob(j) {
         await send(j.token, j.psid, { text: s.text, ...qr });
       }
     }
+  } catch (e) { e.attachments = attachments; throw e; }
+  return { attachments, name };
+}
+async function runJob(j) {
+  try {
+    const { attachments, name } = await deliverSteps(j, j.steps);
     callService(outboxDone, { id: j.id, ok: true, attachments, name });
   } catch (e) {
-    callService(outboxDone, { id: j.id, ok: false, note: e.message, attachments });
+    callService(outboxDone, { id: j.id, ok: false, note: e.message, attachments: e.attachments || [] });
   }
 }
 

@@ -5,6 +5,7 @@ import { money, dmy, dmyhm, todayVN } from '../lib/format.js';
 import { exportXlsx, saveFile } from '../lib/excel.js';
 import { useAllProducts } from '../lib/lookups.js';
 import { BankSettings, NotifySettings, CarrierSettings, MessengerSettings } from './SettingsExtra.jsx';
+import { AiConsultSettings } from './AiConsultSettings.jsx';
 import { cats as expCats } from '../lib/expenseCats.js';
 import { SETTING_GROUPS, LEGACY_SECTION, canSee } from '../lib/settings-nav.js';
 import { SettingsLayout, Card, Row, EditModal, ListEditor, scrollToId, useSaveSettings, useToggle } from './SettingsShell.jsx';
@@ -334,7 +335,7 @@ const PrintPanel = () => <Card id="mau"><DocTemplateSettings /></Card>;
 const DeliveryPanel = () => <Card id="hang"><CarrierSettings /></Card>;
 const PaymentPanel = () => <Card id="chuyen-khoan"><BankSettings part="payment" /></Card>;
 const NotifyPanel = () => <Card id="dien-thoai"><NotifySettings /></Card>;
-const MessengerPanel = () => <Card id="fb"><MessengerSettings /></Card>;
+const MessengerPanel = () => <><Card id="fb"><MessengerSettings /></Card><Card id="ai"><AiConsultSettings /></Card></>;
 
 // ---------- Cửa hàng ----------
 function ShopPanel() {

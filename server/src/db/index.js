@@ -340,6 +340,8 @@ function migrate(db, from) {
   db.exec(`update messenger_pages set sync_status = 'cho' where sync_status = 'dang_chay'`);
   db.exec(`update messenger_pages set ads_status = 'cho' where ads_status = 'dang_chay'`);
   db.exec(`update fb_messages set media_want = 1 where media_want = 2`);
+  // Bot tư vấn đang gửi dở khi máy chủ dừng: không gửi lại (khách có thể đã nhận một phần), lần nhắn sau bot trả lời tiếp
+  db.exec(`update ai_jobs set status = 'loi', note = 'Máy chủ khởi động lại giữa chừng' where status = 'dang_gui'`);
   // Khách Messenger chưa có tên: xếp đọc tên (máy gửi đọc trong hội thoại của Page)
   db.exec(`insert into fb_outbox (book_id, lead_id, psid, kind, created_at)
     select l.book_id, l.id, l.psid, 'profile', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') from fb_leads l join messenger_pages m on m.book_id = l.book_id

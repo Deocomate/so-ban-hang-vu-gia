@@ -875,6 +875,58 @@ create table if not exists fb_attachments (
   created_at text not null,
   primary key (book_id, k)
 );
+-- Bot tư vấn AI qua Messenger (domain/ai-consult.js): cấu hình (data JSON) và khóa OpenRouter (chỉ ghi, không trả về trình duyệt)
+create table if not exists ai_settings (
+  book_id text primary key references books(id) on delete cascade,
+  data text not null default '{}',
+  api_key text,
+  updated_at text not null
+);
+-- Một cuộc tư vấn của bot với một khách: bước đang ở (size | glaze | phone | done), kích thước (cm), dòng men, mẫu đã gửi,
+-- tin khách cuối đã xử lý (fb_messages.id), tạm dừng (nhân viên đang trả lời / chuyển nhân viên), khách thử bot bằng từ khóa
+create table if not exists ai_convos (
+  lead_id text primary key references fb_leads(id) on delete cascade,
+  book_id text not null references books(id) on delete cascade,
+  stage text not null default 'size',
+  size_cm integer, glaze text,
+  shown text not null default '[]',
+  last_msg_id integer not null default 0,
+  paused_until text, handoff_at text, handoff_note text,
+  tester integer not null default 0,
+  turns integer not null default 0,
+  started_at text not null, updated_at text not null
+);
+-- Mỗi lần gọi model qua OpenRouter: vai trò (jev | agent), số token, chi phí (USD) để tính ngân sách
+create table if not exists ai_calls (
+  id integer primary key autoincrement,
+  book_id text not null references books(id) on delete cascade,
+  lead_id text,
+  role text not null,
+  model text not null,
+  tokens_in integer not null default 0,
+  tokens_out integer not null default 0,
+  cost real not null default 0,
+  ok integer not null default 1,
+  note text,
+  ms integer,
+  created_at text not null
+);
+create index if not exists ai_calls_book_idx on ai_calls (book_id, created_at);
+create index if not exists ai_calls_lead_idx on ai_calls (lead_id);
+-- Hàng đợi việc của bot: btn (khách bấm nút), msg (khách gõ tin), start (bắt đầu tư vấn)
+create table if not exists ai_jobs (
+  id integer primary key autoincrement,
+  book_id text not null references books(id) on delete cascade,
+  lead_id text not null references fb_leads(id) on delete cascade,
+  psid text not null,
+  kind text not null,
+  ref text,
+  status text not null default 'cho',
+  note text,
+  created_at text not null,
+  done_at text
+);
+create index if not exists ai_jobs_status_idx on ai_jobs (status, id);
 
 -- ---------- THÔNG TIN RIÊNG CỦA CHỨNG TỪ IN ----------
 create table if not exists doc_info (

@@ -114,6 +114,9 @@ export const SETTING_GROUPS = [
       { id: 'fb', title: 'Facebook Messenger', rows: [
         row('messenger', 'Kết nối Facebook Messenger', 'Nhận tin nhắn của Page về sổ, nhật ký tin, chế độ thử trả lời tự động.'),
       ] },
+      { id: 'ai', title: 'Bot tư vấn AI', rows: [
+        row('ai-bot', 'Bot tư vấn ban thờ', 'Hỏi kích thước, dòng men, gửi ảnh mẫu ban thờ, xin SĐT; Jev, Agent, RAG qua OpenRouter, ngân sách theo ngày, tuần, tháng.'),
+      ] },
     ] },
     { id: 'thong-bao', label: 'Thông báo', icon: 'bell', access: 'all', cards: [
       { id: 'dien-thoai', title: 'Thông báo điện thoại', rows: [{ id: 'push', title: 'Thông báo trên điện thoại này', desc: 'Nhận thông báo đơn, tiền về, công nợ ngay trên màn hình khóa.' }] },

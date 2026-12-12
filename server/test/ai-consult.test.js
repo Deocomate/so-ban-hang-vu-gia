@@ -1,0 +1,182 @@
+// Kiểm thử bot tư vấn AI qua Messenger: nút bấm và câu ngắn không gọi model, gõ tự do gọi Jev rồi Agent (RAG), gửi mẫu ban thờ kèm ảnh,
+// xin SĐT, ngân sách, nhân viên trả lời thì bot dừng, chuyển nhân viên — chạy: node test/ai-consult.test.js
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+Object.assign(process.env, { NODE_ENV: 'test', JWT_SECRET: 'test-secret', DATA_DIR: path.join(os.tmpdir(), 'gomsu-ai-test') });
+const { freshDb, makeApi, suite, finish } = await import('./harness.js');
+const { createServer } = await import('../src/http.js');
+const { repliesSettled } = await import('../src/services/messenger.js');
+const { aiSettled } = await import('../src/services/ai-consult.js');
+const { sizeCm, glazeOf, retrieve, cmText } = await import('../src/domain/ai-consult.js');
+
+const { G, C, E } = suite();
+freshDb();
+const api = makeApi();
+const owner = await api.user('chu@gomsu.vn');
+api.as(owner);
+const books = await api.call('bootstrap');
+const VG = books.find((b) => b.short_name === 'VG').id;
+const ov = await api.call('admin_overview');
+const sale = await api.user('ban@gomsu.vn');
+await api.call('admin_save_user', { id: sale, books: { [VG]: { access: 'staff', role_id: ov.roles.find((r) => r.name === 'Nhân viên bán hàng').id } } });
+api.as(owner);
+
+G('Luật nhận dạng (không tốn token)');
+C('Kích thước khách gõ', ['1m53', 'ban 1m5 a', '1,75m', 'loại 2m', '153cm', 'ban thờ 216', 'sdt 0987654321', '2 mẫu'].map(sizeCm), [153, 150, 175, 200, 153, 216, null, null]);
+C('Viết kích thước', [cmText(153), cmText(200), cmText(105)], ['1m53', '2m', '1m05']);
+C('Dòng men; chữ "làm" không bị hiểu là men lam', ['men lam vẽ vàng', 'lam vàng', 'Men rạn', 'hoàng thổ viền vàng', 'xanh lam', 'em muốn làm ban thờ', 'vâng ạ'].map(glazeOf),
+  ['lam-vang', 'lam-vang', 'ran', 'hoang-tho-vang', 'lam', null, null]);
+C('RAG lấy đúng đoạn liên quan, bỏ đoạn không liên quan', retrieve(['Giao hàng toàn quốc, Đà Nẵng 3-4 ngày', 'Bảo hành men 10 năm', 'Cửa hàng mở 8h-21h'], 'giao hàng ra đà nẵng bao lâu'),
+  ['Giao hàng toàn quốc, Đà Nẵng 3-4 ngày']);
+
+// ---------- Meta Graph + OpenRouter giả ----------
+const sent = []; const uploads = []; const llm = []; const llmReplies = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  if (u.startsWith('https://openrouter.ai/')) {
+    const body = JSON.parse(opts.body || '{}');
+    llm.push(body);
+    const r = llmReplies.shift();
+    if (!r) return new Response(JSON.stringify({ error: { code: 500, message: 'hết câu trả lời giả' } }), { status: 500 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(r) } }], usage: { prompt_tokens: 400, completion_tokens: 40, cost: 0.0002 } }), { status: 200 });
+  }
+  if (!u.startsWith('https://graph.facebook.com/')) return realFetch(url, opts);
+  if (u.includes('/message_attachments')) { uploads.push(u); return new Response(JSON.stringify({ attachment_id: `att${uploads.length}` }), { status: 200 }); }
+  if ((opts.method || 'GET') === 'GET') return new Response(JSON.stringify(u.includes('/me?') ? { id: PAGE } : { data: [] }), { status: 200 });
+  const b = JSON.parse(opts.body);
+  if (b.message) sent.push(b);
+  return new Response(JSON.stringify({ recipient_id: '1', message_id: 'm1' }), { status: 200 });
+};
+
+const server = createServer();
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}/api/hooks/messenger`;
+const PAGE = '331384057623901'; const SECRET = 'app-secret-thu'; const TOKEN = 'page-token-thu';
+const sign = (raw) => 'sha256=' + crypto.createHmac('sha256', SECRET).update(raw).digest('hex');
+const settle = async () => { for (let i = 0; i < 3; i++) { await repliesSettled(); await aiSettled(); } };
+const hook = async (body) => {
+  const raw = JSON.stringify(body);
+  await realFetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(raw) }, body: raw });
+  await settle();
+};
+const msg = (sender, text, extra = {}, ref = null) => ({ object: 'page', entry: [{ id: PAGE, time: Date.now(), messaging: [{ sender: { id: sender }, recipient: { id: PAGE }, timestamp: Date.now(),
+  message: { mid: 'm' + Math.random(), text, ...extra }, ...(ref ? { referral: ref } : {}) }] }] });
+const btn = (sender, title, payload) => msg(sender, title, { quick_reply: { payload } });
+const to = (psid) => sent.filter((x) => x.recipient.id === psid);
+const texts = (psid) => to(psid).map((x) => x.message.text).filter(Boolean);
+const lastQr = (psid) => (to(psid).filter((x) => x.message.quick_replies).at(-1)?.message.quick_replies || []).map((q) => q.title || q.content_type);
+const reset = () => { sent.length = 0; uploads.length = 0; llm.length = 0; };
+
+// ---------- Dữ liệu: hàng hóa, ảnh, mẫu ban thờ ----------
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const img = (id) => ({ op: 'put', store: 'images', obj: { id, type: 'image/png', w: 1, h: 1, data: PNG } });
+const prod = (code, name, size, glaze, group, extra = {}) => ({ op: 'put', store: 'products', obj: { code, name, size, glaze, group, price: 1000000, unit: 'Cái', ...extra } });
+const tpl = (id, name, altarSize, category, items, imageId = null) => ({ op: 'put', store: 'records', obj: { id, kind: 'template', name, altarSize, category, imageId, items, updatedAt: '2026-12-01' } });
+await api.call('altar_tx', { book_id: VG, ops: [
+  img('img_bh'), img('img_line'), img('img_t1'), img('img_t3'),
+  prod('BH-LV20', 'Bát hương', 'Ø20', 'Men lam vẽ vàng', 'Bát hương', { images: ['img_bh'] }),
+  prod('LB-LV', 'Lộc bình', 'H57', 'Men lam vẽ vàng', 'Lộc bình'),
+  prod('BH-R20', 'Bát hương', 'Ø20', 'Men rạn', 'Bát hương'),
+  { op: 'put', store: 'kv', obj: { k: 'line:Men lam vẽ vàng|Lộc bình', v: { image: 'img_line', images: ['img_line'] } } },
+  tpl('tpl_1', 'Phúc Liên Hoa', '1m53', 'lam-vang', [{ code: 'BH-LV20', name: 'Bát hương', size: 'Ø20', qty: 1 }, { code: 'LB-LV', name: 'Lộc bình', size: 'H57', qty: 2 }], 'img_t1'),
+  tpl('tpl_2', 'Song Long', '1m75', 'lam-vang', [{ code: 'BH-LV20', name: 'Bát hương', size: 'Ø20', qty: 1 }]),
+  tpl('tpl_3', 'Rạn cổ', '1m53', 'ran', [{ code: 'BH-R20', name: 'Bát hương', size: 'Ø20', qty: 1 }], 'img_t3'),
+] });
+await api.call('messenger_save', { book_id: VG, page_id: PAGE, page_token: TOKEN, app_secret: SECRET, mode: 'bat' });
+await api.sql(`insert into fb_ads (book_id, ad_id, name, title) values (?, '120000000077', 'QC ban thờ men rạn', 'Bộ đồ thờ men rạn cổ')`, [VG]);
+
+G('Cài đặt');
+await E('Nhân viên không mở được cài đặt bot', () => api.as(sale).call('ai_settings', { book_id: VG }), 'Quản lý sổ');
+await E('Chưa có khóa thì không bật bot', () => api.as(owner).call('ai_save', { book_id: VG, settings: { mode: 'bat' } }), 'khóa OpenRouter');
+await E('Khóa sai dạng bị chặn', () => api.as(owner).call('ai_save', { book_id: VG, api_key: 'abc', settings: {} }), 'sk-or-');
+const KEY = 'sk-or-v1-thukhoa1234567890';
+let s = await api.as(owner).call('ai_save', { book_id: VG, api_key: KEY, settings: { mode: 'bat', gather_sec: 0, budget: { convo: 1, day: 1, week: 5, month: 15 },
+  knowledge: 'Gốm Vũ Gia chuyên đồ thờ gốm sứ.\n\nGiao hàng toàn quốc, Đà Nẵng 3-4 ngày, miễn phí lắp đặt.\n\nBảo hành men 10 năm.' } });
+C('Lưu khóa: báo đã có khóa nhưng không trả khóa về', [s.settings.has_key, JSON.stringify(s).includes(KEY), s.settings.mode, s.templates.length], [true, false, 'bat', 3]);
+C('Mẫu ban thờ đọc đúng kích thước và dòng men', s.templates.map((t) => [t.size, t.glaze, t.image]), [[153, 'lam-vang', true], [175, 'lam-vang', false], [153, 'ran', true]]);
+C('Quảng cáo đoán sẵn dòng men từ tên', s.ads.find((a) => a.ad_id === '120000000077')?.auto, 'ran');
+
+G('Luồng nút bấm: không gọi model');
+reset();
+await hook(msg('501', 'Chào shop'));
+C('Khách chào: bot chào, hỏi kích thước kèm nút các cỡ đang có mẫu', [texts('501').length, /chào/i.test(texts('501')[0]), lastQr('501')], [2, true, ['Ban 1m53', 'Ban 1m75', 'Cỡ khác']]);
+await hook(btn('501', 'Ban 1m53', 'ai:size:153'));
+C('Chọn cỡ: hỏi dòng men, chỉ hiện men có mẫu cỡ đó', lastQr('501'), ['Lam vẽ vàng', 'Rạn']);
+await hook(btn('501', 'Lam vẽ vàng', 'ai:glaze:lam-vang'));
+const t501 = texts('501');
+C('Chọn men: gửi mẫu đúng cỡ + men kèm danh sách vật phẩm', [t501.some((t) => t.includes('Phúc Liên Hoa') && t.includes('Lộc bình H57 x2')), t501.some((t) => t.includes('Song Long'))], [true, false]);
+C('Gửi ảnh toàn ban + ảnh từng vật phẩm (ảnh dòng khi mã chưa có ảnh riêng)', [uploads.length, to('501').filter((x) => x.message.attachment).length], [3, 3]);
+C('Cuối cùng xin SĐT kèm nút gửi số điện thoại', lastQr('501'), ['user_phone_number', 'Xem mẫu khác', 'Gặp nhân viên']);
+await hook(msg('501', 'sdt em 0987 654 321'));
+let lead = (await api.sql(`select * from fb_leads where psid = '501'`))[0];
+C('Khách gửi SĐT: ghi vào khách, chuyển tiềm năng, cảm ơn', [lead.phone, lead.status, texts('501').at(-1).includes('0987654321')], ['0987654321', 'tiem_nang', true]);
+C('Báo nhân viên khách để lại SĐT', (await api.sql(`select count(*) as n from notifications where book_id = ? and title like '%để lại SĐT%'`, [VG]))[0].n, 1);
+C('Cả luồng không gọi model nào', llm.length, 0);
+reset();
+await hook(btn('501', 'Xem mẫu khác', 'ai:more'));
+C('Lần sau gửi ảnh: dùng lại mã ảnh đã tải lên Meta', uploads.length, 0);
+
+G('Dòng men lấy từ quảng cáo, câu ngắn có kích thước');
+reset();
+await hook(msg('502', 'ban 1m53 a', {}, { ad_id: '120000000077', source: 'ADS', type: 'OPEN_THREAD' }));
+C('Quảng cáo men rạn + "ban 1m53": gửi luôn mẫu rạn, không hỏi lại, không gọi model', [texts('502').some((t) => t.includes('Rạn cổ')), llm.length], [true, 0]);
+
+G('Gõ tự do: Jev rồi Agent');
+reset();
+llmReplies.push({ size_cm: 150, glaze: 'lam-vang', phone: null, route: 'flow', why: 'cho kích thước, men' });
+await hook(msg('503', 'Nhà em ban thờ dài chừng một mét rưỡi, thích màu xanh có viền vàng'));
+C('Gọi Jev một lần bằng model Jev, hỏi JSON', [llm.length, llm[0]?.model, llm[0]?.response_format?.type], [1, 'qwen/qwen4-35b-a3b', 'json_object']);
+C('Jev hiểu 150cm + lam vẽ vàng → gửi mẫu gần nhất (1m53)', texts('503').some((t) => t.includes('Phúc Liên Hoa')), true);
+reset();
+llmReplies.push({ size_cm: null, glaze: null, phone: null, route: 'agent', why: 'hỏi giao hàng' },
+  { reply: 'Dạ bên em giao toàn quốc, ra Đà Nẵng khoảng 3-4 ngày ạ.', size_cm: null, glaze: null, send_templates: false, handoff: false });
+await hook(msg('503', 'Giao hàng ra Đà Nẵng mất bao lâu vậy shop?'));
+const agentReq = llm[1]?.messages?.[1]?.content || '';
+C('Câu hỏi: Jev chuyển Agent, Agent trả lời giọng tự nhiên', [llm.length, llm[1]?.model, texts('503').at(-1)], [2, 'anthropic/claude-haiku-5.5', 'Dạ bên em giao toàn quốc, ra Đà Nẵng khoảng 3-4 ngày ạ.']);
+C('RAG: Agent nhận đoạn giao hàng, không nhận đoạn bảo hành', [agentReq.includes('Đà Nẵng 3-4 ngày'), agentReq.includes('Bảo hành men')], [true, false]);
+C('Sau câu trả lời vẫn kéo khách về bước xin SĐT', lastQr('503')[0], 'user_phone_number');
+const calls = await api.sql(`select role, cost from ai_calls where book_id = ? order by id`, [VG]);
+C('Ghi chi phí từng lần gọi', calls.map((c) => [c.role, c.cost]), [['jev', 0.0002], ['jev', 0.0002], ['agent', 0.0002]]);
+
+G('Chuyển nhân viên');
+reset();
+llmReplies.push({ size_cm: null, glaze: null, phone: null, route: 'human', why: 'muốn đặt cọc' });
+await hook(msg('504', 'Mình muốn đặt cọc luôn bộ này, chuyển khoản vào đâu'));
+let info = (await api.call('fb_lead', { book_id: VG, id: (await api.sql(`select id from fb_leads where psid = '504'`))[0].id })).ai;
+C('Jev chọn nhân viên: bot báo chuyển, tạm dừng, ghi lý do', [texts('504').at(-1).includes('nhân viên'), !!info.paused_until, /đặt cọc/.test(info.handoff_note)], [true, true, true]);
+reset();
+await hook(msg('504', 'alo'));
+C('Đang chuyển nhân viên: bot không nhắn nữa', [to('504').length, llm.length], [0, 0]);
+await api.as(sale).call('ai_lead_set', { book_id: VG, id: (await api.sql(`select id from fb_leads where psid = '504'`))[0].id, action: 'resume' });
+await hook(msg('504', 'ban 1m75 men lam vẽ vàng'));
+C('Nhân viên cho bot tiếp tục: bot trả lời lại', texts('504').some((t) => t.includes('Song Long')), true);
+
+G('Nhân viên trả lời tay thì bot dừng');
+reset();
+await hook({ object: 'page', entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: '501' }, timestamp: Date.now(), message: { mid: 'staff1', is_echo: true, text: 'Dạ em gọi chị nhé' } }] }] });
+await hook(msg('501', 'vâng em'));
+C('Khách nhắn sau khi nhân viên trả lời: bot im', to('501').length, 0);
+
+G('Ngân sách');
+await api.as(owner).call('ai_save', { book_id: VG, settings: { budget: { convo: 1, day: 0.0005, week: 5, month: 15 } } });
+reset();
+await hook(msg('505', 'Cho mình hỏi bộ nào hợp với phòng thờ nhỏ ở chung cư'));
+C('Vượt ngân sách ngày: không gọi model, vẫn hỏi kích thước bằng nút', [llm.length, lastQr('505').at(-1)], [0, 'Cỡ khác']);
+s = await api.as(owner).call('ai_settings', { book_id: VG });
+C('Cài đặt hiện chi phí hôm nay (4 lần gọi)', Math.round(s.spend.day * 1e4), 8);
+
+G('Chế độ thử');
+await api.as(owner).call('ai_save', { book_id: VG, settings: { mode: 'thu', budget: { convo: 1, day: 1, week: 5, month: 15 } } });
+reset();
+await hook(msg('506', 'Chào shop'));
+C('Chế độ thử: khách thường không nhận tin bot', to('506').length, 0);
+await hook(msg('507', '#thu ai'));
+C('Gõ "#thu ai": bắt đầu tư vấn thử', lastQr('507').at(-1), 'Cỡ khác');
+await hook(btn('507', 'Ban 1m53', 'ai:size:153'));
+C('Người thử bấm nút: bot trả lời tiếp', lastQr('507'), ['Lam vẽ vàng', 'Rạn']);
+
+server.close();
+finish('Bot tư vấn AI qua Messenger');

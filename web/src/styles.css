@@ -538,6 +538,7 @@ span.cal-title { cursor: default; }
 .slip-qr { display: flex; gap: 14px; align-items: center; margin-top: 12px; border: 1px dashed #999; padding: 10px; border-radius: 6px; }
 .slip-qr .qr { border-color: #ccc; }
 .steps-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
 .tabs { flex: none; }
 .modal-body > * { flex-shrink: 0; }

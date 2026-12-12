@@ -42,6 +42,7 @@ import * as invoiceToOrder from './invoice-to-order.js';
 import * as orderProgress from './order-progress.js';
 import * as altar from './altar.js';
 import * as messenger from './messenger.js';
+import * as aiConsult from './ai-consult.js';
 
 const pick = (mod, names) => Object.fromEntries(names.map((n) => {
   if (typeof mod[n] !== 'function') throw new Error(`Thiếu hàm ${n}`);
@@ -70,6 +71,7 @@ export const RPC = {
   ...pick(altar, ['altar_load', 'altar_image', 'altar_export', 'altar_tx', 'altar_quotes', 'altar_wholesale_pdf', 'altar_media']),
   ...pick(messenger, ['messenger_settings', 'messenger_save', 'fb_leads', 'fb_lead', 'fb_lead_update', 'fb_lead_to_customer', 'fb_lead_send_script', 'fb_lead_care', 'fb_lead_delete', 'fb_sync_start', 'fb_stats', 'fb_media_load', 'fb_ads_sync',
     'fb_scripts', 'fb_script_get', 'fb_script_save', 'fb_script_delete']),
+  ...pick(aiConsult, ['ai_settings', 'ai_save', 'ai_lead_set']),
   ...pick(contracts, ['save_contract', 'set_contract_reconciled', 'upload_attachment', 'get_attachment', 'delete_attachment']),
   ...pick(tax, ['save_tax_invoice', 'void_tax_invoice', 'rpt_tax']),
   ...pick(customerFiles, ['customer_files', 'create_customer_folder', 'upload_customer_file', 'add_customer_link', 'update_customer_item', 'move_customer_items',

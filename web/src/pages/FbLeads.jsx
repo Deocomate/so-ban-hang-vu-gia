@@ -10,6 +10,7 @@ const STATUS = { moi: ['Chưa tư vấn', 'warn'], da_tu_van: ['Đã tư vấn',
 const MODE = { tat: 'Tắt', thu: 'Thử', bat: 'Bật' };
 const WHO = { nhan_vien: 'Nhân viên', tu_dong: 'Trả lời tự động', so: 'Sổ gửi', page: 'Page' };
 const leadName = (l) => l.name || `Khách …${String(l.psid).slice(-4)}`;
+const AI_STAGE = { size: 'đang hỏi kích thước', glaze: 'đang hỏi dòng men', phone: 'đã gửi mẫu, chờ SĐT', done: 'đã có SĐT' };
 const adLabel = (l) => l.ad_name || l.ad_title || l.script_name || (l.ad_id ? `Quảng cáo ${l.ad_id}` : '');
 // Trạng thái hiệu lực của quảng cáo trên Meta
 const AD_ST = { ACTIVE: ['Đang chạy', 'good'], PAUSED: ['Tạm dừng', ''], CAMPAIGN_PAUSED: ['Chiến dịch tạm dừng', ''], ADSET_PAUSED: ['Nhóm quảng cáo tạm dừng', ''],
@@ -297,6 +298,16 @@ function LeadSide({ l, go, onDeleted }) {
         {l.script_name && <div className="small">Kịch bản: <b>{l.script_name}</b>{l.script_sent_at ? ` · đã gửi ${dmyhm(l.script_sent_at)}` : ''}</div>}
         {l.choices?.length > 0 && <div className="small"><span className="muted">Khách đã chọn: </span>{l.choices.map((c) => c.q).join(' › ')}</div>}
         {l.ad_id && l.script_name && edit && <Btn small icon="chat" busy={busy} onClick={() => run('fb_lead_send_script', { id }, 'Đã xếp gửi kịch bản quảng cáo cho khách')}>Gửi lại kịch bản</Btn>}
+        {(l.ai || edit) && <div className="small mx-side-acts">
+          <span><span className="muted">Bot tư vấn: </span>{!l.ai ? 'chưa tư vấn khách này'
+            : l.ai.paused_until ? (l.ai.handoff_at ? <b className="warn">chuyển nhân viên{l.ai.handoff_note ? ` · ${l.ai.handoff_note}` : ''}</b>
+              : l.ai.paused_until >= '9999' ? 'đã tắt với khách này' : `tạm dừng tới ${dmyhm(l.ai.paused_until)} (nhân viên đang trả lời)`)
+            : AI_STAGE[l.ai.stage] || l.ai.stage}
+            {l.ai && [l.ai.size && `ban ${l.ai.size}`, l.ai.glaze, l.ai.shown > 0 && `đã gửi ${l.ai.shown} mẫu`, l.ai.cost > 0 && `$${l.ai.cost.toFixed(4)}`].filter(Boolean).map((x) => ` · ${x}`).join('')}</span>
+          {edit && (l.ai?.paused_until
+            ? <Btn small busy={busy} onClick={() => run('ai_lead_set', { id, action: 'resume' }, 'Bot tiếp tục tư vấn khách này')}>Cho bot tiếp tục</Btn>
+            : <Btn small busy={busy} onClick={() => run('ai_lead_set', { id, action: 'pause' }, 'Đã tắt bot với khách này')}>Tắt bot với khách này</Btn>)}
+        </div>}
         <dl className="mx-kv small">
           <dt>Nhắn lần đầu</dt><dd>{dmyhm(l.first_at)}</dd>
           <dt>Khách nhắn cuối</dt><dd>{l.last_in_at ? dmyhm(l.last_in_at) : '—'}</dd>

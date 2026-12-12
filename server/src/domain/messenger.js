@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { fail, one, all, run, insert, update, uuid, nowIso } from '../lib/context.js';
 import { requirePerm, can } from './access.js';
 import { save_party } from './catalog.js';
+import { aiButton, aiStart, aiMessage, aiStaffReplied, aiFirst, aiLeadInfo } from './ai-consult.js';
 
 export const BOT_META = 'so-ban-hang';
 const KEEP_EVENTS = 20000;
@@ -202,6 +203,7 @@ function staffReplied(page, psid) {
   const l = getLead(page.book_id, psid) || touchLead(page, psid, { status: 'da_tu_van' });
   const now = nowIso();
   update('fb_leads', { id: l.id }, { last_out_at: now, updated_at: now, status: l.status === 'moi' ? 'da_tu_van' : l.status });
+  aiStaffReplied(page.book_id, l.id);
 }
 
 function queue(page, lead, kind, ref, eventId) {
@@ -264,14 +266,15 @@ function phoneGiven(page, lead, text, eventId) {
   return queue(page, lead, 'faq', `${sc.id}:${next.id}`, eventId);
 }
 
-// Tin bắt đầu bằng từ khóa thử: "<từ khóa>" → tin trả lời thử; "<từ khóa> <mã quảng cáo>" → chạy thử kịch bản của quảng cáo đó
+// Tin bắt đầu bằng từ khóa thử: "<từ khóa>" → tin trả lời thử; "<từ khóa> <mã quảng cáo>" → chạy thử kịch bản của quảng cáo đó;
+// "<từ khóa> ai" → bắt đầu thử bot tư vấn AI (cả khi bot chỉ đang ở chế độ thử)
 function keywordCmd(page, text) {
   if (page.mode === 'tat' || typeof text !== 'string') return null;
   const t = text.trim(); const kw = page.test_keyword;
   if (!t.toLowerCase().startsWith(kw.toLowerCase())) return null;
   const rest = t.slice(kw.length).trim();
   const word = fold(rest);
-  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : word === 'chung' ? { ad_id: PAGE_SCRIPT } : word === 'ngoai gio' ? { ad_id: AWAY_SCRIPT } : { test: true };
+  return /^\d{5,25}$/.test(rest) ? { ad_id: rest } : word === 'ai' ? { ai: true } : word === 'chung' ? { ad_id: PAGE_SCRIPT } : word === 'ngoai gio' ? { ad_id: AWAY_SCRIPT } : { test: true };
 }
 
 // Ghi nhật ký, cập nhật khách, xếp các tin cần gửi. Chữ ký sai → 403, không ghi gì.
@@ -305,23 +308,32 @@ export function messengerIngest({ raw, signature }) {
         const ev = logEvent({ ...base, kind: 'tin_khach', sender_id: psid, text, note: fromAd });
         saveMsg(page.book_id, psid, { mid: m.message.mid, dir: 'in', who: 'khach', text, at: tsIso(m.timestamp), atts: webhookAtts(m.message) });
         const kw = keywordCmd(page, m.message.text);
-        void (faqPayload(page, lead, m.message.quick_reply?.payload, ev)
+        // Bot tư vấn AI: nút của bot; "<từ khóa> ai"; bot được ưu tiên hơn kịch bản; tin không kịch bản nào trả lời
+        // (đứng trước tin ngoài giờ: bot trả lời cả ngoài giờ)
+        const botFirst = page.mode === 'bat' && aiFirst(page);
+        void (aiButton(page, lead, m.message.quick_reply?.payload, ev)
+          || faqPayload(page, lead, m.message.quick_reply?.payload, ev)
           || phoneGiven(page, lead, m.message.text, ev)
+          || (kw?.ai && aiStart(page, lead, ev, { tester: true }))
           || (kw?.test && queue(page, lead, 'test', null, ev))
           || (kw?.ad_id && queueScript(page, lead, kw.ad_id, ev, true))
+          || (botFirst && ref?.ad_id && aiStart(page, lead, ev, { adId: ref.ad_id }))
           || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev))
-          || (page.mode === 'bat' && !ref?.ad_id && lead.fresh && queueScript(page, lead, PAGE_SCRIPT, ev))
+          || (page.mode === 'bat' && !ref?.ad_id && lead.fresh && !botFirst && queueScript(page, lead, PAGE_SCRIPT, ev))
+          || (!kw && aiMessage(page, lead, ev))
           || (page.mode === 'bat' && queueAway(page, lead, ev, m.timestamp || Date.now())));
       } else if (m.postback) {
         const lead = touchLead(page, psid, { text: m.postback.title, ref, incoming: true });
         const ev = logEvent({ ...base, kind: 'khac', sender_id: psid, text: m.postback.title || m.postback.payload, note: fromAd || 'Bấm nút' });
         saveMsg(page.book_id, psid, { mid: m.postback.mid, dir: 'in', who: 'khach', text: m.postback.title || m.postback.payload, at: tsIso(m.timestamp), atts: [] });
-        void (faqPayload(page, lead, m.postback.payload, ev) || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev)));
+        void (aiButton(page, lead, m.postback.payload, ev) || faqPayload(page, lead, m.postback.payload, ev)
+          || (page.mode === 'bat' && ref?.ad_id && aiFirst(page) && aiStart(page, lead, ev, { adId: ref.ad_id }))
+          || (page.mode === 'bat' && ref?.ad_id && queueScript(page, lead, ref.ad_id, ev)));
       } else if (m.referral) {
         // Khách đã có cuộc trò chuyện bấm lại một quảng cáo (messaging_referrals): chưa có tin nhắn nhưng vẫn gửi kịch bản
         const lead = touchLead(page, psid, { ref });
         const ev = logEvent({ ...base, kind: 'khac', sender_id: psid, text: ref.ads_context_data?.ad_title || 'Bấm vào quảng cáo', note: fromAd });
-        if (page.mode === 'bat' && ref.ad_id) queueScript(page, lead, ref.ad_id, ev);
+        if (page.mode === 'bat' && ref.ad_id) void ((aiFirst(page) && aiStart(page, lead, ev, { adId: ref.ad_id })) || queueScript(page, lead, ref.ad_id, ev));
       }
       // delivery / read: bỏ qua, không ghi
     }
@@ -514,7 +526,7 @@ export function fb_lead(p) {
   const agentUntil = l.last_in_at ? new Date(Date.parse(l.last_in_at) + AGENT_MS).toISOString() : null;
   return { ...l, agent_until: agentUntil, agent_open: !!agentUntil && agentUntil > nowIso(), choices: json(l.choices, null) || [], ad: ad && adOut(ad), waiting: waiting(l), window_open: !!l.last_in_at && Date.now() - Date.parse(l.last_in_at) < WINDOW_MS,
     items, total_msgs: one(`select count(*) as n from fb_messages where book_id = ? and psid = ?`, b, l.psid).n,
-    matches, page_id: page?.page_id || null, can_send: can(b, 'messenger') };
+    matches, page_id: page?.page_id || null, can_send: can(b, 'messenger'), ai: aiLeadInfo(b, l.id) };
 }
 
 export function fb_lead_update(p) {
