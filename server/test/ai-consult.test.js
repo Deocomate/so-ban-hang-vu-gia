@@ -9,7 +9,7 @@ const { freshDb, makeApi, suite, finish } = await import('./harness.js');
 const { createServer } = await import('../src/http.js');
 const { repliesSettled } = await import('../src/services/messenger.js');
 const { aiSettled } = await import('../src/services/ai-consult.js');
-const { sizeCm, glazeOf, retrieve, cmText } = await import('../src/domain/ai-consult.js');
+const { sizeCm, glazeOf, retrieve, cmText, priceAsk: priceAskT } = await import('../src/domain/ai-consult.js');
 
 const { G, C, E } = suite();
 freshDb();
@@ -141,6 +141,18 @@ rejectGroup = false;
 reset();
 await hook(msg('510', 'ban 1m27 men lam vẽ vàng'));
 C('Khách ban 1m27: chọn mẫu ghi "1M75, 1M27", câu giới thiệu theo cỡ của khách', texts('510').some((t) => t.includes('Song Long') && t.includes('ban 1m27')), true);
+
+G('Khách hỏi giá');
+reset();
+await hook(msg('520', 'Bộ đồ thờ men lam vẽ vàng giá bao nhiêu?'));
+C('Hỏi giá khi chưa biết cỡ ban: báo giá theo cỡ và số món, hỏi kích thước, không gọi model, không im lặng', [/tùy theo kích thước/.test(texts('520').join(' ')), /chiều dài ban thờ/.test(texts('520').join(' ')), llm.length], [true, true, 0]);
+C('Ghi nhận dòng men khách nói trong câu hỏi giá', (await api.sql(`select c.glaze from ai_convos c join fb_leads l on l.id = c.lead_id where l.psid = '520'`))[0]?.glaze, 'lam-vang');
+reset();
+await hook(msg('520', '1m53'));
+reset();
+await hook(msg('520', 'bộ này giá bao nhiêu shop'));
+C('Hỏi giá sau khi đã gửi mẫu: xin SĐT (Zalo) để gửi báo giá, kèm nút gửi số', [/tùy theo kích thước/.test(texts('520')[0]), lastQr('520')[0], llm.length], [true, 'user_phone_number', 0]);
+C('Không nhầm "gia đình", "Vũ Gia" là hỏi giá', [priceAskT('gia đình em thích men rạn'), priceAskT('Gốm Vũ Gia ở đâu'), priceAskT('báo giá giúp em'), priceAskT('giá?')], [false, false, true, true]);
 
 G('Dòng men lấy từ quảng cáo, câu ngắn có kích thước');
 reset();

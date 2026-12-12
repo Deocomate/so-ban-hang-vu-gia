@@ -33,6 +33,7 @@ const TEXTS = {
   no_match: 'Dạ ban {kich_thuoc} {dong_men} em muốn chọn kỹ mẫu cho vừa ý mình ạ. Anh/chị để lại số điện thoại, nhân viên Vũ Gia gửi ảnh và báo giá qua Zalo cho mình nhé.',
   no_more: 'Dạ mẫu vừa rồi là bộ gọn nhất bên em đang có cho ban này ạ. Anh/chị để lại số điện thoại, nhân viên gửi thêm lựa chọn và báo giá qua Zalo để mình cân nhắc nhé.',
   handoff: 'Dạ vâng, anh/chị chờ em một chút, bạn tư vấn bên em sẽ hỗ trợ kỹ hơn cho mình ạ.',
+  price: 'Dạ giá bộ đồ thờ bên em tùy theo kích thước ban thờ và số món trong bộ ạ, em hỏi thêm một chút để báo đúng giá cho nhà mình nhé.',
 };
 const PERSONA = 'Bạn là nhân viên tư vấn đồ thờ gốm sứ của Gốm Vũ Gia ở làng gốm Bát Tràng, nhắn tin với khách qua Messenger. Giọng nhẹ nhàng, lễ phép, chân thành, chu đáo như người bán hàng lâu năm, '
   + 'hiểu văn hóa thờ cúng của người Việt. Xưng "em", gọi khách là "anh/chị" (hoặc theo cách khách tự xưng).';
@@ -321,7 +322,8 @@ Quy tắc:
 - Khách cảm ơn, chào tạm biệt: đáp lễ và chúc gia đình bình an. Không lặp lại nguyên văn câu đã nhắn trước đó.
 - Bạn là người thật của cửa hàng. Tuyệt đối không nhắc tới AI, bot, trợ lý ảo, hệ thống, dữ liệu; không viết những câu như "em chưa biết", "em không có thông tin", "em không chắc", "theo thông tin em có", "em sẽ kiểm tra lại".
 - Chỉ nói điều có trong KIẾN THỨC và TRẠNG THÁI, không bịa giá, chính sách, thời gian giao hàng, bảo hành.
-- Câu hỏi KIẾN THỨC không trả lời được, hoặc khó (giá cụ thể, giao hàng, bảo hành, đổi trả, kỹ thuật, phong thủy, khiếu nại, mặc cả) thì KHÔNG trả lời: đặt "skip": true, "reply": "" để nhân viên của cửa hàng tự nhắn khách. Thà im lặng còn hơn trả lời gượng.
+- Khách hỏi giá, báo giá: KHÔNG im lặng. Nói giá tùy kích thước ban thờ và số món, rồi hỏi điều còn thiếu (kích thước, dòng men) hoặc xin số điện thoại (Zalo) để gửi báo giá chi tiết.
+- Câu hỏi KIẾN THỨC không trả lời được, hoặc khó (giao hàng, bảo hành, đổi trả, kỹ thuật, phong thủy, khiếu nại, mặc cả) thì KHÔNG trả lời: đặt "skip": true, "reply": "" để nhân viên của cửa hàng tự nhắn khách. Thà im lặng còn hơn trả lời gượng.
 - Không báo giá cụ thể trên Messenger: mời khách để lại số điện thoại (Zalo) để nhận báo giá chi tiết.
 - Mục tiêu: biết kích thước ban thờ và dòng men để gửi ảnh mẫu, sau đó xin số điện thoại. Hỏi tối đa một điều mỗi lần.
 Chỉ trả về MỘT đối tượng JSON: {"reply": "câu trả lời gửi khách", "size_cm": số hoặc null, "glaze": mã hoặc null, "send_templates": true | false, "handoff": true | false, "skip": true | false}
@@ -476,6 +478,9 @@ function buttonReply(x, payload) {
 
 // Câu ngắn luật hiểu hết (chỉ có kích thước / men / SĐT / lời chào, đồng ý) thì không cần hỏi Jev
 const FILLER = new Set('chao xin hello hi alo shop ad admin oi a ah em anh chi minh toi cho hoi tu van giup voi nhe nha nhe a vang da u uh ok oke okay duoc dc co roi ban ban tho bo do tho men mau dong loai kich thuoc kt co size khoang tam la can muon lay xem cai nay thoi'.split(' '));
+// Khách hỏi giá (câu ngắn): trả lời ngay bằng luật, không để model coi là câu khó rồi im lặng
+const PRICE_RE = /\b(bao gia|xin gia|hoi gia|gia (bao nhieu|bn|nhieu|the nao|sao|ra sao|nhu nao|ca|ban|bo|ca bo|1 bo|mot bo|tien)|bao nhieu tien|het bao nhieu|bn tien|tam bao nhieu|khoang bao nhieu)\b|\bgia\s*\??\s*$/;
+export function priceAsk(text) { const f = fold(text); return PRICE_RE.test(f) && f.split(/[^a-z0-9]+/).filter(Boolean).length <= 20; }
 function plainEnough(text, found) {
   let t = fold(text).replace(/(?:\+?84|0)(?:[\s.-]?\d){9}(?!\d)/g, ' ');
   t = t.replace(/\d+\s*(m|cm)?\s*\d*/g, ' ').replace(/\b(lam|ran|hoang tho|ve vang|vien vang|vang)\b/g, ' ');
@@ -523,6 +528,13 @@ export function aiStep({ id, results = {} }) {
     const f = fold(text); const short = f.split(/[^a-z]+/).filter(Boolean).length <= 8;
     if (short && /\b(it|bot|gon|nho hon|don gian hon|mau khac|khong (phu hop|hop|thich|ung)|chua (phu hop|ung))\b/.test(f)) return done(showTemplates(x, []));
     if (short && /\b(ok|oke|okay|duoc|phu hop|hop ly|dep|ung|thich|chot|lay mau nay|on)\b/.test(f)) return done(fitOk(x));
+  }
+  // Hỏi giá khi còn đang tư vấn (chưa có SĐT): giá theo cỡ ban và số món, hỏi tiếp điều còn thiếu; đã gửi mẫu thì xin SĐT để gửi báo giá
+  if (priceAsk(text) && c.stage !== 'done') {
+    setSlots(x, rule);
+    const steps = [say(x.s.texts.price, 1)];
+    if (['confirm', 'phone'].includes(x.c.stage) && json(x.c.shown, []).length) { x.c.stage = 'phone'; steps.push(say(x.s.texts.ask_phone)); return done(withButtons(steps, stageButtons(x))); }
+    return done(flowReply(x, steps));
   }
   let route = 'flow'; let slots = rule;
   if (!plainEnough(text, found)) {
